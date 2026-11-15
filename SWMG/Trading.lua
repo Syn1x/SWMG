@@ -397,7 +397,12 @@ function M:CompleteTrade(p,event,cancelled,arg)
     -- Don't cancel a completed commodity purchase while clearing local state.
     callState(p,p.removalVerified and "Removal verified" or "Confirmed",event)
     self.pending = nil
-    if cancelled then self:RemoveCancelledAuction(p.row.auctionID) end
+    if cancelled then
+        self:RemoveCancelledAuction(p.row.auctionID)
+        -- Native money/coin sound (MONEYFRAMEOPEN), once per completed request.
+        -- Audio failures must never prevent the list or batch from advancing.
+        if type(PlaySound)=="function" then pcall(PlaySound,891) end
+    end
     A.TradeProgressConfirmed(p)
     if A.RecordTrade and not p.removalVerified then A.RecordTrade(p, arg) end
     A.FinishQueuedSale(p)

@@ -14,7 +14,18 @@ function M:ForgetAuctionStock(id)
     local ok,why=pcall(A.ForgetAuctionStock,id)
     self.auctionStockError=not ok and tostring(why) or nil
 end
+function M:IsCancelledAuction(id)
+    local cache=self.cancelledStock
+    return cache and cache.db==A.db and cache.scope==self.scope and cache.ids[id] or false
+end
 function M:RemoveCancelledAuction(id)
+    -- A successful receipt wins over the client's temporarily stale owned list.
+    -- Share the suppression set with the crafting auction-stock indicator.
+    local cache=self.cancelledStock
+    if not cache or cache.db~=A.db or cache.scope~=self.scope then
+        cache={db=A.db,scope=self.scope,ids={}};self.cancelledStock=cache
+    end
+    cache.ids[id]=true
     self:ForgetAuctionStock(id)
     -- Receipt-backed removal keeps other rows and their undercut checks
     -- intact, even when the client's owned-auction cache updates later.
@@ -26,6 +37,7 @@ function M:RemoveCancelledAuction(id)
         end
     end
     if A.suite and A.suite.selected and A.suite.selected.auctionID==id then A.suite.selected=nil end
+    A.uiRevision=(A.uiRevision or 0)+1
 end
 function M:OwnedAuction(id)
     for i=1,AH.GetNumOwnedAuctions()do local r=AH.GetOwnedAuctionInfo(i);if r and r.auctionID==id then return r end end

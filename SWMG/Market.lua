@@ -471,7 +471,7 @@ function M:OwnedEvent()
     local rows = {}
     for i = 1, AH.GetNumOwnedAuctions() do
         local r = AH.GetOwnedAuctionInfo(i)
-        if r then rows[#rows + 1] = {key = copyKey(r.itemKey), auctionID = r.auctionID,
+        if r and not self:IsCancelledAuction(r.auctionID) then rows[#rows + 1] = {key = copyKey(r.itemKey), auctionID = r.auctionID,
             name = A.ResolveName(r.itemKey, r.itemLink) or "Loading item name...",
             link = r.itemLink, quantity = r.quantity, total = r.buyoutAmount,
             sold = r.status == 1, bidder = r.bidder, check = r.status == 1 and "Sold" or "Not checked"} end

@@ -729,3 +729,93 @@ test('missing optional crafting-stock integration cannot prevent single cancella
         check(ok,why);check(not M.pending);eq(#M.owned,0);eq(#A.FeatureState().ledger,1)
     end)
 end)
+
+local function withSounds(fn)
+    local old=PlaySound;local sounds={}
+    PlaySound=function(id,channel)sounds[#sounds+1]={id=id,channel=channel}end
+    local ok,why=xpcall(function()fn(sounds)end,debug.traceback)
+    PlaySound=old;check(ok,why)
+end
+
+test('single cancellation plays one coin sound and redraws the selected auction away immediately',function()
+    withSounds(function(sounds)fixture(3,function(w)
+        local row=M.owned[2];local other=M.owned[1]
+        A.suite.selected=row;A.RefreshSuite()
+        local revision=A.uiRevision
+        M:PrepareCancel(row);click(A.suite.review.confirm.scripts.OnClick)
+        eq(#sounds,0);w.ack(2)
+        eq(#sounds,1);eq(sounds[1].id,891);eq(#M.owned,2);eq(#A.suite.data,2)
+        check(A.uiRevision>revision);check(not A.suite.selected)
+        eq(M.owned[1],other);eq(other.check,'Undercut');check(other.undercut)
+        for _,r in ipairs(A.suite.data)do check(r.auctionID~=2)end
+        T.event('AUCTION_CANCELED',2);T.event('AUCTION_CANCELED',0)
+        eq(#sounds,1);eq(ownedQueries(),0)
+    end)end)
+end)
+
+test('each batch cancellation sounds once and removes only its confirmed row',function()
+    withSounds(function(sounds)fixture(3,function(w)
+        start();eq(#sounds,0)
+        for id=1,3 do
+            w.ack(id);eq(#sounds,id);eq(#A.suite.data,3-id);eq(#w.sent,id)
+            T.event('AUCTION_CANCELED',id);eq(#sounds,id)
+            if id<3 then T.advance(1);click(A.CancelNextUndercut);eq(#sounds,id)end
+        end
+        check(not A.cancelUndercutBatch and not M.pending);eq(ownedQueries(),0)
+    end)end)
+end)
+
+test('verified removal sounds once even when the server omits its cancellation receipt',function()
+    withSounds(function(sounds)fixture(2,function(w)
+        start();removeLive(w,1);verifyOwned()
+        eq(#sounds,1);eq(#A.suite.data,1);eq(A.suite.data[1].auctionID,2)
+        T.event('OWNED_AUCTIONS_UPDATED');T.event('AUCTION_CANCELED',1);eq(#sounds,1)
+        check(A.suite.cancelUndercuts.enabled)
+    end)end)
+end)
+
+test('pending rejected and sold auctions do not play a successful cancellation sound',function()
+    withSounds(function(sounds)
+        fixture(1,function(w)
+            M:PrepareCancel(M.owned[1]);T.event('AUCTION_CANCELED',0);eq(#sounds,0)
+            click(A.suite.review.confirm.scripts.OnClick);eq(#sounds,0)
+            T.event('AUCTION_HOUSE_SHOW_ERROR',1);eq(#sounds,0);eq(#M.owned,1)
+        end)
+        fixture(1,function(w)
+            start();w.live[1].status=1;verifyOwned();eq(#sounds,0)
+            check(not M.pending and M.owned[1].sold)
+        end)
+    end)
+end)
+
+test('audio errors cannot stop list removal or the next batch cancellation',function()
+    fixture(2,function(w)
+        start();local old=PlaySound;PlaySound=function()error('Audio unavailable')end
+        local ok,why=pcall(w.ack,1);PlaySound=old
+        check(ok,why);eq(#A.suite.data,1);check(not M.pending)
+        check(A.suite.cancelUndercuts.enabled);eq(A.cancelUndercutBatch.confirmed,1)
+    end)
+end)
+
+test('stale owned results cannot reinsert a confirmed cancelled auction',function()
+    fixture(2,function(w)
+        M:PrepareCancel(M.owned[1]);click(A.suite.review.confirm.scripts.OnClick)
+        -- Receipt precedes the native cache removing the cancelled listing.
+        T.event('AUCTION_CANCELED',1);eq(#M.owned,1);eq(#w.live,2)
+        M:LoadOwned(false,true);T.tick(1);T.event('OWNED_AUCTIONS_UPDATED')
+        eq(#M.owned,1);eq(M.owned[1].auctionID,2);eq(#A.suite.data,1)
+        local original=M.scope;M.scope='different character';check(not M:IsCancelledAuction(1));M.scope=original
+        local db=A.db;A.db={};check(not M:IsCancelledAuction(1));A.db=db
+        check(M:IsCancelledAuction(1));check(not M:IsCancelledAuction(2))
+    end)
+end)
+
+test('cancelled-list suppression still works if the optional stock observer fails',function()
+    fixture(2,function(w)
+        M:PrepareCancel(M.owned[1]);click(A.suite.review.confirm.scripts.OnClick)
+        local old=A.ForgetAuctionStock;A.ForgetAuctionStock=function()error('Stock unavailable')end
+        local ok,why=pcall(T.event,'AUCTION_CANCELED',1);A.ForgetAuctionStock=old;check(ok,why)
+        check(M:IsCancelledAuction(1));M:LoadOwned(false,true);T.tick(1);T.event('OWNED_AUCTIONS_UPDATED')
+        eq(#A.suite.data,1);eq(A.suite.data[1].auctionID,2)
+    end)
+end)

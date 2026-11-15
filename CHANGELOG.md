@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.132-alpha
+
+- Play the native coin sound once when a single or batch cancellation is confirmed, including removal verified through owned-auction results. Failed or pending cancellations stay silent.
+- Remove confirmed cancellations from the auction list immediately and keep delayed owned-auction responses from bringing them back. Preserve remaining rows and undercut checks without extra market queries.
+
 ## 0.9.131-alpha
 
 - Prevent large saved databases from exceeding the Lua compiler constant limit and appearing to reset market prices, history and character data after a restart. Save the database as versioned typed-data chunks instead of one large literal table.
