@@ -220,6 +220,7 @@ local function reset()
     A.InitFeatures(); A.options.autoCompetitors = false
     A.budgetSpent, A.ledgerRevision, A.inventoryRevision = 0, 0, 0
     A.learningRun, A.mailOpen, A.sellQueue, A.sellQueueCurrent = nil, nil, nil, nil
+    if A.Mailbox then A.Mailbox.ledgerScan, A.Mailbox.ledgerError = nil, nil end
     A.db.scans = {}
     A.db.scanArchive = {}
     A.archiveIndex, A.recoveredArchives, A.historyOverviewJob = nil, nil, nil

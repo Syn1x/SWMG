@@ -103,7 +103,53 @@ function M:Stop(reason, complete)
     self.complete = complete or false
     if A.RefreshMailbox then A.RefreshMailbox() end
 end
+-- Ledger import also runs for the native mailbox and other collectors. These
+-- transparent wrappers read before a loot call can remove its invoice; they
+-- never delay, retry or issue a collection request themselves.
+function M:InstallLedgerHooks()
+    self.ledgerHooks = self.ledgerHooks or {}
+    for _, name in ipairs({"TakeInboxMoney", "TakeInboxItem", "AutoLootMailItem"}) do
+        if not self.ledgerHooks[name] and type(_G[name]) == "function" then
+            local original = _G[name]
+            local wrapper = function(...)
+                if A.mailOpen and A.db and not self.issuing and not self.readingLedger then
+                    self:QueueLedgerScan()
+                    self:ReadLedger()
+                end
+                return original(...)
+            end
+            self.ledgerHooks[name] = wrapper
+            _G[name] = wrapper
+        end
+    end
+end
+function M:ReadLedger()
+    if self.readingLedger then return false end
+    self.readingLedger = true
+    local ok, complete = pcall(A.ScanMailbox)
+    self.readingLedger = nil
+    self.ledgerError = not ok and tostring(complete) or nil
+    return ok and complete == true
+end
+function M:QueueLedgerScan()
+    if not A.mailOpen then return end
+    local now = GetTime()
+    self.ledgerScan = {due = now + .25, untilAt = now + 10}
+end
+function M:LedgerTick()
+    local scan = self.ledgerScan
+    if not scan then return end
+    if not A.mailOpen then self.ledgerScan = nil; return end
+    local now = GetTime()
+    if now < scan.due then return end
+    if self:ReadLedger() or now >= scan.untilAt then
+        self.ledgerScan = nil
+    else
+        scan.due = now + .25
+    end
+end
 function M:InstallHooks()
+    self:InstallLedgerHooks()
     if not hooksecurefunc then return end
     for _, name in ipairs({"TakeInboxMoney", "TakeInboxItem", "AutoLootMailItem", "ReturnInboxItem", "DeleteInboxItem", "SendMail"}) do
         if not self.hooks[name] and type(_G[name]) == "function" then
@@ -235,6 +281,7 @@ function M:Tick()
 end
 function M:Event(event, message)
     if event == "MAIL_CLOSED" or event == "PLAYER_LOGOUT" then
+        self.ledgerScan = nil
         if self.job then self:Stop("Mailbox closed. Collection stopped.") end
         if A.mailboxPanel then A.mailboxPanel:Hide() end
     elseif event == "PLAYER_REGEN_DISABLED" then

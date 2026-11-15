@@ -46,6 +46,8 @@ Disenchant values are probability-weighted estimates. Fees, the price buffer and
 
 History is retained for a rolling three months. Supply charts show observed auction availability, not confirmed sales volume. Realized profit depends on recorded proceeds and known costs; untracked costs cannot establish a reliable realized margin.
 
+Sale proceeds are recorded from settled auction-mail invoices when you open the mailbox or collect mail, including with the normal mailbox controls. Delayed invoice details are retried briefly while the mailbox stays open. **More > Accounting** updates automatically; unknown acquisition costs do not hide a sale or count its entire proceeds as profit. Mail already collected before an invoice was recorded cannot be reconstructed.
+
 Sale chat alerts are enabled by default and work away from the AH while you are online. Toggle them under More -> Settings -> Auction sale chat alerts, and use the Sale alerts dropdown to choose the receiving chat window. The destination is saved per character and falls back to default chat if the selected tab is unavailable. They report confirmed sales without estimating proceeds; collecting sale mail does not repeat the alert.
 
 ## Updating and saved data

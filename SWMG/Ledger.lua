@@ -224,61 +224,86 @@ local function subjectMatches(subject, format)
     return subject:match("^" .. escaped .. "$") ~= nil
 end
 A.MailSubjectMatches = subjectMatches
+local function mailNumber(value)
+    return type(value) == "number" and value == value and value >= 0 and value < 1e14
+end
 function A.ScanMailbox()
-    if not A.mailOpen or not GetInboxNumItems or not GetInboxInvoiceInfo or not GetInboxHeaderInfo then return end
+    if not A.mailOpen or not GetInboxNumItems or not GetInboxInvoiceInfo or not GetInboxHeaderInfo then return false end
     local state, used, completeRead = A.FeatureState(), {}, true
+    if not state then return false end
     local count, total = GetInboxNumItems()
-    -- Do not import or retire fingerprints while any inbox header is uncached.
-    for index = 1, count do
-        local _, _, sender, subject, _, _, days = GetInboxHeaderInfo(index)
-        if not sender or not subject or not days then return end
+    if not mailNumber(count) or count ~= math.floor(count) then return false end
+    local bySignature = {}
+    for i, seen in ipairs(state.mailSeen) do
+        if seen.active and type(seen.signature) == "string" and mailNumber(seen.expires) then
+            local matches = bySignature[seen.signature] or {}
+            bySignature[seen.signature] = matches
+            matches[#matches + 1] = i
+        end
     end
     for index = 1, count do
-        local _, _, sender, subject, money, _, days = GetInboxHeaderInfo(index)
-        local kind, name, buyer, bid, _, deposit, fee, _, _, _, quantity = GetInboxInvoiceInfo(index)
-        quantity = quantity or 1
-        local expired = not kind and subjectMatches(subject, AUCTION_EXPIRED_MAIL_SUBJECT)
-        local itemLink = expired and GetInboxItemLink and GetInboxItemLink(index, 1)
-        if expired and itemLink then name = C_Item.GetItemInfo(itemLink); quantity = select(4, GetInboxItem(index, 1)) or 1 end
-        if (kind == "seller" and name and bid and fee and deposit) or (expired and itemLink and name) then
-            local signature = table.concat({kind or "Expired", sender or "", subject or "", name, tostring(bid or 0), tostring(deposit or 0), tostring(fee or 0), tostring(quantity)}, "\031")
-            local expires = time() + (days or 30) * 86400
-            local existing
-            for i, seen in ipairs(state.mailSeen) do
-                if not used[i] and seen.active and seen.signature == signature and math.abs(seen.expires - expires) < 120 then existing = i; break end
-            end
-            if not existing then
-                state.mailSeen[#state.mailSeen + 1] = {signature = signature, sender = sender, subject = subject, expires = expires, active = true, at = time()}
-                existing = #state.mailSeen
-                if kind == "seller" then
-                    A.RecordSale({name = name, quantity = quantity, gross = bid, deposit = deposit, fee = fee})
-                else
-                    local key = A.KeyForLink(itemLink)
-                    local matched
-                    for _, post in ipairs(state.posts) do
-                        if post.status == "Active" and A.Key(post.key) == A.Key(key) and post.remaining == quantity then
-                            if matched then matched = nil; break end
-                            matched = post
-                        end
-                    end
-                    local lost = matched and matched.deposit
-                    if matched then matched.status, matched.deposit = "Expired", 0 end
-                    A.AddLedger({kind = "Expiration", key = key, name = name, quantity = quantity, cash = 0,
-                        lostDeposit = lost, profit = lost and -lost, source = lost and "Returned auction; deposit lost" or "Returned auction; deposit unknown"})
-                end
-            end
-            used[existing] = true
+        local _, _, sender, subject, _, _, days = GetInboxHeaderInfo(index)
+        if not sender or not subject or not mailNumber(days) then
+            -- A loading unrelated letter must not hide a ready sale. Preserve
+            -- every fingerprint until the whole inbox is readable, however.
+            completeRead = false
         else
-            for _, seen in ipairs(state.mailSeen) do
-                if seen.active and seen.sender == sender and seen.subject == subject then completeRead = false; break end
+            local kind, name, _, bid, _, deposit, fee, _, _, _, quantity = GetInboxInvoiceInfo(index)
+            local expired = not kind and subjectMatches(subject, AUCTION_EXPIRED_MAIL_SUBJECT)
+            local itemLink = expired and GetInboxItemLink and GetInboxItemLink(index, 1)
+            if expired and itemLink then
+                local itemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
+                name = itemInfo and itemInfo(itemLink)
+                quantity = GetInboxItem and select(4, GetInboxItem(index, 1))
+            end
+            local saleReady = kind == "seller" and type(name) == "string" and name ~= ""
+                and mailNumber(bid) and mailNumber(fee) and mailNumber(deposit) and A.TooltipQuantity(quantity)
+            local expiredReady = expired and itemLink and name and A.TooltipQuantity(quantity)
+            if saleReady or expiredReady then
+                local signature = table.concat({kind or "Expired", sender, subject, name, tostring(bid or 0),
+                    tostring(deposit or 0), tostring(fee or 0), tostring(quantity)}, "\031")
+                local expires = time() + days * 86400
+                local existing
+                for _, i in ipairs(bySignature[signature] or {}) do
+                    local seen = state.mailSeen[i]
+                    if not used[i] and math.abs(seen.expires - expires) < 120 then existing = i; break end
+                end
+                if not existing then
+                    if saleReady then
+                        A.RecordSale({name = name, quantity = quantity, gross = bid, deposit = deposit, fee = fee})
+                    else
+                        local key = A.KeyForLink(itemLink)
+                        local matched
+                        for _, post in ipairs(state.posts) do
+                            if post.status == "Active" and A.Key(post.key) == A.Key(key) and post.remaining == quantity then
+                                if matched then matched = nil; break end
+                                matched = post
+                            end
+                        end
+                        local lost = matched and matched.deposit
+                        if matched then matched.status, matched.deposit = "Expired", 0 end
+                        A.AddLedger({kind = "Expiration", key = key, name = name, quantity = quantity, cash = 0,
+                            lostDeposit = lost, profit = lost and -lost, source = lost and "Returned auction; deposit lost" or "Returned auction; deposit unknown"})
+                    end
+                    -- Do not mark a receipt as imported before it reaches the ledger.
+                    state.mailSeen[#state.mailSeen + 1] = {signature = signature, sender = sender, subject = subject, expires = expires, active = true, at = time()}
+                    existing = #state.mailSeen
+                end
+                used[existing] = true
+            else
+                if kind == "seller" or expired or not kind and subjectMatches(subject, AUCTION_SOLD_MAIL_SUBJECT) then completeRead = false end
+                for _, seen in ipairs(state.mailSeen) do
+                    if seen.active and seen.sender == sender and seen.subject == subject then completeRead = false; break end
+                end
             end
         end
     end
-    -- Only retire missing fingerprints after a complete inbox read. Otherwise
-    -- server paging could cause the same invoice to be imported twice.
+    -- Paging or unresolved invoices must not retire unseen receipts: reopening
+    -- the same mail would otherwise create duplicate income.
     if completeRead and (not total or count == total) then
         for i, seen in ipairs(state.mailSeen) do if not used[i] then seen.active = false end end
     end
+    return completeRead
 end
 -- A cancellation fee is known even if the original deposit was not recorded.
 -- Unknown sale costs never turn the sale's entire proceeds into profit.

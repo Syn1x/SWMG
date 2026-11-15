@@ -28,6 +28,7 @@ The build is intentionally independent of GitHub and CurseForge credentials. It 
 - Import a profession, learn a recipe, reload, and check known/all recipes and both crafting modes.
 - Check current quotes and buy a low-cost item/material, post it, then cancel it. Verify success and inventory/ledger changes, including multiple consecutive actions.
 - Check material price caps, partial fills and reservations across two recipes sharing a material.
+- Open sale mail, collect through normal mailbox controls and SWMG, and check Accounting for net proceeds and units. Reopen the mailbox to confirm income is not duplicated; verify unknown costs stay unknown.
 - Check DE materials, missing-price behavior and history panels.
 - Check writ/crate prices, quantity controls, row stability and cooldown views.
 - Confirm closed/idle windows and repeated tab switches remain responsive.

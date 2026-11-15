@@ -178,6 +178,15 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
     local receipt=A.db and tradeReceipts[event]
     if receipt then A.Market:TradeEvent(event,arg,arg2) end
     if event == "CHAT_MSG_SYSTEM" and A.db then A.AuctionSaleAlert(event,arg) end
+    -- Capture receipts before optional stock observers or mailbox rendering.
+    if A.db and (event == "MAIL_SHOW" or event == "MAIL_INBOX_UPDATE") then
+        if event == "MAIL_SHOW" then A.mailOpen = true end
+        if A.mailOpen then
+            A.Mailbox:InstallLedgerHooks()
+            A.Mailbox:QueueLedgerScan()
+            A.Mailbox:ReadLedger()
+        end
+    end
     if A.db then A.Mailbox:Event(event, arg2) end
     if A.db and A.Market.scope then A.Profession:Event(event, arg, arg2, arg3) end
     if A.db and A.LearningEvent then A.LearningEvent(event, arg, arg2, arg3) end
@@ -228,10 +237,10 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
     elseif event == "BANKFRAME_CLOSED" then A.bankOpen = false
     elseif event == "PLAYERBANKSLOTS_CHANGED" and A.bankOpen then A.CaptureInventory(true)
     elseif event == "MAIL_SHOW" then
-        A.mailOpen = true; A.ScanMailbox(); A.Profession:CaptureMail(); A.Mailbox.status, A.Mailbox.summary, A.Mailbox.complete = nil, nil, false
+        A.Profession:CaptureMail(); A.Mailbox.status, A.Mailbox.summary, A.Mailbox.complete = nil, nil, false
         A.Mailbox:Read(); A.AttachMailbox()
     elseif event == "MAIL_CLOSED" then A.mailOpen = false
-    elseif event == "MAIL_INBOX_UPDATE" then A.ScanMailbox(); if A.mailOpen then A.Mailbox:Read(); A.RefreshMailbox() end
+    elseif event == "MAIL_INBOX_UPDATE" then if A.mailOpen then A.Mailbox:Read(); A.RefreshMailbox() end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE" or event == "TRADE_SKILL_LIST_UPDATE"
         or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then A.QueueRecipeImport(event)
     elseif event == "NEW_RECIPE_LEARNED" then A.Profession:LearnRecipe(arg); A.QueueRecipeImport(event)
@@ -285,6 +294,7 @@ frame:SetScript("OnUpdate", function(_, delta)
             if A.Market.ownedDirty then A.Market:RefreshDirtyOwned() end
             if A.craftReservationsDirty then A.ReconcileCraftReservations() end
             if A.learningRun then A.TryFinishLearning() end
+            if A.Mailbox.ledgerScan then A.Mailbox:LedgerTick() end
             if A.Mailbox.job then A.Mailbox:Tick() end
             local names=A.itemNameQueue
             if names and names.head<=names.tail then A.WarmItemNames() end

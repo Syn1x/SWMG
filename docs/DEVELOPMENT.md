@@ -39,6 +39,7 @@ The flat runtime directory keeps WoW packaging and TOC references simple. Domain
 - Saved-price analysis must not silently start live auction searches.
 - Price changes invalidate derived views through existing revision keys. Reuse cached results and the bounded background scheduler.
 - Trading records success only after the relevant native confirmation. Preserve protected-click requirements, quote limits and stale-result guards.
+- Mail accounting reads settled invoices before collection and retries unavailable details for a bounded interval. Collection hooks must pass through the original action exactly once, preserve return values and never block it on an import error. Partial reads must not retire invoice fingerprints.
 - `ForeverDisenchantDB`, historical frame names, skin registrations and profile identifiers remain compatibility keys. Visible branding is SWMG.
 - Never include account saves, captured auction snapshots, credentials, temporary mocks or local install paths in a release.
 

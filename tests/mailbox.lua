@@ -13,6 +13,7 @@ local function fixture(inbox, run)
     local old = {}; for _, name in ipairs(globals) do old[name] = _G[name] end
     T.reset(); T.setupItem(101, 2, 4, 10); T.setupItem(2447, 1, 7, 1)
     M.job, M.summary, M.view, M.status, M.lastCheck, M.hooks = nil, nil, nil, nil, nil, {}
+    M.ledgerHooks, M.ledgerScan, M.ledgerError, M.readingLedger = {}, nil, nil, nil
     A.mailboxPanel = nil
     local c = {requests = {}, inbox = inbox, extra = 0, refreshes = 0, allowed = true, busy = false, combat = false}
     AUCTION_SOLD_MAIL_SUBJECT, AUCTION_WON_MAIL_SUBJECT = 'Auction successful: %s', 'Auction won: %s'
@@ -80,6 +81,7 @@ local function fixture(inbox, run)
     end
     local ok, err = pcall(function() T.event('MAIL_SHOW'); run(c) end)
     M.job, M.summary, M.view, M.status, M.hooks = nil, nil, nil, nil, {}
+    M.ledgerHooks, M.ledgerScan, M.ledgerError, M.readingLedger = {}, nil, nil, nil
     A.mailOpen, A.mailboxPanel = false, nil
     for _, name in ipairs(globals) do _G[name] = old[name] end
     if not ok then error(err) end
@@ -262,5 +264,188 @@ test('a changed mail or COD amount is rechecked after ledger import before any c
         local ok, err = pcall(function() M:Start('all'); eq(#c.requests, 0); c.tick(); check(not M.job); eq(#c.requests, 0) end)
         A.ScanMailbox = scan
         if not ok then error(err) end
+    end)
+end)
+
+test('settled sale details arriving without another inbox event reach Accounting', function()
+    local sale = mail('seller', 970); sale.invoiceMissing = true
+    fixture({sale}, function(c)
+        eq(#A.features.ledger, 0)
+        sale.invoiceMissing = false
+        T.advance(.3); A.eventFrame.scripts.OnUpdate(A.eventFrame, .3)
+        eq(#A.features.ledger, 1)
+        eq(A.features.ledger[1].proceeds, 950)
+        eq(A.ProfitLoss(30).sales, 1)
+        eq(#c.requests, 0)
+    end)
+end)
+
+test('ready sales import while an unrelated inbox header remains uncached', function()
+    local letter = mail(nil, 0); letter.headerMissing = true
+    fixture({letter, mail('seller', 970)}, function(c)
+        eq(#A.features.ledger, 1); eq(#A.features.mailSeen, 1)
+        check(A.features.mailSeen[1].active); check(not A.ScanMailbox())
+        letter.headerMissing = false; check(A.ScanMailbox())
+        eq(#A.features.ledger, 1)
+        eq(#c.requests, 0)
+    end)
+end)
+
+test('native money collection captures late-ready invoices before synchronous removal', function()
+    local sale = mail('seller', 970); sale.invoiceMissing = true
+    fixture({sale}, function(c)
+        sale.invoiceMissing = false; c.sync = true
+        TakeInboxMoney(1)
+        eq(#c.requests, 1); eq(c.requests[1].ledgerCount, 1)
+        eq(#c.inbox, 0); eq(#A.features.ledger, 1)
+        eq(A.ProfitLoss(30).saleNet, 950); eq(A.ProfitLoss(30).unknown, 1)
+        check(A.features.ledger[1].profit == nil)
+        T.event('MAIL_INBOX_UPDATE'); T.event('MAIL_CLOSED'); T.event('MAIL_SHOW')
+        eq(#A.features.ledger, 1)
+    end)
+end)
+
+test('other collectors retain their original functions arguments and return values', function()
+    local sale = mail('seller', 970); sale.invoiceMissing = true
+    fixture({sale}, function(c)
+        local calls, receivedIndex, receivedSlot, ledgerCount = 0
+        M.ledgerHooks.AutoLootMailItem = nil
+        AutoLootMailItem = function(index, slot)
+            calls, receivedIndex, receivedSlot = calls + 1, index, slot
+            ledgerCount = #A.features.ledger
+            table.remove(c.inbox, index)
+            return 'original result', 17
+        end
+        M:InstallLedgerHooks(); local wrapped = AutoLootMailItem
+        M:InstallLedgerHooks(); eq(AutoLootMailItem, wrapped)
+        sale.invoiceMissing = false
+        local a, b = AutoLootMailItem(1, 3)
+        eq(calls, 1); eq(receivedIndex, 1); eq(receivedSlot, 3)
+        eq(ledgerCount, 1); eq(a, 'original result'); eq(b, 17)
+        eq(#c.requests, 0); eq(#A.features.ledger, 1)
+        T.event('MAIL_INBOX_UPDATE'); eq(#A.features.ledger, 1)
+    end)
+end)
+
+test('mail retries stop when complete after a timeout or when the mailbox closes', function()
+    local sale = mail('seller', 970); sale.invoiceMissing = true
+    fixture({sale}, function(c)
+        check(M.ledgerScan)
+        local scan, calls = A.ScanMailbox, 0
+        A.ScanMailbox = function() calls = calls + 1; return scan() end
+        local ok, err = pcall(function()
+            for _ = 1, 12 do T.advance(.25); M:LedgerTick() end
+            check(calls > 0); check(M.ledgerScan)
+            sale.invoiceMissing = false; T.advance(.25); M:LedgerTick()
+            eq(#A.features.ledger, 1); check(not M.ledgerScan)
+            local completeCalls = calls
+            for _ = 1, 20 do T.advance(.25); M:LedgerTick() end
+            eq(calls, completeCalls)
+            sale.invoiceMissing = true; T.event('MAIL_INBOX_UPDATE')
+            local start = calls
+            for _ = 1, 50 do T.advance(.25); M:LedgerTick() end
+            check(not M.ledgerScan); check(calls - start <= 40)
+            local timeoutCalls = calls
+            for _ = 1, 20 do T.advance(.25); M:LedgerTick() end
+            eq(calls, timeoutCalls)
+            T.event('MAIL_INBOX_UPDATE'); check(M.ledgerScan)
+            T.event('MAIL_CLOSED'); check(not M.ledgerScan)
+            local closedCalls = calls
+            T.advance(1); M:LedgerTick(); eq(calls, closedCalls)
+            sale.invoiceMissing = false; T.event('MAIL_SHOW')
+            eq(#A.features.ledger, 1); eq(#c.requests, 0)
+        end)
+        A.ScanMailbox = scan
+        check(ok, err)
+    end)
+end)
+
+test('partial invoices never guess sale quantity or record invalid fees', function()
+    local sale = mail('seller', 970); sale.quantity = nil
+    fixture({sale}, function(c)
+        eq(#A.features.ledger, 0); check(not A.ScanMailbox())
+        sale.quantity = 2; sale.fee = nil; check(not A.ScanMailbox())
+        sale.fee = -50; check(not A.ScanMailbox())
+        sale.fee = 0/0; check(not A.ScanMailbox())
+        eq(#A.features.mailSeen, 0); eq(#A.features.ledger, 0)
+        sale.fee = 50; T.advance(.25); M:LedgerTick()
+        eq(#A.features.ledger, 1); eq(A.features.ledger[1].quantity, 2)
+        eq(A.features.ledger[1].cash, 970)
+        eq(#c.requests, 0)
+    end)
+end)
+
+test('identical sales remain distinct across native collection and mailbox reopening', function()
+    local a, b = mail('seller', 970), mail('seller', 970)
+    a.invoiceMissing, b.invoiceMissing = true, true
+    fixture({a, b}, function(c)
+        a.invoiceMissing, b.invoiceMissing = false, false
+        TakeInboxMoney(2); eq(#A.features.ledger, 2); c.ack(false)
+        TakeInboxMoney(1); c.ack(false)
+        eq(#A.features.ledger, 2); eq(A.ProfitLoss(30).saleNet, 1900)
+        T.event('MAIL_CLOSED'); T.event('MAIL_SHOW')
+        eq(#A.features.ledger, 2)
+        c.inbox[1] = mail('seller', 970); T.event('MAIL_INBOX_UPDATE')
+        eq(#A.features.ledger, 3)
+        T.advance(.25); M:LedgerTick(); eq(#A.features.ledger, 3)
+    end)
+end)
+
+test('temporary sale notices and ordinary money mail never become settled sales', function()
+    local sale = mail('seller_temp_invoice', 0)
+    fixture({sale, mail(nil, 1000)}, function(c)
+        T.advance(.25); M:LedgerTick(); eq(#A.features.ledger, 0)
+        check(not M.ledgerScan); eq(#c.requests, 0)
+        sale.kind, sale.money = 'seller', 970; T.event('MAIL_INBOX_UPDATE')
+        eq(#A.features.ledger, 1)
+        eq(A.ProfitLoss(30).saleNet, 950)
+    end)
+end)
+
+test('mail stock observer failures cannot discard a settled sale receipt', function()
+    local sale = mail('seller', 970); sale.invoiceMissing = true
+    fixture({sale}, function(c)
+        sale.invoiceMissing = false
+        local original = A.Profession.CaptureMail
+        A.Profession.CaptureMail = function() error('simulated optional stock failure') end
+        local ok = pcall(T.event, 'MAIL_INBOX_UPDATE')
+        A.Profession.CaptureMail = original
+        check(not ok); eq(#A.features.ledger, 1)
+        eq(A.ProfitLoss(30).sales, 1)
+        T.advance(.25); M:LedgerTick()
+        eq(#A.features.ledger, 1); eq(#c.requests, 0)
+    end)
+end)
+
+test('an import error never suppresses retry receipts or blocks native money collection', function()
+    local sale = mail('seller', 970); sale.invoiceMissing = true
+    fixture({sale}, function(c)
+        sale.invoiceMissing = false
+        local original = A.RecordSale
+        A.RecordSale = function() error('simulated ledger import failure') end
+        local ok, err = pcall(TakeInboxMoney, 1)
+        A.RecordSale = original
+        check(ok, err); eq(#c.requests, 1)
+        eq(#A.features.ledger, 0); eq(#A.features.mailSeen, 0)
+        check(M.ledgerError); check(M.ledgerScan)
+        T.advance(.25); M:LedgerTick()
+        eq(#A.features.ledger, 1); check(not M.ledgerError)
+        c.ack(false); eq(#A.features.ledger, 1)
+    end)
+end)
+
+test('new mailbox sales invalidate a previously empty Accounting report', function()
+    local sale = mail('seller', 970); sale.invoiceMissing = true
+    fixture({sale}, function(c)
+        A.AccountReport(30, A.Market.scope)
+        for _ = 1, 10 do A.AccountWork(function() return true end) end
+        local report = A.AccountReport(30, A.Market.scope)
+        eq(report.totals.sales, 0)
+        sale.invoiceMissing = false; T.advance(.25); M:LedgerTick()
+        A.AccountReport(30, A.Market.scope)
+        for _ = 1, 10 do A.AccountWork(function() return true end) end
+        report = A.AccountReport(30, A.Market.scope)
+        eq(report.totals.sales, 1); eq(report.totals.saleNet, 950)
+        eq(report.totals.unknown, 1); eq(#c.requests, 0)
     end)
 end)

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.125-alpha
+
+- Retry delayed auction-mail invoices for up to ten seconds while the mailbox is open, including when using normal mail controls. Stop retry work after completion or closing the mailbox.
+- Capture settled sale receipts before native mail collection can remove them, without changing or automatically repeating collection actions.
+- Import ready sales even when another inbox header is loading; preserve duplicate-mail detection across incomplete reads and mailbox reopening.
+- Record sale receipts before optional mailbox stock/UI observers, and only mark invoices imported after they reach the ledger. Keep unknown acquisition costs separate from sale proceeds.
+- Refresh Accounting reports when new sales arrive. Existing mail can be imported by reopening the mailbox; already-collected unrecorded invoices cannot be reconstructed.
+
 ## 0.9.124-alpha
 
 - Fix the Crafting profession dropdown collapsing to All professions and First Aid when learned/favorite-filtered recipe results are empty or still loading.
