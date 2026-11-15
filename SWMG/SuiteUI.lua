@@ -236,23 +236,13 @@ function A.ShoppingStep(row)
     return A.ActionText.buyNow
 end
 function A.AfterTrade(kind, trade)
+    if trade and (kind=="item" or kind=="commodity") then A.UpdatePurchaseLists(trade) end
     if trade and trade.craftOrder then A.CraftMaterialTradeCompleted(trade);if A.suite then A.RefreshSuite() end;return end
-    if not A.suite then return end
-    if trade and trade.dePurchase then
-        A.ClearSelection()
-        A.status="Gear purchased. Collect it from your mailbox. The DE list still uses saved market data."
-        A.Refresh()
+    if kind=="post" and trade then
+        M:UpdatePostedBags(trade)
+        if trade.queueID and A.suite and A.suite.tab=="Selling" then A.NextSellItem() end
     end
-    A.suite.selected = nil
-    if kind == "post" then
-        M:ReadBags()
-        if trade and trade.queueID then A.NextSellItem() end
-        -- The receipt can precede the bag update. Reconcile again after it settles.
-        M.bagsDirty = true
-    -- Confirmed cancellations already remove their exact row in Trading.
-    -- Keep the remaining checks visible without a redundant owned query.
-    elseif kind ~= "cancel" then M.rows, M.result = {}, nil end
-    A.RefreshSuite()
+    if A.suite then A.RefreshSuite() end
 end
 -- Register lightweight page factories; controls are created once on first use.
 function A.RegisterSuiteBuilder(f, page, build)

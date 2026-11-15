@@ -152,6 +152,7 @@ function M:Buy(row, quantity, maximum, expectedCost, craftOrder, dePurchase)
         self.pending = {kind = "commodity", state = "quote", key = row.key, name = row.name,
             quantity = quantity, limit = limit, at = GetTime(),craftOrder=craftOrder,maxTotal=craftOrder and expectedCost,vendorBargain=row.vendorBargain,link=row.link}
         local p=self.pending
+        A.CapturePurchaseView(p,row)
         local call=beginCall(p,"StartCommoditiesPurchase")
         if not call then return end
         self.ownTrade = true
@@ -175,6 +176,7 @@ function M:Buy(row, quantity, maximum, expectedCost, craftOrder, dePurchase)
         local vendorOK,vendorWhy=A.ValidateVendorPurchase({row=row,total=row.total})
         if not vendorOK then self:Status(vendorWhy);return end
         self.pending={kind="item",state="review",row=row,total=row.total,at=GetTime(),craftOrder=craftOrder,dePurchase=dePurchase}
+        A.CapturePurchaseView(self.pending,row)
         self:Confirm()
     end
 end
@@ -430,8 +432,9 @@ function M:TradeEvent(event, arg, message)
         if A.HideReview then A.HideReview() end
         if p.cancelBatch then A.UndercutCancellationCompleted(p);return end
         self:Status(cancelled and "Cancellation confirmed. Collect returns from your mailbox."
-            or "Server confirmed the action. Refresh this view before the next transaction.")
-        if A.AfterTrade and (A.ahOpen or p.craftOrder) then A.AfterTrade(p.kind, p) end
+            or p.kind=="post" and "Posting confirmed. Updating your bags."
+            or "Purchase confirmed. Collect purchases from your mailbox.")
+        if A.AfterTrade then A.AfterTrade(p.kind, p) end
     elseif event == "AUCTION_HOUSE_SHOW_ERROR" and (p.state == "waiting" or p.state == "quote") then
         local errorText = AuctionHouseUtil and AuctionHouseUtil.GetErrorText and AuctionHouseUtil.GetErrorText(arg)
         self:FailTrade("Auction house error: " .. (errorText and errorText ~= "" and errorText or tostring(arg)))

@@ -201,11 +201,11 @@ end)
 test('selling removes posted gear when the bag event follows the server receipt',function()
     local f,row=selling();quote(row,3000)
     f.undercutPost.scripts.OnClick();T.event('AUCTION_HOUSE_AUCTION_CREATED',912)
-    check(not M.pending);eq(#M.bags,1) -- Receipt arrived before native bags changed.
+    check(not M.pending);eq(#M.bags,0) -- The confirmed posting disappears even before native bags change.
     T.bag(nil);T.event('BAG_UPDATE_DELAYED')
     A.eventFrame.scripts.OnUpdate(nil,.2)
     eq(#M.bags,0);eq(#f.data,0);check(not f.selected and not M.bagsDirty)
-    check(M.status:find('0 sellable bag slots',1,true))
+    check(M.status:find('Posting confirmed',1,true))
     eq(calls('postItem'),1);eq(calls('search'),0)
 end)
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.120-alpha
+
+- Automatically refresh the purchased item's live listings after confirmed Shopping and Disenchant purchases, retaining order quantities and price ceilings.
+- Remove bought item auctions immediately and prevent delayed cache results from bringing them back; saved scan archives remain unchanged.
+- Update Selling quantities immediately after confirmed postings, keep partial-stack selections and manual prices, and reconcile delayed bags with bounded local checks.
+- Refresh owned auctions once when returning to Auctions after posting. Existing rows stay visible while the query completes.
+- Retain crafting, First Aid, writ and crate material-order updates without adding competing queries or automatic purchases.
+- Added regression checks for partial stacks, delayed bags, empty or failed refreshes, duplicate receipts, closed auction houses and late responses after tab changes.
+
 ## 0.9.119-alpha
 
 - Recognize the auction-house AuctionRemoved notification and localized auction-removal chat message for a submitted cancellation, alongside auction-ID receipts.

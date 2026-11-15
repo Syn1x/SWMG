@@ -395,9 +395,10 @@ function M:ScanList()
         end, true)
     end, function(seq) self:Status("List checked: " .. #list .. " items; " .. seq.failures .. " unavailable.") end)
 end
-function M:LoadOwned(checkPrices)
+function M:LoadOwned(checkPrices,keepRows)
     if not self:Ready() then return end
-    self.owned = {}
+    self.ownedDirty=nil
+    if not keepRows then self.owned = {} end
     self:Begin("owned", function(rows)
         if not rows then return end
         self.owned = rows
@@ -503,21 +504,24 @@ function M:ReadBags(quiet)
                     local key = AH.GetItemKeyFromItem(location)
                     if key then
                         local commodity = AH.GetItemCommodityStatus(location) == Enum.ItemCommodityStatus.Commodity
-                        self.bags[#self.bags + 1] = {key = copyKey(key), name = A.ResolveName(key, info.hyperlink) or "Loading item name...",
+                        local row = {key = copyKey(key), name = A.ResolveName(key, info.hyperlink) or "Loading item name...",
                             link = info.hyperlink, itemID = info.itemID, bag = bag, slot = slot, location = location,
                             stackQuantity = info.stackCount or 1, quantity = commodity and count or 1, commodity = commodity}
+                        row.quantity=self:PostedBagCount(row,row.quantity)
+                        if row.quantity>0 then self.bags[#self.bags+1]=row end
                     end
                 end
             end
         end
     end
     A.sellBagsRevision = A.inventoryRevision
-    self.bagsDirty = nil
+    self.bagsDirty = self:PostedBagsPending() or nil
+    self.bagRefreshAt = self.bagsDirty and GetTime()+.5 or nil
     if not quiet then self:Status(#self.bags .. " sellable bag slots. Select an item to set a price or check competing listings.") end
 end
 function M:RefreshDirtyBags()
     local f = A.suite
-    if not self.bagsDirty or not A.ahOpen or not A.FrameVisible(f)
+    if not self.bagsDirty or self.bagRefreshAt and GetTime()<self.bagRefreshAt or not A.ahOpen or not A.FrameVisible(f)
         or (f.tab ~= "Selling" and f.tab ~= "SellQueue" and f.tab ~= "Home")
         or self:Busy() or self.pending or A.Scanner:Busy() then return end
     local selected = f.tab == "Selling" and f.selected
@@ -532,6 +536,8 @@ function M:RefreshDirtyBags()
                 -- Keep the selected object and manual draft; only bag facts change.
                 for key, value in pairs(row) do selected[key] = value end
                 self.bags[i], found = selected, true
+                local quantity=tonumber(f.sellQty:GetText())
+                if quantity and quantity>row.quantity then f.sellQty:SetText(tostring(row.quantity)) end
                 break
             end
         end

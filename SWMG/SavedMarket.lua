@@ -186,6 +186,7 @@ end
 -- Saved DE possibilities remain estimates; a fresh quote cannot become an
 -- exact auction ID or authorize a purchase. Explicit archive views stay frozen.
 function A.RefreshedDEOffer(offer,snapshot,source)
+    if offer and A.PurchasedAuctionHidden(offer,snapshot) then return nil end
     if not offer or not offer.key or not positive(offer.quantity) or not offer.snapshotOnly or not offer.savedEstimate
         or not snapshot or snapshot.explicitArchive then return offer end
     local p=A.NewerLivePoint(offer.key,offer.seenAt or snapshot.sourceAt or 0,source)

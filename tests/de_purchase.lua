@@ -115,3 +115,18 @@ test("DE purchase controls require a selection and an available auction house",f
     A.ahOpen=false;A.Refresh();check(not A.window.reviewBuy.enabled)
     A.ReviewDEPurchase(A.selected);check(not M:Busy());check(A.window.status:GetText():find("Open the auction house",1,true));noBuy()
 end)
+
+test('DE purchase automatically refreshes its variant and removes the bought row without changing saved offers',function()
+    local row=setup();local source=A.offers;local count=#source
+    offers({T.itemOffer(1,1000,1)});A.ReviewDEPurchase(row);settle()
+    A.ReviewDEPurchase(row);T.event('AUCTION_HOUSE_PURCHASE_COMPLETED',1)
+    check(M:Busy());check(not A.selected);eq(#A.rows,0)
+    offers({});settle();for _=1,100 do A.BackgroundTick()end
+    eq(A.suite.tab,'Disenchant');eq(#A.rows,0);eq(A.offers,source);eq(#source,count)
+    check(not M.pending and not M:Busy())
+    check(A.window.status:GetText():find('Listings updated',1,true))
+    local searches,buys=0,0;for _,c in ipairs(T.calls())do
+        if c.name=='search'then searches=searches+1 elseif c.name=='buyItem'then buys=buys+1 end
+    end
+    eq(searches,2);eq(buys,1)
+end)

@@ -13,7 +13,7 @@ local function deSignature(prices)
     table.sort(values)
     return table.concat({A.Market.scope or "", s.minProfit, s.minROI, s.maxBuyout, s.cut, s.haircut,
         A.deSearch or "", A.sortField or "profit", A.archiveRevision or 0, A.historyRevision or 0,
-        A.learningRevision or 0, A.qualityRevision or 0, tostring(A.Option("useLearned")), A.Option("minDESamples"),
+        A.learningRevision or 0, A.purchaseRevision or 0, A.qualityRevision or 0, tostring(A.Option("useLearned")), A.Option("minDESamples"),
         tostring(A.Option("conservative")), math.floor(time() / 60), table.concat(values, ";")}, ":")
 end
 A.DESignature=deSignature
@@ -223,7 +223,7 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
     elseif event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then A.RelayoutWindows()
     elseif event == "BAG_UPDATE_DELAYED" then
         A.CaptureInventory(false); if A.bankOpen then A.CaptureInventory(true) end
-        if A.ahOpen then A.Market.bagsDirty = true end
+        if A.ahOpen then A.Market.bagsDirty,A.Market.bagRefreshAt = true,nil end
     elseif event == "BANKFRAME_OPENED" then A.bankOpen = true; A.CaptureInventory(true)
     elseif event == "BANKFRAME_CLOSED" then A.bankOpen = false
     elseif event == "PLAYERBANKSLOTS_CHANGED" and A.bankOpen then A.CaptureInventory(true)
@@ -282,6 +282,7 @@ frame:SetScript("OnUpdate", function(_, delta)
             end
             if A.Market:Busy() or A.Market.pending then A.Market:Tick() end
             if A.Market.bagsDirty then A.Market:RefreshDirtyBags() end
+            if A.Market.ownedDirty then A.Market:RefreshDirtyOwned() end
             if A.craftReservationsDirty then A.ReconcileCraftReservations() end
             if A.learningRun then A.TryFinishLearning() end
             if A.Mailbox.job then A.Mailbox:Tick() end
