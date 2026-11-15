@@ -1,0 +1,116 @@
+BUNDLED RECIPE DATA
+
+BuiltinRecipes.lua is adapted from OneForAll 6.2.1 by Smoergi.
+Copyright (C) 2026 Smoergi
+License: GNU General Public License, version 3 or (at your option) any later version.
+Full license: COPYING-RECIPES.txt.
+This data is distributed WITHOUT ANY WARRANTY, including MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE. See the license for details.
+
+Source files: OneForAll/Data/Professions/{Alchemy,Blacksmithing,Cooking,
+Enchanting,Engineering,FirstAid,Leatherworking,Tailoring}.lua.
+Source snapshot: OneForAll 6.2.1.
+OneForAll is not required to install, load, build or use this addon.
+
+Modified for Shadow Wizard Money Gang on 2026-11-08: retained recipe spell IDs,
+output item/count/name/quality, required skill, recipe item/name, faction and
+all reagent IDs/quantities/names. Removed fields not consumed by Craft -> DE.
+Packed records into readable tab-separated Lua strings, decoded incrementally
+on demand. The addon contains all 2,176 source recipe records, including non-DE
+recipes; eligibility and missing-price safeguards are applied when evaluating.
+No OneForAll UI or runtime code is included. The transformation source is
+tools/bundle-recipes.py in the source repository. Normal builds use the bundled
+Lua source directly; no external source lookup is performed at runtime.
+
+Upstream provenance stated in the source file headers:
+All profession recipes extracted from the WoW Forever client database, build
+1.60.1.70205, via wago.tools DB2 exports. Recipe sources (vendors, drops, quests)
+from QuestieDB and Wowhead Forever. Season of Discovery leftovers excluded.
+Updated against wowtbc.gg WoW Forever recipe data since 2026-11-08.
+These attributions describe upstream's sources, not independent verification.
+
+QuestieDB / Questie attribution retained from OneForAll:
+QuestieDB Forever data is derived from Questie.
+Sources: https://github.com/Questie/questiedb and https://github.com/Questie/Questie
+License: GNU General Public License v3.0.
+License text: https://www.gnu.org/licenses/gpl-3.0.html
+
+SOURCE SNAPSHOT SHA256
+6006ad1dbbd3fe97d584ee2cd0641867811881e9ffd633897d834f698627556b  Data/Professions/Alchemy.lua
+fd7f2ffbed8ba26d71f4106ded469bfc18309109f3f90a3a87fd8b6e6267bc8f  Data/Professions/Blacksmithing.lua
+a563db8846e7a9c906c55dbff22effe72f11eccca7fc12a7ddeb44c3b14b1115  Data/Professions/Cooking.lua
+3c892bb49dccbc4c618df4e862303c15c13b744f41e494747c8ac83fe8eb802a  Data/Professions/Enchanting.lua
+041920910b2dd3f1de5feec58a10990341104004883de2a8476ea5a73ea7d1e8  Data/Professions/Engineering.lua
+ca75e37ca2a0b725f2a6134c966b20f7fd069c9ae36965c175723f7874229b21  Data/Professions/FirstAid.lua
+4f16e7988603cdc11d11805592959e6f4c6e99fba05503a1a8aad9b745521afe  Data/Professions/Leatherworking.lua
+fa75462a5ea5558dd600e910d690b5a0e817e7f7d23f561f5e586ba20e0dbbf9  Data/Professions/Tailoring.lua
+
+MERCHANT'S FAVOR METADATA
+
+FavorData.lua: recipe identities, profession vendor names/NPC IDs and faction
+locations adapted from the same OneForAll 6.2.1 profession
+sources listed above. This adapted data retains GPL-3.0-or-later licensing;
+see COPYING-RECIPES.txt. Copyright (C) 2026 Smoergi for upstream material.
+Modified for Shadow Wizard Money Gang on 2026-11-12.
+
+Offer membership, Favor costs, required skills and reputation are factual
+metadata reconciled against https://kovarel.com/wow-forever/features/commerce
+on 2026-11-12: 320 documented offers, of which 311 are recipe items. Non-recipe
+certifications/goods are excluded. All 311 resolve to bundled recipe IDs.
+The source currently lists Neutral reputation for these offers. One skill
+conflict (Plans: Prefect's Waistguard, item 251426: vendor 250 vs bundled 270)
+is flagged in the data/UI. These facts are a catalogue snapshot, not a live
+in-game verification. No webpage prose, layout, images or code is bundled.
+
+Transformation/reconciliation source: tools/build-favor-data.py in the source
+repository. Runtime and normal builds use FavorData.lua directly; no network or
+OneForAll dependency is introduced. The original SWMG display/analysis code
+is in FavorRecipes.lua; no OneForAll UI/runtime implementation is copied.
+
+CRAFTSMAN'S WRIT FACTUAL CATALOGUE
+
+WritData.lua contains 150 factual item/quest relationships, required item
+quantities, base reputation rewards and 64 recorded turn-in locations.
+Captured on 2026-11-13 from Forever Ever's client-derived catalogue:
+https://wowdata.app/ (Merchant's Favor -> Writs)
+https://wowdata.app/data/favor.js
+Source SHA256: 16356e1e13d385207413e0f098e0c6eda85779cf5690b96f8399887f35586004
+Reputation values were converted from client hundredths to base points.
+All 150 writs' required character levels were individually checked against
+the public item tooltip at https://nether.wowhead.com/forever/tooltip/item/ID.
+The daily quest model was cross-checked against:
+https://www.wowhead.com/forever/guide/professions/craftsmans-writs-overview-recipes-rewards
+
+Only factual fields are bundled. No website implementation, guide prose,
+layout, icons or price data is included. Unknown locations remain unknown.
+The original comparison/UI implementation is in Writs.lua and ProfessionUI.lua.
+Transformation source: tools/build-writ-data.py; captured factual inputs and
+tooltip records are local maintenance inputs, not part of the addon.
+Runtime uses the bundled data and the user's saved prices; no network or
+external-addon dependency is introduced.
+
+
+Merchant's Favor crate catalogue (2026-11-14)
+CrateData.lua bundles only factual item IDs, names, qualities, required levels,
+alternative filling items/quantities and verified base Favor rewards for 30
+Waylaid Crates. 22 rewards are known; eight Artisan rewards remain unknown.
+Source: https://wowdata.app/data/favor.js (GD_CRATES only)
+SHA256: 4a6324e09855be4e101b8c80f3cd2c1b4368d0ce4f04ccf87673ab86099999ed
+Cross-checks: https://kovarel.com/wow-forever/features/commerce
+https://www.zockify.com/forever/merchants-favor/
+No website code, guide prose, icons, layout or external price data is bundled.
+The original comparison and UI implementation is in Crates.lua and ProfessionUI.lua.
+Transformation: tools/build-crate-data.py; source catalogue linked above.
+The comparison uses base repeatable rewards, excluding one-time and random
+bonuses and unverified coin rewards. Runtime has no network/addon dependency.
+
+
+Forged Delivery Receipt conversion (checked 2026-11-14)
+Factual conversion: item 262902 costs 15 Merchant's Favor at Friendly;
+one empty Waylaid Crate becomes Notarized Shipping Container 262917,
+which returns for 50 base reputation. The addon excludes return coin rewards.
+https://www.wow-professions.com/forever/merchants-favor-durotar-supply-azeroth-commerce
+https://www.wowhead.com/forever/item=262902/forged-delivery-receipt
+https://www.wowhead.com/forever/item=262917/notarized-shipping-container
+The estimated gold value of Favor is SWMG's calculation from the user's saved
+crate/filling prices, not a vendor gold price. No guide prose or site code bundled.

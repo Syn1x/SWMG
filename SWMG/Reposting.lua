@@ -1,0 +1,243 @@
+local _, A = ...
+local M,AH=A.Market,C_AuctionHouse
+function A.RepostQueue()
+    local s=A.FeatureState();s.repostQueue=s.repostQueue or {};s.nextRepostID=s.nextRepostID or 1
+    if A.repostState~=s then A.repostCurrent,A.repostID=nil,nil;A.repostState=s end
+    return s.repostQueue
+end
+function A.RepostEntry(id)
+    for _,e in ipairs(A.RepostQueue())do if e.id==id then return e end end
+end
+function M:OwnedAuction(id)
+    for i=1,AH.GetNumOwnedAuctions()do local r=AH.GetOwnedAuctionInfo(i);if r and r.auctionID==id then return r end end
+end
+function M:SameOwnedAuction(row,live)
+    return live and live.status~=1 and live.itemKey and A.Key(live.itemKey)==A.Key(row.key)
+        and live.quantity==row.quantity and live.buyoutAmount==row.total
+end
+function A.QueueUndercuts()
+    if not M:Ready()then return end
+    local q,s,added=A.RepostQueue(),A.FeatureState(),0;local seen={}
+    for _,e in ipairs(q)do seen[e.auctionID]=true end
+    for _,r in ipairs(M.owned)do
+        if #q<500 and r.undercut and r.checked and time()-r.checked<=120 and not seen[r.auctionID]
+            and not r.sold and not A.IsProtected(r.key) and r.quantity and r.quantity>0 then
+            q[#q+1]={id=s.nextRepostID,auctionID=r.auctionID,key=M.CopyKey(r.key),name=r.name,link=r.link,
+                quantity=r.quantity,remaining=r.quantity,total=r.total,at=time(),stage="Review cancellation",collected=0}
+            s.nextRepostID=s.nextRepostID+1;seen[r.auctionID]=true;added=added+1
+        end
+    end
+    M:Status(added.." undercut auctions added. Each cancellation and posting needs your review.")
+    return added
+end
+function A.ReviewRepostCancel(id)
+    local e=A.RepostEntry(id)
+    if not e or (e.stage~="Review cancellation" and e.stage~="No longer undercut" and e.stage~="Auction changed") or not M:Ready()then return false end
+    if A.IsProtected(e.key)then M:Status("This item is protected. Remove it from this queue or change its protection first.");return false end
+    M:Search(e.key,function(result,reason)
+        if A.RepostEntry(id)~=e then return end
+        local live=M:OwnedAuction(e.auctionID)
+        if not M:SameOwnedAuction(e,live)then e.stage="Auction changed";M:Status("The owned auction changed or is gone. Refresh your auctions; no cancellation was sent.");return end
+        if not result then M:Status(reason or "Could not check competitors. Try again.");return end
+        local price=M:OwnedUnitPrice(e,result)
+        if not price then M:Status("Your unit price could not be verified. Refresh auctions and check undercuts again; no cancellation was sent.");return end
+        if not result.competitor or result.competitor>=price then
+            e.stage="No longer undercut";M:Status("This auction is no longer undercut. It remains listed.");return
+        end
+        e.stage="Review cancellation"
+        local row={auctionID=e.auctionID,key=e.key,name=e.name,link=e.link,quantity=e.quantity,total=e.total}
+        M:PrepareCancel(row)
+        if M.pending and M.pending.kind=="cancel" and M.pending.row==row then M.pending.repostID=id end
+    end)
+    return true
+end
+function A.RepostSent(p)
+    local e=p.repostID and A.RepostEntry(p.repostID);if not e then return end
+    e.stage=p.kind=="cancel" and "Cancel sent" or "Post sent";e.sentAt=time();e.sentQuantity=p.quantity
+end
+function A.RepostServerReview(p)
+    local e=p.repostID and A.RepostEntry(p.repostID);if e then e.stage="Ready to repost";e.sentAt,e.sentQuantity=nil,nil end
+end
+function A.RepostTradeCompleted(p)
+    local e=p.repostID and A.RepostEntry(p.repostID);if not e then return end
+    if p.kind=="cancel" and e.stage=="Cancel sent" then
+        e.stage,e.cancelledAt="Collect return",time();e.sentAt=nil
+    elseif p.kind=="post" and e.stage=="Post sent" then
+        e.remaining=math.max(0,e.remaining-p.quantity);e.collected=math.max(0,(e.collected or 0)-p.quantity)
+        e.sentAt,e.sentQuantity=nil,nil
+        e.stage=e.remaining==0 and "Complete" or e.collected>0 and "Ready to repost" or "Collect return"
+        if e.remaining==0 then e.completedAt=time()end
+        A.repostCurrent,A.repostID=nil,nil
+    end
+end
+function A.RepostReturnCollected(link,quantity)
+    local key,ambiguous=A.KeyForLink(link,true);if not key or ambiguous then return end
+    for _,e in ipairs(A.RepostQueue())do
+        if quantity>0 and (e.stage=="Collect return" or e.stage=="Ready to repost") and A.Key(e.key)==A.Key(key)then
+            local n=math.min(quantity,math.max(0,e.remaining-(e.collected or 0)))
+            e.collected=(e.collected or 0)+n;quantity=quantity-n
+            if e.collected>0 then e.stage="Ready to repost"end
+        end
+    end
+end
+function A.UseRepostBags(id)
+    local e=A.RepostEntry(id)
+    if not e or e.stage~="Collect return" or not M:Ready()then return false end
+    M:ReadBags()
+    local available=0
+    for _,r in ipairs(M.bags)do if A.Key(r.key)==A.Key(e.key)then
+        if r.commodity then available=math.max(available,r.quantity)else available=available+r.quantity end
+    end end
+    for _,other in ipairs(A.RepostQueue())do
+        if other~=e and A.Key(other.key)==A.Key(e.key)then available=available-(other.collected or 0)end
+    end
+    if available<=0 then M:Status("No unreserved matching items are available in your bags.");return false end
+    e.collected=math.min(e.remaining,available);e.stage="Ready to repost"
+    M:Status("Using "..e.collected.." matching items from your bags for this repost.");return true
+end
+function A.ValidateRepostPost(row,quantity)
+    if row~=A.repostCurrent or not A.repostID then return true end
+    local e=A.RepostEntry(A.repostID)
+    if not e or (e.stage~="Ready to repost" and not (e.stage=="Post sent" and M.pending and M.pending.repostID==e.id))
+        or quantity>e.remaining or quantity>(e.collected or 0) or A.Key(row.key)~=A.Key(e.key)then
+        return false,"The repost entry changed or the quantity exceeds its collected return. Select it again."
+    end
+    return true
+end
+function A.SelectRepost(id)
+    local e=A.RepostEntry(id)
+    if not e or e.stage~="Ready to repost" or not M:Ready()then return false end
+    A.OpenSuite("Selling");if not A.suite or A.suite.tab~="Selling"then return false end
+    for _,r in ipairs(M.bags)do if A.Key(r.key)==A.Key(e.key) and not A.IsProtected(r.key)then
+        A.repostCurrent,A.repostID=r,id;A.sellQueueCurrent,A.sellQueueID=nil,nil
+        A.SelectItemRow(r);A.suite.sellQty:SetText(tostring(math.min(r.quantity,e.remaining,e.collected or 0)))
+        return true
+    end end
+    M:Status("The returned item is unavailable or protected. Refresh bags before reposting.");return false
+end
+function A.ReconcileRepost(id,posted)
+    if M.pending or M:Busy() or A.Scanner:Busy()then return false end
+    local e=A.RepostEntry(id);if not e or not e.sentAt then return false end
+    if posted and e.stage=="Post sent"then
+        A.RepostTradeCompleted({kind="post",repostID=id,quantity=e.sentQuantity or 0})
+    elseif not posted then
+        e.stage=e.stage=="Cancel sent" and "Review cancellation" or "Ready to repost";e.sentAt,e.sentQuantity=nil,nil
+    else return false end
+    M:Status("Queue updated from your confirmation. Check the next action before sending it.");return true
+end
+function A.RemoveRepost(id)
+    if M.pending or M:Busy()then return false end
+    for i,e in ipairs(A.RepostQueue())do if e.id==id then
+        table.remove(A.RepostQueue(),i);if A.repostID==id then A.repostCurrent,A.repostID=nil,nil end;return true
+    end end
+end
+
+-- A cancellation batch is session-only. Only a physical button click sends
+-- an auction request; acknowledgements advance the position, never transact.
+local function checkedUndercut(r)
+    local age=r.checked and time()-r.checked
+    return r.check=="Undercut" and r.undercut==true and age and age>=0 and age<=120
+        and not r.sold and not r.cancelled and r.key and r.auctionID
+        and type(r.price)=="number" and type(r.competitor)=="number"
+        and r.competitor>0 and r.price>r.competitor and (r.quantity or 0)>0
+        and not A.IsProtected(r.key)
+end
+local function validCancelCost(cost)
+    return type(cost)=="number" and cost>=0 and cost<=1e12 and cost==math.floor(cost)
+end
+local function ownedIndex()
+    local rows={}
+    for i=1,AH.GetNumOwnedAuctions()do local r=AH.GetOwnedAuctionInfo(i);if r then rows[r.auctionID]=r end end
+    return rows
+end
+local function batchEntryValid(q,e,live)
+    local source=e.source
+    return q.source==M.owned and checkedUndercut(source) and source.checked==e.checked
+        and source.price==e.price and source.competitor==e.competitor
+        and M:SameOwnedAuction(e,live) and AH.CanCancelAuction(e.auctionID)
+        and AH.GetCancelCost(e.auctionID)==e.cost
+end
+function A.StopUndercutCancellation()
+    A.cancelUndercutBatch=nil
+end
+function A.PrepareCancelUndercuts()
+    if not M:Ready()then return end
+    if not AH.HasFullOwnedAuctionResults()then M:Status("Refresh your auctions, then check undercuts first.");return end
+    local live,seen=ownedIndex(),{}
+    local q={source=M.owned,entries={},index=1,confirmed=0,cost=0,quantity=0}
+    for _,r in ipairs(M.owned)do
+        if checkedUndercut(r) and not seen[r.auctionID] and M:SameOwnedAuction(r,live[r.auctionID])
+            and AH.CanCancelAuction(r.auctionID)then
+            local cost=AH.GetCancelCost(r.auctionID)
+            if validCancelCost(cost)then
+                q.entries[#q.entries+1]={source=r,auctionID=r.auctionID,key=M.CopyKey(r.key),name=r.name,link=r.link,
+                    quantity=r.quantity,total=r.total,price=r.price,competitor=r.competitor,checked=r.checked,cost=cost}
+                q.cost=q.cost+cost;q.quantity=q.quantity+r.quantity;seen[r.auctionID]=true
+            end
+        end
+    end
+    if #q.entries==0 then M:Status("No freshly checked, cancellable undercuts. Click Check undercuts first. Tied, sold and protected items are excluded.");return end
+    if q.cost>GetMoney()then M:Status("Not enough money for the batch cancellation fees.");return end
+    local lines={"Cancel "..#q.entries.." checked undercut auctions ("..q.quantity.." items)?",
+        "Fees: "..A.MoneyText(q.cost,"cost")..". Original deposits are forfeited."}
+    for i=1,math.min(3,#q.entries)do
+        local e=q.entries[i];lines[#lines+1]=e.quantity.." x "..A.ItemLabel(e)
+    end
+    if #q.entries>3 then lines[#lines+1]="...and "..(#q.entries-3).." more checked undercut auctions." end
+    lines[#lines+1]="One click per auction. Collect returns from your mailbox."
+    A.cancelUndercutBatch=q
+    M.pending={kind="cancelUndercuts",state="review",batch=q,at=GetTime()}
+    M:Review(table.concat(lines,"\n"))
+    return q
+end
+function A.CancelNextUndercut()
+    local q=A.cancelUndercutBatch
+    if not q or not q.approved then return A.PrepareCancelUndercuts()end
+    if not M:Ready(true)then return end
+    if (AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady())
+        or q.lastSent and GetTime()-q.lastSent<.8 then
+        M:Status("Server busy. Nothing sent; click Cancel next again when ready.");return
+    end
+    local e=q.entries[q.index]
+    if not e or not AH.HasFullOwnedAuctionResults() or not batchEntryValid(q,e,M:OwnedAuction(e.auctionID)) then
+        A.StopUndercutCancellation();M:Status("Cancellation batch stopped: an auction changed or its check expired. Check undercuts again.");return
+    end
+    if e.cost>GetMoney()then A.StopUndercutCancellation();M:Status("Cancellation batch stopped: not enough money for the next fee.");return end
+    local p={kind="cancel",state="review",row=e,cost=e.cost,cancelBatch=q,at=GetTime()}
+    for _,r in ipairs(A.FeatureState().repostQueue or {})do
+        if r.auctionID==e.auctionID and (r.stage=="Review cancellation" or r.stage=="No longer undercut" or r.stage=="Auction changed")then p.repostID=r.id;break end
+    end
+    M.pending=p;q.lastSent=GetTime()
+    M:Confirm()
+    if M.pending==p and p.state=="waiting"then M:Status("Cancelling "..(q.confirmed+1).." / "..#q.entries..". Waiting for the server...")end
+end
+function A.ConfirmCancelUndercuts(p)
+    local q=p.batch
+    if A.cancelUndercutBatch~=q or q.approved or not AH.HasFullOwnedAuctionResults()then
+        M:ClearTrade();M:Status("Cancellation batch changed. Check undercuts again.");return
+    end
+    local live=ownedIndex()
+    for _,e in ipairs(q.entries)do if not batchEntryValid(q,e,live[e.auctionID])then
+        M:ClearTrade();M:Status("An auction, fee or undercut check changed. Nothing cancelled; check undercuts again.");return
+    end end
+    if q.cost>GetMoney()then M:ClearTrade();M:Status("Not enough money for the batch cancellation fees. Nothing cancelled.");return end
+    if AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady()then
+        A.ReviewNotice("Server busy. Nothing cancelled; click Start cancelling again when ready.");return
+    end
+    q.approved=true;M.pending=nil
+    A.CancelNextUndercut()
+    if not M.pending then A.HideReview() end
+end
+function A.UndercutCancellationCompleted(p)
+    local q=p.cancelBatch
+    q.confirmed=q.confirmed+1;q.index=q.index+1
+    p.row.source.cancelled=true;p.row.source.check="Cancelled";p.row.source.undercut=false
+    for i=#M.owned,1,-1 do if M.owned[i].auctionID==p.row.auctionID then table.remove(M.owned,i)end end
+    if A.suite and A.suite.selected and A.suite.selected.auctionID==p.row.auctionID then A.suite.selected=nil end
+    if A.cancelUndercutBatch~=q then M:Status("Cancellation confirmed. Batch stopped; collect returns from your mailbox.")
+    elseif q.index>#q.entries then
+        A.StopUndercutCancellation();M:Status("Cancelled all "..q.confirmed.." checked undercut auctions. Collect returns from your mailbox.")
+    else
+        M:Status("Cancelled "..q.confirmed.." / "..#q.entries..". Next: "..A.ItemLabel(q.entries[q.index])..". Click Cancel next.")
+    end
+end

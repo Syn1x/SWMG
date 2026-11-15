@@ -1,0 +1,293 @@
+local T = ...
+local A, M, test, eq, check, near = T.A, T.M, T.test, T.eq, T.check, T.near
+local originalCreate, originalParent, originalAH, originalLib = CreateFrame, UIParent, AuctionHouseFrame, LibStub
+local function geometry(f, width, height)
+    f.width, f.height, f.scale = width, height, 1
+    f.SetSize = function(self, w, h)
+        local changed = self.width ~= w or self.height ~= h; self.width, self.height = w, h
+        if changed and self.scripts.OnSizeChanged then self.scripts.OnSizeChanged(self, w, h) end
+    end
+    f.SetWidth = function(self, w) self.width = w end; f.SetHeight = function(self, h) self.height = h end
+    f.SetAllPoints = function(self, parent) self.allPoints = parent or self.parent end
+    f.GetWidth = function(self) return self.width or self.allPoints and self.allPoints:GetWidth() or 0 end
+    f.GetHeight = function(self) return self.height or self.allPoints and self.allPoints:GetHeight() or 0 end
+    f.SetScale = function(self, value) self.scale = value end; f.GetScale = function(self) return self.scale end
+    f.GetEffectiveScale = function(self) return self.scale * (self.parent and self.parent:GetEffectiveScale() or 1) end
+    f.GetCenter = function(self)
+        if self.centerX then return self.centerX, self.centerY end
+        if self.point and self.point[1] == 'CENTER' and self.point[3] == 'BOTTOMLEFT' then return self.point[4], self.point[5] end
+        return UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+    end
+    f.SetResizeBounds = function(self, ...) self.bounds = {...} end
+    f.StartSizing = function(self, edge) self.sizing = edge end
+    f.StartMoving = function(self) self.moving = true end
+    f.StopMovingOrSizing = function(self) self.sizing, self.moving = nil, nil end
+    f.Raise = function(self) self.raised = true end
+    return f
+end
+CreateFrame = function(...)
+    local f = geometry(originalCreate(...))
+    return f
+end
+local function reset(library)
+    T.reset(); M.history = {}; A.db.history = {[M.scope] = M.history}; A.db.windows = {}
+    A.suiteDetached, A.movingSuite, A.activatingSuite, A.layingOutSuite = false, nil, nil, nil
+    A.suite, A.suiteHost, A.auctionFloat, A.dockProxy, A.auctionButton, A.window, A.priceWindow = nil, nil, nil, nil, nil, nil, nil
+    A.professionHost, A.professionPanel, A.sectionGlow, A.tabLibrary, A.auctionTabHost = nil, nil, nil, nil, nil
+    A.skin, A.skinRegistered = nil, nil; A.Profession.status = nil
+    UIParent = geometry(T.widget(), 1920, 1080)
+    AuctionHouseFrame = geometry(T.widget(), 1200, 800)
+    AuctionHouseFrame.Tabs = {geometry(T.widget(), 90, 28), geometry(T.widget(), 90, 28), geometry(T.widget(), 90, 28)}
+    AuctionHouseFrame.SetDisplayMode = function(self, mode) self.displayMode = mode end
+    AuctionHouseFrame.SetTitle = function(self, title) self.title = title end
+    LibStub = nil
+    if library then
+        local lib = {}
+        function lib:CreateTab(_, proxy)
+            self.frame, self.button = proxy, T.widget()
+            hooksecurefunc(AuctionHouseFrame, 'SetDisplayMode', function(_, mode) if mode and #mode > 0 then proxy:Hide() end end)
+        end
+        function lib:GetButton() return self.button end
+        function lib:SetSelected()
+            self.selections = (self.selections or 0) + 1
+            AuctionHouseFrame:SetDisplayMode({}); self.frame:Hide(); self.frame:Show()
+        end
+        LibStub = {GetLibrary = function() return lib end}
+    end
+    T.bag(nil)
+end
+local function open(tab)
+    A.OpenSuite(tab or 'Scan')
+    -- Model the resolved dual-anchor AH body dimensions, which the basic
+    -- harness intentionally does not compute.
+    A.suiteHost:SetSize(1196, 743); A.LayoutSuite()
+end
+local function fits(host, canvas)
+    local scale = canvas:GetScale()
+    check(1080 * scale <= host:GetWidth() - 16 + .0001)
+    check(660 * scale <= host:GetHeight() - 56 + .0001)
+    near(canvas:GetEffectiveScale(), UIParent:GetEffectiveScale() * scale)
+end
+test('pop out and dock preserve the selected view and input fields without new AH queries', function()
+    reset(); open('Selling'); local f = A.suite
+    f.sellQty:SetText('17'); f.sellPrice:SetCopper(12345); local calls = #T.calls()
+    check(A.SetSuiteDetached(true)); eq(A.suite, f); eq(f:GetParent(), A.auctionFloat.body); eq(f.tab, 'Selling')
+    eq(f.sellQty:GetText(), '17'); eq(f.sellPrice:GetCopper(), 12345); check(A.auctionFloat:IsShown()); check(not A.suiteHost:IsShown()); fits(A.auctionFloat, f)
+    check(A.SetSuiteDetached(false)); eq(f:GetParent(), A.suiteHost); check(A.suiteHost:IsShown()); check(not A.auctionFloat:IsShown())
+    eq(f.sellQty:GetText(), '17'); eq(f.sellPrice:GetCopper(), 12345); eq(#T.calls(), calls)
+end)
+test('shared Auctionator tab owns a proxy so native tab selection never hides the popped out suite', function()
+    reset(true); open('History'); local lib, f = A.tabLibrary, A.suite
+    eq(lib.frame, A.dockProxy); check(lib.frame ~= f)
+    A.SetSuiteDetached(true); A.NativeBuy(); lib.frame:Hide(); check(f:IsShown()); check(A.auctionFloat:IsShown())
+    check(A.SetSuiteDetached(false)); check(f:IsShown()); check(A.suiteHost:IsShown()); eq(f.tab, 'History')
+    A.NativeBuy(); check(not f:IsShown()); check(not A.suiteHost:IsShown())
+end)
+test('detaching and docking do not cancel an in-progress market query', function()
+    reset(true); open('Shopping'); M:Browse('dust'); local job, requests = M.job, #T.calls(); check(job)
+    check(A.SetSuiteDetached(true)); eq(M.job, job); check(A.SetSuiteDetached(false)); eq(M.job, job); eq(#T.calls(), requests)
+    M:Stop('Test cleanup')
+end)
+test('transaction reviews block window movement and closing a sent trade keeps its confirmation tracking', function()
+    reset(); open(); M.pending = {kind = 'item', state = 'review', at = GetTime()}
+    check(not A.SetSuiteDetached(true)); check(M.pending); check(not A.suiteDetached)
+    M.pending = nil; A.SetSuiteDetached(true); M.pending = {kind = 'item', state = 'waiting', at = GetTime()}
+    check(not A.SetSuiteDetached(false)); A.auctionFloat.close.scripts.OnClick(); check(M.pending); check(not A.suite:IsShown())
+    M.pending = nil
+end)
+test('closing the AH leaves a popped out cached view visible but stops live market work', function()
+    reset(); open('Shopping'); A.SetSuiteDetached(true); M:Browse('dust'); check(M.job)
+    T.event('AUCTION_HOUSE_CLOSED'); check(not M.job); check(A.suite:IsShown()); check(A.auctionFloat:IsShown()); check(not A.auctionFloat.dock.enabled)
+    local calls = #T.calls(); check(not A.SetSuiteDetached(false)); eq(#T.calls(), calls)
+    A.auctionFloat.close.scripts.OnClick(); check(not A.suite:IsShown()); check(A.WindowState('auction').detached)
+    A.auctionButton.scripts.OnClick(); check(A.suite:IsShown()); check(A.auctionFloat:IsShown()); eq(#T.calls(), calls)
+end)
+test('a saved popped-out preference can open offline and later attach an AH tab without reparenting the window', function()
+    reset(); A.ahOpen = false; A.WindowState('auction').detached = true
+    A.OpenSuite('Ledger'); check(A.suiteDetached); eq(A.suite.tab, 'Ledger'); eq(A.suite:GetParent(), A.auctionFloat.body)
+    T.event('AUCTION_HOUSE_SHOW'); check(A.auctionButton); eq(A.suite:GetParent(), A.auctionFloat.body); check(A.auctionFloat:IsShown())
+    A.auctionButton.scripts.OnClick(); eq(A.suite.tab, 'Ledger'); eq(#T.calls(), 0)
+end)
+test('all auction pages charts and profession pages stay within the resized canvas at several sizes and UI scales', function()
+    reset(); open(); A.SetSuiteDetached(true); local host, f = A.auctionFloat, A.suite
+    local calls = #T.calls()
+    for _, size in ipairs({{660, 430}, {1096, 716}, {1600, 980}, {900, 900}, {1400, 500}}) do
+        for _, scale in ipairs({.7, .85, 1}) do
+            A.options.uiScale = scale; host:SetSize(size[1], size[2]); A.LayoutSuite(); fits(host, f)
+            for _, tab in ipairs({'Scan', 'Shopping', 'Selling', 'My Auctions', 'Disenchant', 'Materials', 'History', 'Deals', 'Crafting', 'Ledger', 'Settings', 'ProfitLoss', 'Workbench', 'Performance', 'Diagnostics'}) do
+                A.OpenSuite(tab); fits(host, f)
+                if tab=='Disenchant' then eq(A.window:GetParent(), f); near(A.window:GetEffectiveScale(), f:GetEffectiveScale()) end
+            end
+            A.ShowPriceHistory({key = T.key(101), name = 'Test item'}); fits(host, f); eq(f.itemView:GetParent(), f); A.HideItemHistory()
+            A.OpenProfessions('Recipes'); fits(host, f); eq(A.professionPanel:GetScale(), 1); near(A.professionPanel:GetEffectiveScale(), f:GetEffectiveScale())
+        end
+    end
+    eq(#T.calls(), calls)
+end)
+test('standalone professions resize and apply the UI scale once then return to the AH without an extra scale', function()
+    reset(); A.ahOpen = false; A.options.uiScale = .8; A.OpenProfessions('Recipes')
+    local v, host = A.professionPanel, A.professionHost
+    host:SetSize(900, 600); fits(host, v); near(v:GetScale(), math.min(884 / 1080, 544 / 660) * .8)
+    v.query:SetText('Potion'); v.queryText = 'Potion'
+    A.ahOpen = true; A.OpenProfessions(); A.suiteHost:SetSize(1196, 743); A.LayoutSuite()
+    eq(v:GetParent(), A.suite.panels.Profession); eq(v:GetScale(), 1); eq(v.query:GetText(), 'Potion')
+    A.options.uiScale = .7; A.RelayoutWindows(); eq(v:GetParent(), A.suite.panels.Profession); eq(v:GetScale(), 1)
+    near(v:GetEffectiveScale(), A.suite:GetEffectiveScale())
+end)
+test('resize and title drag save dimensions and normalized position and reset recovers the default layout', function()
+    reset(); open(); A.SetSuiteDetached(true); local host = A.auctionFloat
+    host.grip.scripts.OnMouseDown(host.grip, 'LeftButton'); eq(host.sizing, 'BOTTOMRIGHT'); check(host.faResizing)
+    host:SetSize(1300, 800); host.centerX, host.centerY = 1200, 600
+    host.grip.scripts.OnMouseUp(); local s = A.WindowState('auction'); eq(s.width, 1300); eq(s.height, 800); near(s.x, 1200 / 1920)
+    check(not host.faResizing and not host.sizing)
+    host.drag.scripts.OnDragStart(); check(host.moving); host.drag.scripts.OnDragStop(); check(not host.moving)
+    host.centerX, host.centerY = nil, nil; host.reset.scripts.OnClick(); eq(s.width, 1096); eq(s.height, 716); eq(s.x, .5); eq(s.y, .5)
+end)
+test('corrupt saved geometry and changed display size cannot strand a window beyond the screen', function()
+    reset(); local state = {width = math.huge, height = 0 / 0, x = -50, y = 99}
+    local w, h, x, y = A.WindowGeometry(state, 1024, 768)
+    check(w <= 1008 and h <= 752); check(x * 1024 - w / 2 >= 0); check(y * 768 + h / 2 <= 768)
+    open(); A.SetSuiteDetached(true); local host = A.auctionFloat
+    host:SetSize(1800, 1000); host.centerX, host.centerY = 960, 540; A.SaveWindowGeometry(host); host.centerX, host.centerY = nil, nil
+    UIParent:SetSize(1024, 768); UIParent:SetScale(.75); T.event('DISPLAY_SIZE_CHANGED'); T.event('UI_SCALE_CHANGED')
+    check(host:GetWidth() <= 1008 and host:GetHeight() <= 752); fits(host, A.suite)
+    local cx, cy = host:GetCenter(); check(cx - host:GetWidth() / 2 >= 0); check(cy + host:GetHeight() / 2 <= 768)
+end)
+test('layout callbacks avoid recursive scale writes and a hidden floating host cannot reanchor docked content', function()
+    reset(); open(); A.SetSuiteDetached(true); local f, host = A.suite, A.auctionFloat
+    local writes, original = 0, f.SetScale
+    f.SetScale = function(self, scale) writes = writes + 1; check(writes < 5); original(self, scale); A.LayoutSuite(); A.LayoutFloatingWindow(host) end
+    host:SetSize(900, 600); eq(writes, 1); A.LayoutSuite(); eq(writes, 1)
+    A.SetSuiteDetached(false); local parent, point, scale = f:GetParent(), f.faLayoutHost, f:GetScale()
+    host:SetSize(700, 500); A.LayoutFloatingWindow(host); eq(f:GetParent(), parent); eq(f.faLayoutHost, point); eq(f:GetScale(), scale)
+end)
+test('popping out and docking an item chart preserves its selected item and history controls', function()
+    reset(); open('History'); local row = {key = T.key(101), name = 'Selected item'}
+    A.ShowPriceHistory(row); local chart = A.suite.itemView; local selected = chart.item; chart.seconds = 604800
+    A.SetSuiteDetached(true); check(chart:IsShown()); eq(chart.item, selected); eq(chart.seconds, 604800)
+    A.auctionButton.scripts.OnClick(); check(chart:IsShown()); eq(chart.item, selected)
+    A.SetSuiteDetached(false); check(chart:IsShown()); eq(chart.item, selected); eq(chart.seconds, 604800)
+end)
+test('craft DE profession menu and level skill editor fit docked floating and resized layouts',function()
+    reset();open('Crafting')
+    for _,scale in ipairs({.7,.85,1})do
+        A.options.uiScale=scale
+        for _,detached in ipairs({false,true})do
+            check(A.SetSuiteDetached(detached));A.OpenProfessions('Craft -> DE');local v=A.professionPanel
+            A.LayoutSuite();check(v.professionFilter:IsShown());eq(v.query:GetWidth(),210)
+            for _,size in ipairs({{900,620},{1300,800}})do
+                if detached then A.auctionFloat:SetSize(size[1],size[2]);fits(A.auctionFloat,A.suite)end
+                v.professionFilter.scripts.OnClick();check(A.actionMenu and A.actionMenu.anchor==v.professionFilter)
+                A.CloseActionMenu()
+                v.levelFilters.scripts.OnClick();check(v.craftDEFilters:IsShown());v.craftDEFilters.cancel.scripts.OnClick()
+                A.OpenProfessions('Recipes');eq(v.query:GetWidth(),345);check(not v.professionFilter:IsShown());A.OpenProfessions('Craft -> DE')
+            end
+        end
+    end
+    eq(#T.calls(),0)
+end)
+
+local originalRecipes=A.BuiltinRecipes
+local function recipeViewport(firstAid)
+    reset();A.options.uiScale=1;A.options.conservative=false
+    local profession=firstAid and 'First Aid' or 'Tailoring'
+    A.BuiltinRecipes={[profession]={}}
+    for _,id in ipairs({201,10940,10938})do T.setupItem(id,1,7,1);M:Remember(T.key(id),'Material '..id,100,1000)end
+    for i=1,40 do
+        local id=69000+i
+        T.setupItem(id,firstAid and 1 or 2,firstAid and 7 or 4,10)
+        T.scan.item(id).requiredLevel=1;T.scan.item(id).vendor=500
+        M:Remember(T.key(id),'Resize craft '..i,1000+i,100)
+        A.BuiltinRecipes[profession][i]={s=89000+i,i=id,n='Resize craft '..i,c=1,q=firstAid and 1 or 2,req=1,r={{201,1}}}
+    end
+    A.FeatureState().filters.craftProfitOnly=false;A.FeatureState().filters.craftAccess='All recipes'
+    A.Profession:Changed();open('Crafting');A.SetSuiteDetached(true)
+    A.auctionFloat:SetSize(1096,716)
+    if firstAid then A.OpenProfessions('First Aid')end
+    for _=1,300 do A.BackgroundTick()end
+    if firstAid then A.RefreshProfessions()else A.RefreshSuite()end
+    return A.suite,A.auctionFloat,A.professionPanel
+end
+local function shownRows(rows)
+    local count=0;for _,row in ipairs(rows)do if row:IsShown()then count=count+1 end end;return count
+end
+
+test('taller crafting windows show additional real recipe rows at normal text size',function()
+    local f,host=recipeViewport()
+    eq(#f.data,40);eq(shownRows(f.rows),8)
+    local cache=A.craftCache;local requests=#T.calls()
+    host:SetSize(1400,1000)
+    eq(f:GetScale(),1);check(f.visibleRows>8);eq(shownRows(f.rows),f.visibleRows)
+    check(f.faCanvasHeight*f:GetScale()<=host.body:GetHeight()+.001)
+    local row=f.rows[12];check(row:IsShown());row.scripts.OnClick(row)
+    eq(f.selected,row.data);eq(f.selected.recipe.id,row.data.recipe.id)
+    eq(A.craftCache,cache);eq(#T.calls(),requests)
+end)
+
+test('expanded crafting paging and wheel scrolling reach the last recipe and hide spare controls',function()
+    local f,host=recipeViewport();host:SetSize(1096,1000)
+    local size=f.visibleRows;check(size>8)
+    f.nextPage.scripts.OnClick();eq(f.offset,size)
+    f.tablePanel.scripts.OnMouseWheel(f.tablePanel,-100)
+    eq(f.offset,#f.data-size);eq(f.rows[size].data,f.data[#f.data])
+    check(not f.nextPage.enabled);check(f.count:GetText():find('40 of 40',1,true))
+    local pool=#f.rows
+    host:SetSize(1096,716)
+    eq(f.visibleRows,8);eq(shownRows(f.rows),8);eq(#f.rows,pool)
+    for i=9,#f.rows do check(not f.rows[i]:IsShown());check(f.rows[i].data==nil)end
+    f.tablePanel.scripts.OnMouseWheel(f.tablePanel,-100);eq(f.rows[8].data,f.data[40])
+end)
+
+test('resizing and docking preserve selected craft drafts and transaction state',function()
+    local f,host=recipeViewport();f.rows[2].scripts.OnClick(f.rows[2]);f.craftCount:SetText('7')
+    local selected=f.selected;local requests=#T.calls();local pending={state='waiting',kind='commodity'}
+    M.pending=pending
+    host:SetSize(1300,960);eq(M.pending,pending);eq(f.selected,selected);eq(f.craftCount:GetText(),'7')
+    host:SetSize(780,540);eq(M.pending,pending);eq(f.selected,selected);eq(f.craftCount:GetText(),'7')
+    M.pending=nil;check(A.SetSuiteDetached(false));eq(f.visibleRows,8);eq(f.faCanvasHeight,660)
+    eq(f.selected,selected);eq(f.craftCount:GetText(),'7');eq(#T.calls(),requests)
+end)
+
+test('craft minimum controls and summary move below expanded rows without reallocating on repeat resizes',function()
+    local f,host=recipeViewport();host:SetSize(1096,1000)
+    local pool=#f.rows;local first=f.rows[1];local last=f.rows[pool];local cache=A.craftCache;local requests=#T.calls()
+    local extra=f.faCanvasHeight-660
+    eq(f.previousPage.point[3],-436-extra);eq(f.craftSummary.point[3],-603-extra)
+    eq(f.craftAdvanced.point[5],-extra);check(199+f.visibleRows*28<436+extra)
+    for _=1,10 do host:SetSize(1096,716);host:SetSize(1096,1000)end
+    eq(#f.rows,pool);eq(f.rows[1],first);eq(f.rows[pool],last);eq(A.craftCache,cache);eq(#T.calls(),requests)
+end)
+
+test('Craft to DE and recipe pages gain rows with footer controls kept below the viewport',function()
+    local f,host=recipeViewport();A.OpenProfessions('Craft -> DE')
+    for _=1,300 do A.BackgroundTick()end;A.RefreshProfessions()
+    local v=A.professionPanel;local originalCount=v.visibleRows;local requests=#T.calls()
+    host:SetSize(1096,1000)
+    check(v.visibleRows>originalCount);eq(v.faCanvasHeight,f.faCanvasHeight)
+    check(shownRows(v.rows)>originalCount);check(173+v.visibleRows*25<=-v.previousPage.point[3])
+    check(-v.actions[1].point[3]>=578+(v.formExtra or 0))
+    local pool=#v.rows
+    host:SetSize(1096,1005);eq(v.actions[1].point[3],-578-v.formExtra)
+    A.OpenProfessions('Recipes');check(v.visibleRows>12)
+    host:SetSize(1096,716);check(v.visibleRows<=15);eq(#v.rows,pool)
+    A.OpenProfessions('Writs');check(v.visibleRows<=15);eq(#T.calls(),requests)
+end)
+
+test('First Aid expands its actual rows and counter while retaining the material purchase panel',function()
+    local f,host,v=recipeViewport(true);eq(#v.data,40);eq(v.visibleRows,8)
+    local requests=#T.calls();host:SetSize(1096,1000)
+    check(v.visibleRows>8);eq(shownRows(v.rows),v.visibleRows)
+    check(v.count:GetText():find('1-'..v.visibleRows..' of 40',1,true))
+    check(199+v.visibleRows*28<-v.previousPage.point[3])
+    v.rows[12].scripts.OnClick(v.rows[12]);check(v.selected);check(v.firstAid.materials:IsShown())
+    local selected=v.selected
+    host:SetSize(1096,1005);eq(v.firstAid.count.point[3],-603-(v.faCanvasHeight-660))
+    eq(v.previousPage.point[3],-438-(v.faCanvasHeight-660))
+    host:SetSize(1096,716);eq(v.selected,selected);eq(v.visibleRows,8)
+    eq(shownRows(v.rows),8);eq(#T.calls(),requests)
+end)
+
+A.BuiltinRecipes=originalRecipes
+reset()
+CreateFrame, UIParent, AuctionHouseFrame, LibStub = originalCreate, originalParent, originalAH, originalLib
+A.suite, A.suiteHost, A.auctionButton, A.auctionFloat, A.dockProxy, A.window, A.priceWindow, A.tabLibrary = nil, nil, nil, nil, nil, nil, nil, nil

@@ -1,0 +1,313 @@
+local addonName, A = ...
+A.rows, A.offers, A.prices, A.marketSnapshot = {}, {}, {}, {}
+A.sortField, A.offset = "profit", 0
+
+function A.Print(message)
+    DEFAULT_CHAT_FRAME:AddMessage("|cff8be9dfShadow Wizard Money Gang:|r " .. message)
+end
+
+local function deSignature(prices)
+    local s, values = A.db.settings, {}
+    for id, quote in pairs(prices or A.prices or {}) do values[#values + 1] = id .. "=" .. tostring(quote.price) end
+    for id, cap in pairs(A.db.priceCaps or {}) do values[#values + 1] = "c" .. id .. "=" .. tostring(cap) end
+    table.sort(values)
+    return table.concat({A.Market.scope or "", s.minProfit, s.minROI, s.maxBuyout, s.cut, s.haircut,
+        A.deSearch or "", A.sortField or "profit", A.archiveRevision or 0, A.historyRevision or 0,
+        A.learningRevision or 0, A.qualityRevision or 0, tostring(A.Option("useLearned")), A.Option("minDESamples"),
+        tostring(A.Option("conservative")), math.floor(time() / 60), table.concat(values, ";")}, ":")
+end
+A.DESignature=deSignature
+function A.NewDEPreload(view)
+    return {source=view.offers,prices=view.prices,snapshot=view.snapshot,signature=deSignature(view.prices),
+        count=#view.offers,index=1,rows={},unpriced=0,values={},quality={},top={},hidden=0,
+        filter=(A.deSearch or ""):lower():match("^%s*(.-)%s*$")}
+end
+function A.HasDEResults()
+    local cache = A.deCache
+    return cache and cache.source == A.offers and cache.rows == A.rows
+end
+function A.DEPreparing()
+    return A.loadJob or A.dePreviewJob or (A.deJob or A.HistoryPending()) and not A.HasDEResults()
+end
+function A.Rebuild(force, keepRows)
+    if A.loadJob or A.dePreviewJob then return false end
+    A.HistoryPending()
+    local signature = deSignature(); local cache = A.deCache
+    if not force and cache and cache.source == A.offers and cache.count == #A.offers and cache.signature == signature and A.rows == cache.rows then
+        if A.FrameVisible(A.window) then A.Refresh() end
+        return true
+    end
+    if not force and A.deJob and A.deJob.source == A.offers and A.deJob.signature == signature then return false end
+    keepRows = keepRows and A.HasDEResults()
+    if not keepRows then
+        A.ClearSelection()
+        A.rows, A.unpriced, A.offset = {}, 0, 0
+    end
+    A.deJob = {source = A.offers, signature = signature, count = #A.offers, index = 1, rows = {}, unpriced = 0,
+        values = {}, quality = {}, top = {}, hidden = 0, keepRows = keepRows, byOffer = keepRows and {},
+        filter = (A.deSearch or ""):lower():match("^%s*(.-)%s*$")}
+    A.DEWork(A.WorkBudget(256, 2))
+    if A.Refresh and A.FrameVisible(A.window) then A.Refresh() end
+    return A.deJob == nil
+end
+function A.DEWork(budget,preload)
+    local job = preload or A.deJob; if not job then return end
+    if not preload and job.source ~= A.offers or job.signature ~= deSignature(preload and job.prices) then
+        if not preload then A.deJob = nil; A.Rebuild(nil,job.keepRows) end;return
+    end
+    if A.HistoryPending() then return end
+    local started = A.Milliseconds()
+    while job.index <= #job.source and budget() do
+        A.backgroundWorked = true
+        local offer = job.source[job.index]
+        local row, reason = A.Evaluate(offer, preload and job.prices or A.prices, A.db.settings, A.db.priceCaps, job.values)
+        if row and A.Passes(row, A.db.settings) and (job.filter == "" or tostring(row.item.id) == job.filter
+            or (row.item.name or ""):lower():find(job.filter, 1, true)) then
+            local k = A.Key(row.key)
+            local accepted = job.quality[k]
+            if accepted == nil then accepted = A.QualityDE(row,preload and job.snapshot,preload and job.prices); job.quality[k] = accepted end
+            if accepted then
+                row.deOfferIndex = job.index
+                if job.byOffer then job.byOffer[job.index] = row end
+                job.rows[#job.rows + 1] = row
+                job.top[#job.top + 1] = row
+                table.sort(job.top, function(a,b) return a.profit > b.profit end)
+                if #job.top > 3 then job.top[4] = nil end
+            else job.hidden = job.hidden + 1 end
+        end
+        if reason == "unpriced" then job.unpriced = job.unpriced + 1 end
+        job.index = job.index + 1
+    end
+    if job.index > #job.source then
+        if preload then
+            if A.PreloadSort(job,budget,A.DERowOrder(A.sortField)) then job.done=true end
+            A.RecordTiming("DE preload",started);return
+        end
+        A.SortRows(job.rows, A.sortField)
+        A.rows, A.unpriced, A.deTop, A.deQualityHidden = job.rows, job.unpriced, job.top, job.hidden
+        A.deCache = {source = job.source, count = #job.source, signature = job.signature, rows = job.rows}
+        A.deJob = nil
+        if job.keepRows and A.selected then
+            -- Resolve the selection at publication, including clicks made
+            -- while the bounded background pass was running.
+            local selected = A.selected
+            local replacement = job.byOffer[selected.deOfferIndex]
+            if replacement and A.Key(replacement.key) == A.Key(selected.key)
+                and replacement.auctionID == selected.auctionID and replacement.quantity == selected.quantity then
+                A.ShowDetails(replacement, A.window and A.window.breakdown.offset)
+            else A.ClearSelection() end
+        end
+        if A.DEPreviewStatus then A.DEPreviewStatus() end
+        if A.FrameVisible(A.window) then A.Refresh() end
+    end
+    A.RecordTiming("DE rebuild", started)
+end
+
+local function command(message)
+    local cmd, rest = (message or ""):match("^%s*(%S*)%s*(.-)%s*$")
+    cmd = cmd:lower()
+    if cmd == "stop" then A.Scanner:Stop("Stopped by you"); return end
+    if cmd == "cap" then
+        if A.Scanner:Busy() then A.Print("Stop or finish the scan before changing price caps."); return end
+        local id, gold = rest:match("^(%d+)%s+([%d%.]+)$")
+        id, gold = tonumber(id), tonumber(gold)
+        if not id or not gold or gold < 0 or gold >= 1e8 then
+            A.Print("Usage: /sw cap ITEM_ID GOLD (0 removes the cap)"); return
+        end
+        A.db.priceCaps[id] = gold > 0 and math.floor(gold * 10000) or nil
+        A.Rebuild()
+        A.Print("Price cap updated. Caps lower fresh scan prices; they do not fill missing prices.")
+        return
+    end
+    if cmd == "help" then
+        A.Print("/sw opens the panel; /sw scan starts a scan; /sw stop cancels; /sw materials shows prices.")
+        A.Print("/sw cap ITEM_ID GOLD sets a material price ceiling; use 0 to remove it.")
+        A.Print("Set filters in the panel, then press Enter. Click a result for details; Shift-click to link.")
+        return
+    end
+    A.OpenSuite("Disenchant")
+    if cmd == "scan" then if A.ApplySettings() ~= false then A.Scanner:Start(A.scanMode) end
+    elseif cmd == "materials" then A.ShowMaterials()
+    elseif cmd ~= "" then A.Print("Unknown command. Use /sw help.") end
+end
+
+local frame = CreateFrame("Frame")
+A.eventFrame = frame
+-- Some Forever builds omit the legacy bulk API/event entirely.
+if C_AuctionHouse and type(C_AuctionHouse.ReplicateItems) == "function" then
+    A.Scanner.bulkEventRegistered = pcall(frame.RegisterEvent, frame, "REPLICATE_ITEM_LIST_UPDATE")
+end
+for _, event in ipairs({"ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LOGOUT", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
+    "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED",
+    "ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED",
+    "COMMODITY_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED", "PLAYER_REGEN_DISABLED",
+    "OWNED_AUCTIONS_UPDATED", "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE",
+    "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "ITEM_PURCHASED", "CHAT_MSG_SYSTEM",
+    "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_CANCELED", "UI_ERROR_MESSAGE",
+    "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW_ERROR",
+    "ITEM_DATA_LOAD_RESULT", "GET_ITEM_INFO_RECEIVED"}) do
+    frame:RegisterEvent(event)
+end
+for _, event in ipairs({"BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED",
+    "TRADE_SKILL_SHOW", "TRADE_SKILL_UPDATE", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED", "NEW_RECIPE_LEARNED", "SKILL_LINES_CHANGED",
+    "MAIL_SHOW", "MAIL_CLOSED", "MAIL_INBOX_UPDATE", "MAIL_SUCCESS", "MAIL_FAILED", "MAIL_OPEN_ALL_CANCELED",
+    "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
+    "LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LOOT_CLOSED"}) do pcall(frame.RegisterEvent, frame, event) end
+for _, event in ipairs({"TRADE_SKILL_CRAFT_BEGIN", "TRADE_SKILL_ITEM_CRAFTED_RESULT", "TRADE_SKILL_DETAILS_UPDATE", "TRADE_SKILL_CLOSE", "TRADE_SKILL_DATA_SOURCE_CHANGING", "MERCHANT_SHOW", "MERCHANT_UPDATE", "MERCHANT_CLOSED"}) do pcall(frame.RegisterEvent, frame, event) end
+for _, event in ipairs({"UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED"}) do pcall(frame.RegisterEvent, frame, event) end
+for _, event in ipairs({"AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "AUCTION_HOUSE_BROWSE_FAILURE"}) do pcall(frame.RegisterEvent, frame, event) end
+for _, event in ipairs({"ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN"}) do pcall(frame.RegisterEvent, frame, event) end
+pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_POST_ERROR")
+for _,event in ipairs({"QUEST_TURNED_IN","QUEST_ACCEPTED","QUEST_REMOVED","DAILY_QUESTS_RESET","PLAYER_LEVEL_UP"})do pcall(frame.RegisterEvent,frame,event)end
+local tradeReceipts={COMMODITY_PURCHASE_SUCCEEDED=true,AUCTION_HOUSE_AUCTION_CREATED=true,
+    AUCTION_CANCELED=true,AUCTION_HOUSE_PURCHASE_COMPLETED=true,ITEM_PURCHASED=true,CHAT_MSG_SYSTEM=true}
+frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
+    A.uiRevision=(A.uiRevision or 0)+1
+    -- Confirm accounting before optional profession/mail observers or UI
+    -- redraws can throw and discard this one-time server receipt.
+    local receipt=A.db and tradeReceipts[event]
+    if receipt then A.Market:TradeEvent(event,arg,arg2) end
+    if A.db then A.Mailbox:Event(event, arg2) end
+    if A.db and A.Market.scope then A.Profession:Event(event, arg, arg2, arg3) end
+    if A.db and A.LearningEvent then A.LearningEvent(event, arg, arg2, arg3) end
+    if event=="QUEST_TURNED_IN" or event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="DAILY_QUESTS_RESET" or event=="PLAYER_LEVEL_UP"then A.WritQuestChanged(event,arg)end
+    if event == "ADDON_LOADED" and arg == addonName then
+        ForeverDisenchantDB = ForeverDisenchantDB or {}
+        A.db = ForeverDisenchantDB
+        A.db.settings, A.db.priceCaps = A.db.settings or {}, A.db.priceCaps or {}
+        for key, value in pairs(A.Defaults) do
+            local saved = A.db.settings[key]
+            if type(saved) ~= "number" or saved ~= saved or saved < 0 or saved >= 1e14 then
+                A.db.settings[key] = value
+            end
+        end
+        A.db.settings.cut = math.min(A.db.settings.cut, 99)
+        A.db.settings.haircut = math.min(A.db.settings.haircut, 99)
+        for id, cap in pairs(A.db.priceCaps) do
+            if type(id) ~= "number" or type(cap) ~= "number" or cap ~= cap or cap <= 0 or cap >= 1e12 then
+                A.db.priceCaps[id] = nil
+            end
+        end
+        SLASH_FOREVERDISENCHANT1, SLASH_FOREVERDISENCHANT2 = "/sw", "/foreverde"
+        SlashCmdList.FOREVERDISENCHANT = command
+        A.Market:Init()
+        A.InitFeatures()
+        A.Profession:State()
+        A.Scanner:InstallHooks()
+        A.Market:InstallHooks()
+        A.RegisterSkin()
+        A.Print("Loaded. Click the SWMG tab at the auction house to update market prices and manage auctions.")
+    elseif event == "PLAYER_LOGIN" then
+        A.Market:Init()
+        A.InitFeatures()
+        A.Profession:State()
+        A.UseLatestMarketScan()
+        A.RefreshCraftingSkills()
+        A.CaptureInventory(false)
+        A.InstallTooltips()
+        A.RegisterSkin()
+    elseif event == "PLAYER_LOGOUT" then
+        A.SaveWindowGeometry(A.auctionFloat); A.SaveWindowGeometry(A.professionHost)
+        A.Scanner:Stop("Logout / reload"); A.CaptureInventory(false); A.PrunePriceHistory(true)
+    elseif event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then A.RelayoutWindows()
+    elseif event == "BAG_UPDATE_DELAYED" then
+        A.CaptureInventory(false); if A.bankOpen then A.CaptureInventory(true) end
+        if A.ahOpen then A.Market.bagsDirty = true end
+    elseif event == "BANKFRAME_OPENED" then A.bankOpen = true; A.CaptureInventory(true)
+    elseif event == "BANKFRAME_CLOSED" then A.bankOpen = false
+    elseif event == "PLAYERBANKSLOTS_CHANGED" and A.bankOpen then A.CaptureInventory(true)
+    elseif event == "MAIL_SHOW" then
+        A.mailOpen = true; A.ScanMailbox(); A.Profession:CaptureMail(); A.Mailbox.status, A.Mailbox.summary, A.Mailbox.complete = nil, nil, false
+        A.Mailbox:Read(); A.AttachMailbox()
+    elseif event == "MAIL_CLOSED" then A.mailOpen = false
+    elseif event == "MAIL_INBOX_UPDATE" then A.ScanMailbox(); if A.mailOpen then A.Mailbox:Read(); A.RefreshMailbox() end
+    elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE" or event == "TRADE_SKILL_LIST_UPDATE"
+        or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then A.QueueRecipeImport(event)
+    elseif event == "NEW_RECIPE_LEARNED" then A.Profession:LearnRecipe(arg); A.QueueRecipeImport(event)
+    elseif event == "SKILL_LINES_CHANGED" then A.RefreshCraftingSkills()
+    elseif event == "AUCTION_HOUSE_SHOW" then
+        A.ahOpen = true
+        A.Scanner:InstallHooks()
+        A.Market:InstallHooks()
+        A.AttachAuctionButton()
+        A.CaptureInventory(false)
+        A.InstallTooltips()
+        A.RelayoutWindows()
+    elseif event == "AUCTION_HOUSE_CLOSED" then
+        A.ahOpen = false
+        A.Scanner:Stop("Auction house closed")
+        A.Market:Stop("Auction house closed. Refresh after reopening.")
+        if A.suite and not A.suiteDetached then A.suite:Hide() end
+        A.RelayoutWindows()
+    elseif event == "PLAYER_REGEN_DISABLED" then A.Scanner:Stop("Combat started"); A.Market:Stop("Combat started")
+    elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+        A.Scanner:BrowseEvent()
+        A.Market:BrowseEvent()
+    elseif event == "ITEM_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_ADDED" then
+        A.Scanner:SearchEvent(false, arg)
+        A.Market:SearchEvent(false, arg)
+    elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "COMMODITY_SEARCH_RESULTS_ADDED" then
+        A.Scanner:SearchEvent(true, arg)
+        A.Market:SearchEvent(true, arg)
+    elseif event == "REPLICATE_ITEM_LIST_UPDATE" then A.Scanner:BulkEvent()
+    elseif event == "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" or event == "AUCTION_HOUSE_BROWSE_FAILURE" then A.Scanner:NetworkEvent(event)
+    elseif event == "OWNED_AUCTIONS_UPDATED" then A.Market:OwnedEvent()
+    elseif event == "ITEM_DATA_LOAD_RESULT" or event == "GET_ITEM_INFO_RECEIVED" then A.ItemDataLoaded(arg, arg2)
+    elseif event == "ADDON_LOADED" then A.RegisterSkin()
+    elseif not receipt then A.Market:TradeEvent(event, arg, arg2)
+    end
+end)
+local elapsed, refresh = 0, 0
+frame:SetScript("OnUpdate", function(_, delta)
+    A.BackgroundTick()
+    elapsed, refresh = elapsed + delta, refresh + delta
+    if elapsed >= .1 then
+        elapsed = 0
+        if A.db then
+            if A.Scanner:Busy() then
+                local scanStart=A.Milliseconds();A.Scanner:Tick();A.RecordTiming("Scan slice",scanStart)
+            end
+            if A.Market:Busy() or A.Market.pending then A.Market:Tick() end
+            if A.Market.bagsDirty then A.Market:RefreshDirtyBags() end
+            if A.craftReservationsDirty then A.ReconcileCraftReservations() end
+            if A.learningRun then A.TryFinishLearning() end
+            if A.Mailbox.job then A.Mailbox:Tick() end
+            local names=A.itemNameQueue
+            if names and names.head<=names.tail then A.WarmItemNames() end
+            if A.metadataRefreshPending then A.FlushMetadataRefresh() end
+            local p=A.Profession
+            local professionWork=p.importJob or p.recipeSync and p.recipeSync.due or p.learnedRecipeJob or p.catalogue or p.metadata or p.craftRun or p.resale and not p.resale.done or p.TransferTick
+            if professionWork or time()>=(p.nextReminder or 0) then
+                p:Tick()
+                if professionWork then A.uiRevision=(A.uiRevision or 0)+1 end
+            end
+        end
+    end
+    if refresh >= 1 then
+        refresh = 0
+        if A.db then A.WritCountdownTick()end
+        if A.db then A.PrunePriceHistory() end
+        if A.FrameVisible(A.suite) and (A.suite.tab == "Home" or A.suite.tab == "Disenchant") and not A.Scanner:Busy()
+            and (A.deValuationDirty or A.deRefreshMinute ~= math.floor(time() / 60)) then
+            A.deValuationDirty, A.deRefreshMinute = nil, math.floor(time() / 60); A.Rebuild(nil, true)
+        end
+        local suiteVisible=A.FrameVisible(A.suite)
+        local busy=A.Scanner:Busy() or A.Market:Busy() or A.Market.pending
+        local professionLive=A.professionPanel and (A.professionPanel.page=="Cooldowns" or A.professionPanel.page=="Gathering")
+        if suiteVisible then
+            local tab=A.suite.tab
+            if A.UIRefreshNeeded(A.suite,busy or tab=="Diagnostics" or tab=="Profession" and professionLive) then A.RefreshSuite() end
+            if tab=="Selling" then A.RefreshSellingDraft()
+            elseif tab=="Home" then A.RefreshHomeTimers() end
+        end
+        if A.FrameVisible(A.professionHost) and A.UIRefreshNeeded(A.professionPanel,busy or professionLive) then A.RefreshProfessions() end
+        if A.FrameVisible(A.window) then
+            if (not suiteVisible or A.suite.tab~="Disenchant") and A.UIRefreshNeeded(A.window,busy) then A.Refresh() end
+            A.RefreshDEAge()
+        end
+        if A.mailOpen then
+            if not A.mailboxPanel then A.AttachMailbox() end
+            A.RefreshMailbox()
+        end
+    end
+end)

@@ -1,0 +1,22 @@
+# Changelog
+
+## 0.9.116-beta2
+
+- Taller popped-out windows show more crafting, Craft -> DE, recipe and First Aid rows instead of only magnifying the page.
+- Row controls are allocated on demand and reused; paging, scrolling, selected recipes and purchase drafts survive resizing.
+- Footer controls move below the expanded list. Docking restores the standard AH layout.
+
+## 0.9.115-beta1
+
+Initial public beta candidate for WoW Forever.
+
+- Audited the module manifest, public names, saved-data compatibility and release contents.
+- Renamed the disenchant data and interface modules for clarity; made the base yield provider explicit.
+- Replaced the development-log README with installation, feature and usage documentation.
+- Added release and contributor guidance, source exclusions and maintained catalogue tools.
+- Made ZIP builds version-driven, reproducible and restricted to declared runtime and documentation files.
+- Preserved recent fixes for offline prices, saved recipe imports, material breakdowns, crate purchasing and list refresh sorting.
+
+Includes auction scanning and trading, saved price history, crafting and disenchant analysis, Merchant's Favor comparisons, First Aid, mailbox collection and transaction tracking.
+
+Offline tests cannot verify live server responses, protected transaction clicks or third-party skin behavior. In-game release checks remain required.

@@ -1,0 +1,17 @@
+/work/
+/backups/
+/dist/
+/docs/DEVELOPMENT_HISTORY.md
+/branding/*-prompt.txt
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+Thumbs.db
+.env
+.env.*
+*.log
+*.bak
+WTF/
+SavedVariables/
+ForeverDisenchantDB.lua

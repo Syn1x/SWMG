@@ -1,0 +1,1166 @@
+local _, A = ...
+local M = A.Market
+local PAGE = 8
+local pageHelp = {
+    Home="Your saved market, selling queue, profession opportunities and recorded profit at a glance. Update market scans the whole AH; the adjacent Refresh list button checks the current filtered items and materials. Opening a page uses saved data.",
+    Scan="Search saved filters the loaded catalogue by name or item ID. Refresh list checks matching items and re-sorts them; Update market scans the entire AH. Open live listings checks the selected item. Click a column heading to sort.\n\nUnit asks and catalogue starting asks are different: starting asks can be bids. Check live listings before buying. The Scan dropdown chooses how much live detail is requested and can restore the last complete saved scan.",
+    Shopping="Find saved searches your latest market and 90-day price history, including away from the auction house. Missing names load gradually; a link or item ID also works. History rows show an older observation, not current stock. Select an item, then Check listings at the auction house for current buyouts. Select a live listing, enter a quantity and maximum, then Buy now.\n\nSave to list creates or updates an item target. Use list opens or creates a named list. A maximum of 0 uses the ask. Buy now purchases the selected quantity or whole auction without a confirmation popup.",
+    Selling="Select a bag item, then set quantity and unit price in gold, silver and copper. Review posting lets you review a manual price. Undercut & post subtracts the Undercut / item amount from the lowest checked other-seller unit buyout and sends the selected posting on your click. The amount defaults to 10 copper and is saved for this character. Set 0 to match the lowest whole-copper price. Editing the amount does not change your manual unit price.\n\nIf that check is missing or over 30 seconds old, Check & undercut checks only this item; click again to post. No posting starts from a search callback. Price floors, protected items and selling-group limits still apply. Warnings and server-required confirmations remain separate reviews.\n\nAdvanced contains price floor, saved settings, price suggestions and queue tools. Equipment posts one item at a time.",
+    ["My Auctions"]="Refresh auctions loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nEqual prices are not undercuts. Commodity prices are verified against your own live listings. Cancel all undercut reviews the freshly checked undercuts together. Start cancelling sends the first; Cancel next handles the rest from one button, with one click per auction. Stop ends the batch. Tied, protected, sold and unchecked auctions are excluded. Cancellations lose the deposit. Collect mail before reposting.",
+    Disenchant="Select a result and click Check buyout to load its live price here. Buy now purchases that checked auction without a popup. An exact auction stays exact; saved possibilities use the cheapest available auction with the selected quantity. Use Listings to compare offers in Shopping.\n\nFind DE profits uses saved prices. Refresh DE gear collects weapon/armor prices in pages and reuses saved materials. Options > Verify candidates runs slower, detailed gear and material searches. Options also contains advanced filters, Use latest scan and Bag workbench. Starting asks may be bids.\n\nMinimum profit accepts gold, silver and copper. Fee and buffer reduce the estimated DE value; the live buyout must still meet your profit, return and cost filters.",
+    Materials="A price cap lowers a known material price used in valuation; it cannot fill a missing price. Set 0 to remove a cap. Prices are asking prices, not guaranteed proceeds.",
+    History="Select an item for its chart. Unit asks and catalogue starting asks are kept separate. The scan log preserves complete, partial and interrupted scans for 90 days. WoW saves to disk on reload or logout.",
+    Deals="Vendor bargains compares saved auction asks with the item's vendor sell value. Profit per item = vendor value minus purchase price; there is no AH selling fee. Starting asks may be bids, and stock is total observed supply. Open live listings filters current buyouts below vendor value; Buy now purchases the selected live offer without a popup. Collect purchases from mail, then sell to a vendor.\n\nThe dropdown also offers Saved searches, which compare asks with observed median prices. Vendor -> AH covers buying from NPCs for auction resale.",
+    Crafting="Compare every matching craft using saved market prices. All margins includes losses and unknown prices; scroll the list or use the page arrows. Profitable applies your optional minimum. Options > This character shows your learned recipes; All recipes includes the built-in catalogue and imported alts. Level / skill, search and profession filters still apply.\n\nRefresh list checks outputs and ingredients for recipes matching the current filters, including offscreen rows. Choose All margins to include losses. The adjacent Update market button refreshes the whole AH. Grouped item lookups are used where supported; prices are shared with the other pages. Catalogue prices are estimates and some starting asks may be bids; Check selected prices verifies one recipe against current listings. Opening a profession or learning a recipe updates your known recipes automatically. Options > Import profession can retry. Live checks are optional.\n\nEstimates include the configured AH fee, but exclude crafter fees, lost deposits and sale-speed assumptions. Tools, skill and cooldown requirements still apply.",
+    Ledger="Records purchases, sales, fees and costs. Enter a sale's total cost basis to calculate realized profit. Missing costs stay unknown. Cost basis uses recorded purchases in FIFO order. Profit / Loss and Sales report summarize the recorded outcomes.\n\nUnsold purchases and DE materials do not establish realized profit. Recorded cash includes settled mail and is not a live wallet balance. Chart times reflect when activity was recorded; mail may be imported after the sale. Records expire after 90 days.",
+    Workbench="Disenchant from your bags; recognized results are logged automatically. Protect blocks SWMG posting and selling queues for the exact variant. It does not block the game's disenchant/vendor actions or other addons.\n\nCost uses recorded purchases in FIFO order. Transfers or unrecorded purchases may need reconciliation. Collected materials are estimated values, not realized profit until sold.",
+    Settings="Settings control tooltip values, observed DE yields, price safeguards and appearance. Bank and alt inventory are remembered snapshots. Profiles, data quality and diagnostics are available below.",
+    Profession="Search the current profession page, then select a row to see details and available actions. Money fields accept amounts such as 1g 20s 5c.\n\nOpen professions to refresh learned recipes and cooldowns. Yellow and green skill-up percentages are planning assumptions. Saved market prices are estimates; live checks are explicit.",
+}
+function A.SuiteHelp(tab)
+    if tab=="VendorFlips" then return "Vendor -> AH compares prices from vendors visited by this character with saved AH asks. Visit vendors to add offers or refresh stock and your discounted purchase cost. Recalculate saved sends no auction queries. Check selected AH price updates just the selected item.\n\nPack size is the quantity included in one vendor purchase; profit includes the configured AH fee and price buffer, before lost deposits. These are asking-price opportunities, not confirmed demand. Soulbound, quest and token purchases are excluded. Vendor stock/access can change. Observations expire after 90 days." end
+    return pageHelp[tab] or pageHelp[A.WorkflowParents[tab]] or "Select a row for details and available actions. Prices come from saved data until you request a live check."
+end
+local function compact(y) return y <= -540 and y + 112 or y end
+local function label(parent, text, x, y, width, height)
+    local f = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f:SetPoint("TOPLEFT", x, compact(y)); f:SetSize(width, height or 24)
+    f:SetJustifyH("LEFT"); f:SetJustifyV("TOP"); f:SetText(text)
+    return A.Style(f, "Font")
+end
+local function button(parent, text, x, y, width, fn)
+    local f = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    f:SetPoint("TOPLEFT", x, compact(y)); f:SetSize(width, 25); f:SetText(text); f:SetScript("OnClick", fn)
+    return A.Style(f, "Button")
+end
+local function input(parent, x, y, width, text)
+    local f = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+    f:SetPoint("TOPLEFT", x, compact(y)); f:SetSize(width, 25); f:SetAutoFocus(false); f:SetMaxLetters(100)
+    f:SetText(text or ""); f:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    f:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    return A.Style(f, "EditBox")
+end
+function A.CreateCoinInput(parent, x, y, value)
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:SetPoint("TOPLEFT", x, y); frame:SetSize(220, 25)
+    frame.fields = {}
+    for i, coin in ipairs({{"g", 0, 70, 1, .82, .25}, {"s", 91, 43, .75, .8, .9}, {"c", 155, 43, .85, .55, .32}}) do
+        local box = input(frame, coin[2], 0, coin[3], "")
+        box:SetMaxLetters(i == 1 and 9 or 2)
+        local unit = label(frame, coin[1], coin[2] + coin[3] + 4, -5, 16)
+        unit:SetTextColor(coin[4], coin[5], coin[6])
+        frame.fields[i] = box
+        box:SetScript("OnTextChanged", function() if frame.changed and not frame.settingCoins then frame.changed() end end)
+        box:SetScript("OnTabPressed", function() frame.fields[i % 3 + 1]:SetFocus() end)
+    end
+    function frame:GetCopper()
+        local text = {}
+        for i, box in ipairs(self.fields) do text[i] = box:GetText() == "" and "0" or box:GetText() end
+        return A.CoinsToCopper(text[1], text[2], text[3])
+    end
+    function frame:Signature()
+        return self.fields[1]:GetText() .. "/" .. self.fields[2]:GetText() .. "/" .. self.fields[3]:GetText()
+    end
+    function frame:SetCopper(amount)
+        local values = amount and {A.CopperToCoins(math.max(0, math.floor(amount + .5)))} or {"", "", ""}
+        local previous=self:Signature();self.settingCoins=true
+        for i, box in ipairs(self.fields) do box:SetText(tostring(values[i])) end
+        self.settingCoins=nil
+        if self.changed and self:Signature()~=previous then self.changed()end
+    end
+    frame:SetCopper(value)
+    return frame
+end
+local function copper(field)
+    local gold = tonumber(field:GetText())
+    if not gold or gold ~= gold or gold < 0 or gold > 1e8 then return nil end
+    return math.floor(gold * 10000 + .5)
+end
+local function money(v) return v and A.Money(v) or "--" end
+local priceRoles = {Shopping="cost", Deals="cost", Crafting="cost", Ledger="profit", VendorFlips="cost", Workbench="cost"}
+local extraRoles = {Materials="cost", Shopping="cost", ["My Auctions"]="value", Crafting="profit", Ledger="profit", VendorFlips="profit", Workbench="profit", Performance="profit", History="value"}
+local function gold(v) return v and string.format("%.4f", v / 10000) or "" end
+local function age(stamp)
+    if not stamp then return "Not checked" end
+    local minutes = math.floor(math.max(0, time() - stamp) / 60)
+    return minutes < 60 and (minutes .. "m ago") or (math.floor(minutes / 60) .. "h ago")
+end
+local function selectRow(row)
+    if M:Busy() or M.pending or A.Scanner:Busy() then return end
+    local f = A.suite
+    if f.tab=="Crafting" and A.craftMaterialOrder and A.craftMaterialOrder.auto
+        and not A.CraftMaterialMatches(A.craftMaterialOrder,row.recipe,tonumber(f.craftMakeCount:GetText())) then
+        A.StopCraftMaterialOrder()
+    end
+    f.selected = row
+    f.inlineStatus=nil
+    f.craftRangeOpen=nil
+    if f.tab == "Selling" then
+        M.sellResult = nil
+        if A.ApplySellProfile then A.ApplySellProfile(row)
+        else f.sellQty:SetText(tostring(row.quantity)); f.sellPrice:SetCopper(nil) end
+    elseif f.tab == "Shopping" and row.maximum then
+        f.buyQty:SetText(tostring(row.quantity)); f.maximum:SetText(gold(row.maximum))
+    elseif f.tab == "Materials" then
+        f.capID:SetText(tostring(row.key.itemID)); f.capGold:SetText(gold(row.cap or 0))
+    elseif f.tab == "Ledger" and f.ledgerCost then
+        f.ledgerCost:SetText(row.entry and row.entry.cost and gold(row.entry.cost) or "")
+    end
+    A.RefreshSuite()
+    if A.RefreshItemPane then A.RefreshItemPane(row) end
+end
+A.SelectItemRow = selectRow
+local function selectTab(tab)
+    A.CloseActionMenu()
+    if tab=="Professions" then A.OpenProfessions();return end
+    local f = A.suite
+    -- A tab switch cannot silently abandon a sent transaction.
+    if M.pending then
+        M:Status(M.pending.state=="waiting" and "Waiting for the server result before changing tabs."
+            or M.pending.state=="quote" and "Waiting for a price quote. Use Stop to cancel before changing tabs."
+            or "Finish or dismiss the current transaction review before changing tabs.");return
+    end
+    if A.cancelUndercutBatch then M:Stop("Cancellation batch stopped after changing tabs.") end
+    if f.tab=="Crafting" and A.craftMaterialOrder and A.craftMaterialOrder.auto then M:Stop("Recipe material order paused.") end
+    if A.HideItemHistory then A.HideItemHistory(true) end
+    if tab~="Shopping" and M.savedBrowse then M.savedBrowse=nil;M.savedBrowseRevision=nil end
+    f.tab, f.offset, f.selected = tab, 0, nil
+    f.inlineStatus=nil
+    f.craftRangeOpen=nil
+    A.EnsureSuitePage(tab)
+    A.RestoreViewChoices(f,tab)
+    for name, panel in pairs(f.panels) do panel:SetShown(name == tab) end
+    if A.window then A.window:SetShown(tab == "Disenchant") end
+    if tab == "Disenchant" then A.deValuationDirty = nil; A.UseLatestDEScan()
+    elseif tab == "Scan" then A.UseLatestMarketScan() end
+    if tab == "SellQueue" and A.ahOpen and not M:Busy() and not A.Scanner:Busy() then M:ReadBags() end
+    if tab == "Quality" then A.SyncQualityUI() end
+    if tab == "Repost" and not M:Busy() and not A.Scanner:Busy() then M.status = nil end
+    f.tablePanel:SetShown(tab ~= "Disenchant" and tab ~= "Settings" and tab ~= "Diagnostics" and tab ~= "ProfitLoss" and tab ~= "Profession")
+    if tab == "Selling" and A.ahOpen and not M:Busy() and not A.Scanner:Busy() then M:ReadBags() end
+    if tab == "History" then f.historyRows,f.historyPreparing = M:HistoryRows() end
+    if (tab == "Crafting" or tab=="VendorFlips") and not M:Busy() and not A.Scanner:Busy() then M.status = nil end
+    if tab == "Shopping" and (not M.view or not A.ahOpen and (M.view=="offers" or M.view=="catalogue")
+        or M.view=="savedCatalogue" and (M.savedBrowseSource~=A.LatestMarketRecord() or M.savedBrowseRevision~=A.historyRevision))
+        and not M:Busy() and not A.Scanner:Busy() then M:BrowseSaved(A.FeatureState().filters.shopping) end
+    A.RefreshSuite()
+end
+A.SelectSuiteTab = selectTab
+function A.OpenSuite(tab)
+    if tab=="Professions" then A.OpenProfessions();return end
+    if not A.ActivateSuite() then return end
+    if not tab and A.suite.tab then A.RefreshSuite(); return end
+    selectTab(tab or A.suite.tab or "Home")
+end
+function A.ShowReview(text)
+    if not A.suite then return end
+    A.CloseActionMenu()
+    local f = A.suite.review
+    local level = A.suite:GetFrameLevel()
+    level = math.max(200, (type(level)=="number" and level or 0)+100)
+    -- Floating canvases use DIALOG too. A normal child at that strata sits
+    -- below the nested table/material frames, including their mouse targets.
+    A.suite.reviewShade:SetFrameStrata("FULLSCREEN_DIALOG");f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f.confirm:SetFrameStrata("FULLSCREEN_DIALOG");f.cancel:SetFrameStrata("FULLSCREEN_DIALOG")
+    A.suite.reviewShade:SetFrameLevel(level)
+    f:SetFrameLevel(level+1);f.confirm:SetFrameLevel(level+2);f.cancel:SetFrameLevel(level+2)
+    f.failure=nil;f.title:SetText("Review transaction");f.confirm:Show();f.confirm:SetEnabled(true)
+    f.cancel:SetText("Cancel");f.cancel:SetEnabled(true)
+    f.confirm:SetText(M.pending and M.pending.kind=="cancelUndercuts" and "Start cancelling" or "Confirm")
+    f.notice:SetText("");f.text:SetText(text);A.suite.reviewShade:Show();f:Show()
+end
+function A.ReviewNotice(text)
+    if A.suite then A.suite.review.notice:SetText(A.WarningText(text)) end
+end
+function A.HideReview()
+    if A.suite then A.suite.review:Hide();A.suite.reviewShade:Hide() end
+end
+function A.ShowCraftPurchaseState(p,failure)
+    local plan=p.craftOrder and p.craftOrder.plan
+    if not plan then return end
+    local entry=p.craftOrder.entry
+    local label=entry and (tostring(p.quantity or p.row and p.row.quantity or entry.need).." x "..A.ItemLabel(entry)) or "materials"
+    plan.status=failure or (p.state=="quote" and "Requesting a live quote for "..label.."."
+        or "Buying "..label..". Waiting for server confirmation...")
+    M:Status(plan.status)
+end
+function A.SetSellPrice(price)
+    if A.suite then
+        local row = A.suite.selected
+        if row and A.SellProfile then price = math.max(price or 0, A.SellProfile(row.key).floor or 0) end
+        A.suite.sellPrice:SetCopper(price)
+    end
+end
+function A.RefreshSellingDraft()
+    local f = A.suite
+    if not f or not f.sellNote then return end
+    local price, reason = A.UndercutPrice(f.selected)
+    f.undercutPost:SetText(reason == "refresh" and "Check & undercut" or "Undercut & post")
+    local unit, quantity = f.sellPrice:GetCopper(), tonumber(f.sellQty:GetText())
+    local text = "Select a bag item to start."
+    if f.selected then
+        text = "Set a unit price or check this item's competing listings."
+        if unit and unit > 0 and quantity and quantity >= 1 and quantity <= 100000 and quantity == math.floor(quantity) then
+            text = "Total: " .. A.MoneyText(unit * quantity) .. "  |  After fee if sold: "
+                .. A.MoneyText(math.floor(unit * quantity * (1 - A.db.settings.cut / 100)))
+        end
+        if price then text = text .. "\nUndercut price: " .. A.MoneyText(price) .. " each."
+        elseif reason == "refresh" then text = text .. "\nCheck prices first; click again to post."
+        else text = text .. "\n" .. reason end
+    end
+    f.sellNote:SetText(text)
+end
+local undercutRoles={Undercut="negative",["Tied lowest"]="warning",Lowest="positive",["No rivals"]="positive",
+    ["Query failed"]="warning",["Auction changed"]="warning",["Price unclear"]="warning",Checking="value"}
+function A.UndercutText(row)
+    local status=row.check or "Not checked"
+    return A.ValueText(status,undercutRoles[status] or "muted",true)
+end
+function A.UndercutDetails(row)
+    local text=A.UndercutText(row)
+    if row.price and row.competitor and (row.check=="Undercut" or row.check=="Lowest") then
+        local delta=math.abs(row.price-row.competitor)
+        local difference=delta<1 and string.format("%.2fc",delta) or A.Money(delta)
+        text=A.ValueText(row.check=="Undercut" and ("Undercut by "..difference.." / item") or ("Lowest by "..difference.." / item"),undercutRoles[row.check],true)
+    elseif row.check=="Tied lowest" then text=A.WarningText("Tied lowest - another seller matches your price")
+    elseif row.check=="No rivals" then text=A.ValueText("No competing buyouts found","positive",true)
+    elseif row.check=="Price unclear" then text=A.WarningText("Unit price unverified - refresh and check again")
+    elseif row.check=="Query failed" then text=A.WarningText("Check failed - try Check undercuts again") end
+    return text.."\nYou / item: "..A.MoneyText(row.price).." | Rival: "..A.MoneyText(row.competitor)
+        .."\nChecked: "..age(row.checked)
+end
+function A.ShoppingStep(row)
+    if M.view~="offers" then return "Check listings",row end
+    if not row and #M.rows==0 and M.result and M.result.key then return "Refresh listings",M.result end
+    if row and (row.serial~=M.serial or time()-(row.seen or 0)>60) then return "Refresh listings",row end
+    return "Buy now"
+end
+function A.AfterTrade(kind, trade)
+    if trade and trade.craftOrder then A.CraftMaterialTradeCompleted(trade);if A.suite then A.RefreshSuite() end;return end
+    if not A.suite then return end
+    if trade and trade.dePurchase then
+        A.ClearSelection()
+        A.status="Gear purchased. Collect it from your mailbox. The DE list still uses saved market data."
+        A.Refresh()
+    end
+    A.suite.selected = nil
+    if kind == "post" then
+        M:ReadBags()
+        if trade and trade.queueID then A.NextSellItem() end
+        -- The receipt can precede the bag update. Reconcile again after it settles.
+        M.bagsDirty = true
+    elseif kind == "cancel" then M:LoadOwned(false)
+    else M.rows, M.result = {}, nil end
+    A.RefreshSuite()
+end
+-- Register lightweight page factories; controls are created once on first use.
+function A.RegisterSuiteBuilder(f, page, build)
+    f.pageBuilders = f.pageBuilders or {}
+    local builders = f.pageBuilders[page] or {}; f.pageBuilders[page] = builders
+    builders[#builders + 1] = build
+end
+local customPages = {Home=true,Disenchant=true,Settings=true,Diagnostics=true,ProfitLoss=true,Profession=true,
+    SellQueue=true,Profiles=true,Quality=true,Accounts=true,AccountExport=true,AccountTransfers=true,Repost=true}
+function A.EnsureSuitePage(page)
+    local f=A.suite; if not f then return end
+    f.builtPages=f.builtPages or {}
+    if f.builtPages[page] then return end
+    if page~="Table" and not customPages[page] then A.EnsureSuitePage("Table") end
+    for _,build in ipairs(f.pageBuilders[page] or {}) do build() end
+    f.builtPages[page]=true
+end
+function A.SuitePageSize(f)
+    return f.tab=="Crafting" and math.min(80, PAGE+math.floor(A.CanvasExtraHeight(f)/28)) or PAGE
+end
+function A.LayoutCraftingList(f)
+    local count=A.SuitePageSize(f)
+    f:EnsureRows(count);f.visibleRows=count
+    local extra=f.tab=="Crafting" and A.CanvasExtraHeight(f) or 0
+    if f.recipeLayoutExtra~=extra then
+        f.recipeLayoutExtra=extra
+        for _,cell in ipairs({{f.previousPage,20,-436},{f.nextPage,62,-436},{f.count,115,-443},{f.detail,24,-475}})do
+            cell[1]:ClearAllPoints();cell[1]:SetPoint("TOPLEFT",cell[2],cell[3]-extra)
+        end
+    end
+    if f.craftSummary and f.craftLayoutExtra~=extra then
+        f.craftLayoutExtra=extra
+        f.craftSummary:ClearAllPoints();f.craftSummary:SetPoint("TOPLEFT",20,-603-extra)
+        f.craftAdvanced:ClearAllPoints();f.craftAdvanced:SetPoint("TOPLEFT",f.panels.Crafting,"TOPLEFT",0,-extra)
+        f.craftAdvanced:SetSize(1080,660)
+    end
+    return count
+end
+function A.BuildSuite()
+    if A.suite then return end
+    local f = CreateFrame("Frame", "ForeverAuctionWindow", A.suiteHost or UIParent)
+    A.suite = f
+    f:SetSize(1080, 660); f.faCanvasHeight=660; f:EnableMouse(true)
+    f.tabs, f.panels = {}, {}
+    local tabX = 18
+    local widths = {50, 48, 78, 66, 74, 92, 78, 66, 55, 100, 58, 76}
+    f.secondaryTabs={Materials=true,History=true,Deals=true,Ledger=true,Settings=true}
+    for i, name in ipairs({"Home", "Scan", "Shopping", "Selling", "My Auctions", "Disenchant", "Materials", "History", "Deals", "Crafting", "Ledger", "Settings"}) do
+        local tabName = name
+        -- Keep the existing internal key for saved routes and craft callbacks.
+        -- Its top-level button now opens the complete professions workspace.
+        local title=name=="Crafting" and "Professions" or name=="My Auctions" and "Auctions" or name
+        f.tabs[name] = A.CreateSectionTab(f, title, tabX, function()
+            if tabName=="Crafting" then A.OpenProfessions() else selectTab(tabName) end
+        end, widths[i])
+        if f.secondaryTabs[name] then f.tabs[name]:Hide() else f.tabs[name]:Show();tabX = tabX + widths[i] end
+        f.panels[name] = CreateFrame("Frame", nil, f)
+        f.panels[name]:SetAllPoints(f)
+        f.panels[name]:Hide()
+    end
+    f.moreTabs = A.CreateSectionTab(f,"More",tabX,function()
+        local items={}
+        local active=A.WorkflowParents[f.tab] or f.tab
+        for _,name in ipairs({"Materials","History","Deals","Ledger","Settings"}) do
+            local target=name
+            items[#items+1]={text=name,selected=active==name,action=function() selectTab(target) end}
+        end
+        A.ToggleActionMenu(f,f.moreTabs,items,"ForeverAuctionMoreMenu")
+    end,76)
+    f.moreTabs:Show()
+    for name in pairs(A.WorkflowParents) do
+        f.panels[name] = CreateFrame("Frame", nil, f)
+        f.panels[name]:SetAllPoints(f); f.panels[name]:Hide()
+    end
+    f.stop = button(f, "Stop", 652, -14, 60, function()
+        if M.pending and M.pending.state == "waiting" and not A.cancelUndercutBatch then M:Status("A request was already sent. Wait for the server result."); return end
+        M:Stop("Stopped by you"); A.Scanner:Stop("Stopped by you")
+    end)
+    f.help = button(f, "?", 614, -14, 28, function() end)
+    A.HelpTip(f.help,function()
+        local section=A.WorkflowParents[f.tab] or f.tab or "Auction house"
+        return (section=="Crafting" and "Professions" or section).." help"
+    end,function() return A.SuiteHelp(f.tab).."\n\nUse the top tabs to change sections. Click an item for details, or a column heading to sort." end)
+    f.floatToggle = button(f, "Pop out", 722, -14, 76, function() A.SetSuiteDetached(not A.suiteDetached) end)
+    f.updateMarket = CreateFrame("Button",nil,f,"UIPanelButtonTemplate")
+    f.updateMarket:SetPoint("TOPRIGHT",-22,-14);f.updateMarket:SetSize(120,25);f.updateMarket:SetText("Update market")
+    local updateLevel=f:GetFrameLevel();f.updateMarket:SetFrameLevel((type(updateLevel)=="number" and updateLevel or 0)+20);A.Style(f.updateMarket,"Button")
+    f.updateMarket:SetScript("OnClick",A.UpdateEntireMarket)
+    A.HelpTip(f.updateMarket,"Update market","Refresh the entire auction market and open Scan to show progress. On Scan, the scan-mode dropdown controls the update method. Available at the auction house when no other auction task is running.")
+    f.refreshList=CreateFrame("Button",nil,f,"UIPanelButtonTemplate")
+    f.refreshList:SetPoint("TOPRIGHT",-150,-14);f.refreshList:SetSize(120,25);f.refreshList:SetText("Refresh list")
+    f.refreshList:SetFrameLevel((type(updateLevel)=="number" and updateLevel or 0)+20);A.Style(f.refreshList,"Button")
+    f.refreshList:SetScript("OnClick",A.RefreshCurrentList)
+    A.HelpTip(f.refreshList,"Refresh list",function()
+        local context,reason=A.ListRefreshContext()
+        return "Refresh filtered items and their related materials, including offscreen rows. When finished, reapply this page's selected sort and return to the top. Prices are shared across pages. Requires an open auction house."
+            ..(not context and ("\n\n"..reason) or "")
+    end)
+    -- Native Buy / Sell / Auctions remain in the AH's own bottom row.
+    local divider = f:CreateTexture(nil, "ARTWORK")
+    divider:SetColorTexture(1, 1, 1, .1); divider:SetSize(1040, 1); divider:SetPoint("TOPLEFT", 20, -46)
+    f.status = label(f, "Open the auction house to get started.", 23, -64, 1030, 32)
+    A.TextRole(f.status,"muted")
+    f.progress = A.CreateProgress(f, 20, -48, 1040)
+    f.progress:SetFrameLevel((type(updateLevel)=="number" and updateLevel or 0)+20)
+    f.tablePanel = CreateFrame("Frame", nil, f); f.tablePanel:SetAllPoints(f)
+    f.columns = {{0, 213}, {218, 40}, {270, 100}, {386, 112}, {514, 96}}
+    A.RegisterSuiteBuilder(f,"Table",function()
+    local head = f.tablePanel:CreateTexture(nil, "BACKGROUND")
+    head:SetColorTexture(1, 1, 1, .035); head:SetSize(620, 32); head:SetPoint("TOPLEFT", 20, -164)
+    f.headers, f.rows = {}, {}
+    local columns = f.columns
+    for j, c in ipairs(columns) do
+        f.headers[j] = label(f.tablePanel, "", 24 + c[1], -173, c[2])
+        A.TextRole(f.headers[j],"heading");f.headers[j]:SetWordWrap(false)
+        if j==2 or j==3 then f.headers[j]:SetJustifyH("RIGHT") end
+    end
+    function f:EnsureRows(count)
+    local added = #self.rows < count
+    for i = #self.rows + 1, count do
+        local r = CreateFrame("Button", nil, f.tablePanel)
+        r:SetPoint("TOPLEFT", 20, -199 - (i - 1) * 28); r:SetSize(620, 28)
+        r:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        A.ReadableRow(r,i)
+        r.icon = A.CreateItemIcon(r, 20)
+        r.cells = {}
+        for j, c in ipairs(columns) do
+            local inset = j == 1 and 26 or 0
+            r.cells[j] = label(r, "", 4 + c[1] + inset, -6, c[2] - inset, 20)
+            r.cells[j]:SetWordWrap(false)
+            if j>1 then A.TextRole(r.cells[j],j==5 and "muted" or "number") end
+            if j==2 or j==3 then r.cells[j]:SetJustifyH("RIGHT") end
+        end
+        r:SetScript("OnClick", function(self)
+            if not self.data then return end
+            if IsShiftKeyDown() and self.data.link and ChatEdit_InsertLink then ChatEdit_InsertLink(self.data.link) end
+            selectRow(self.data)
+        end)
+        r:SetScript("OnEnter", function(self)
+            if not self.data or not self.data.key or self.data.key.itemID == 0 then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            if f.tab=="Crafting" and self.data.favorMeta then GameTooltip:SetHyperlink("item:"..self.data.learnItemID)
+            elseif self.data.link then GameTooltip:SetHyperlink(self.data.link)
+            else GameTooltip:SetItemByID(self.data.key.itemID) end
+            if A.AppendValueTooltip then
+                -- Market totals and shopping targets are not individual stacks.
+                local row = self.data
+                A.AppendValueTooltip(GameTooltip, {key = row.key, link = row.link, item = row.item, ambiguous = row.ambiguous,
+                    quantity = row.bag ~= nil and row.stackQuantity or (row.auctionID ~= nil and not row.commodity and row.quantity or nil)})
+            end
+            if A.AppendWorkflowTooltip then A.AppendWorkflowTooltip(GameTooltip, self.data) end
+            if f.tab == "Crafting" then A.AppendCraftCatalogueTooltip(GameTooltip, self.data) end
+            GameTooltip:Show()
+        end)
+        r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        f.rows[i] = r
+    end
+    if added then self.tableAlignTab=nil end
+    end
+    f:EnsureRows(PAGE)
+    f.empty = label(f.tablePanel, "", 35, -248, 590, 170)
+    f.previousPage = button(f.tablePanel, "<", 20, -548, 36, function() f.offset = math.max(0, (f.offset or 0) - A.SuitePageSize(f)); A.RefreshSuite() end)
+    f.nextPage = button(f.tablePanel, ">", 62, -548, 36, function() f.offset = math.min(math.max(0, #f.data - A.SuitePageSize(f)), (f.offset or 0) + A.SuitePageSize(f)); A.RefreshSuite() end)
+    f.count = A.TextRole(label(f.tablePanel, "", 115, -555, 510),"muted")
+    f.detail = A.TextRole(label(f.tablePanel, "Select a row for details.", 24, -587, 610, 54),"muted")
+    f.tablePanel:EnableMouseWheel(true)
+    f.tablePanel:SetScript("OnMouseWheel", function(_, delta)
+        f.offset = math.max(0, math.min(math.max(0, #f.data - A.SuitePageSize(f)), (f.offset or 0) - delta * 3)); A.RefreshSuite()
+    end)
+
+    end)
+    A.RegisterSuiteBuilder(f,"Scan",function()
+    local p = f.panels.Scan
+    f.scanQuery = A.FeatureState().filters.scan or ""
+    f.scanSearch = input(p, 27, -127, 275, f.scanQuery)
+    A.SearchHint(f.scanSearch,"Item name or ID")
+    A.HelpTip(f.scanSearch,"Search saved market","Enter part of an item name or an exact item ID, then press Enter. This filters saved data locally.")
+    local function filterScan() f.scanQuery = f.scanSearch:GetText(); A.FeatureState().filters.scan = f.scanQuery; f.offset, f.selected = 0, nil; A.RefreshSuite() end
+    f.scanSearch:SetScript("OnEnterPressed", function(self) self:ClearFocus(); filterScan() end)
+    button(p, "Search saved", 318, -127, 150, filterScan)
+    button(p, "Refresh live listings", 20, -669, 180, function()
+        local row = f.selected
+        if row then selectTab("Shopping"); M:OpenListings(row) end
+    end)
+    f.scanMode = button(p, A.Scanner:ModeLabel(A.scanMode), 478, -127, 175, function()
+        local current=A.scanMode;if current=="summary" then current=nil end
+        local entries={}
+        local busy=A.Scanner:Busy() or M:Busy() or M.pending
+        for _,choice in ipairs({{text=A.Scanner:ModeLabel()},{text=A.Scanner:ModeLabel("bulk"),value="bulk"},
+            {text=A.Scanner:ModeLabel("detailed"),value="detailed"}})do
+            local value=choice.value
+            entries[#entries+1]={text=choice.text,selected=current==value,disabled=busy,action=function()
+                if A.Scanner:Busy() or M:Busy() or M.pending then return end
+                A.scanMode=value;A.SaveViewChoice("scanMode",value);A.RefreshSuite()
+            end}
+        end
+        entries[#entries+1]={text="Load complete scan",disabled=busy,action=function()
+            if A.Scanner:Busy() or M:Busy() or M.pending then return end
+            if not A.LoadScan() then A.status="No compatible complete scan saved for this character, or a task is busy."end
+            A.RefreshSuite()
+        end}
+        A.ToggleActionMenu(p,f.scanMode,entries,"ForeverScanChoices")
+    end)
+    A.MarkDropdown(f.scanMode)
+    A.HelpTip(f.scanMode,"Scan options",function() return A.Scanner:ModeDescription(A.scanMode).."\nLoad complete scan restores the last complete saved snapshot without querying the AH." end)
+    end)
+    A.RegisterSuiteBuilder(f,"Materials",function()
+    local p = f.panels.Materials
+    A.TextRole(label(p, "Saved material prices", 24, -134, 1000),"muted")
+    f.capID = input(p, 27, -669, 120, "")
+    f.capGold = input(p, 170, -669, 150, "0")
+    label(p, "Material item ID", 27, -647, 130); label(p, "Price cap (gold)", 170, -647, 160)
+    button(p, "Set cap", 340, -669, 110, function()
+        if A.Scanner:Busy() then return end
+        local id, cap = tonumber(f.capID:GetText()), copper(f.capGold)
+        if id and id == math.floor(id) and id > 0 and cap then
+            A.db.priceCaps[id] = cap > 0 and cap or nil; A.Rebuild(); A.RefreshSuite()
+        end
+    end)
+    A.HelpTip(f.capGold,"Valuation cap","0 removes the cap. A cap lowers a known material price; it cannot fill a missing price.")
+    A.priceWindow = p
+    end)
+    A.RegisterSuiteBuilder(f,"Shopping",function()
+    local p = f.panels.Shopping
+    f.search = input(p, 27, -127, 270, A.FeatureState().filters.shopping or "")
+    A.SearchHint(f.search,"Item name, link or ID")
+    A.HelpTip(f.search,"Search saved market","Enter an item name, link or ID, then press Enter. Select an item and use Check listings for current availability.")
+    local function search() f.selected, f.offset = nil, 0; A.FeatureState().filters.shopping = f.search:GetText(); M:BrowseSaved(f.search:GetText()) end
+    f.search:SetScript("OnEnterPressed", function(self) self:ClearFocus(); search() end)
+    f.findSaved=button(p, "Find saved", 310, -127, 92, search)
+    button(p, "Saved list", 412, -127, 115, function()
+        if M:Busy() or M.pending then return end
+        M.view, M.rows = "saved", A.db.lists[M.listName]; f.selected, f.offset = nil, 0; A.RefreshSuite()
+    end)
+    button(p, "Check list prices", 537, -127, 145, function() f.selected, f.offset = nil, 0; M:ScanList() end)
+    label(p, "Buy quantity", 27, -647, 110)
+    f.buyQty = input(p, 27, -669, 90, "1")
+    label(p, "Max / unit (g; 0 = ask)", 138, -647, 180)
+    f.maximum = input(p, 142, -669, 160, "0")
+    f.buy = button(p, "Buy now", 324, -669, 155, function()
+        if not M:Ready() then return end
+        local _,target=A.ShoppingStep(f.selected)
+        if target then f.selected,f.offset=nil,0;M:OpenListings(target);return end
+        if M.view~="offers" then M:Status("Select a saved item, then Check listings.");return end
+        local maximum = copper(f.maximum)
+        if not maximum then M:Status("Enter a valid maximum price in gold."); return end
+        if f.selected and not f.selected.commodity and maximum > 0 and f.selected.price > maximum then M:Status("This auction exceeds your maximum unit price."); return end
+        M:Buy(f.selected, tonumber(f.buyQty:GetText()), maximum)
+    end)
+    A.HelpTip(f.buy,"Buy selected listing","Check listings searches only this item. Buy now purchases the selected quantity or complete item auction immediately, within your maximum unit price and budget. Stale results require a refresh. Checks never buy automatically.")
+    button(p, "Save to list", 489, -669, 170, function()
+        M:AddWatch(f.selected, f.buyQty:GetText(), copper(f.maximum))
+    end)
+    button(p, "Remove from list", 669, -669, 160, function()
+        if M:Busy() or not f.selected then return end
+        local list = A.db.lists[M.listName]
+        for i = #list, 1, -1 do if A.Key(list[i].key) == A.Key(f.selected.key) then table.remove(list, i) end end
+        f.selected = nil; M:Status("Removed from " .. M.listName .. ".")
+    end)
+    f.listName = input(p, 27, -722, 220, "Default")
+    button(p, "Use list", 260, -722, 140, function()
+        if M:Busy() then return end
+        M:SaveList(f.listName:GetText()); M.rows, M.view = A.db.lists[M.listName], "saved"; f.selected, f.offset = nil, 0; A.RefreshSuite()
+    end)
+    f.savedLists=button(p, "Lists", 410, -722, 105, function()
+        local names,choices={},{};for name in pairs(A.db.lists)do names[#names+1]=name end;table.sort(names)
+        for _,name in ipairs(names)do choices[#choices+1]={text=name,value=name}end
+        A.ChoiceMenu(p,f.savedLists,choices,M.listName,function(name)
+            if not A.db.lists[name] then return end
+            M.listName=name;A.SaveViewChoice("savedList",name);f.listName:SetText(name);M.rows,M.view=A.db.lists[name],"saved"
+            f.selected,f.offset=nil,0;A.RefreshSuite()
+        end,"ForeverShoppingChoices",function()return not M:Busy()end,"No saved lists")
+    end)
+    A.MarkDropdown(f.savedLists,true)
+    f.listCaption = label(p, "", 535, -728, 510)
+
+    end)
+    A.RegisterSuiteBuilder(f,"Selling",function()
+    local p = f.panels.Selling
+    f.sellAdvanced = CreateFrame("Frame", nil, p)
+    f.sellAdvanced:SetAllPoints(p); f.sellAdvanced:Hide()
+    f.sellOrder=CreateFrame("Frame",nil,p);f.sellOrder:SetPoint("TOPLEFT",655,-244);f.sellOrder:SetSize(395,250)
+    local order=f.sellOrder
+    f.refreshBags = button(p, "Refresh bags", 20, -127, 130, function()
+        if M:Busy() or M.pending or A.Scanner:Busy() or not A.ahOpen then return end
+        f.selected, f.offset = nil, 0; M.sellResult = nil; M:ReadBags()
+    end);f.refreshBags:Hide()
+    f.checkSellPrices = button(p, "Check prices", 20, -127, 155, function() M:SellSearch(f.selected) end)
+    local function suggest(amount)
+        if not M:Ready() then return end
+        local price, reason = A.UndercutPrice(f.selected, amount)
+        if not price then M:Status(reason == "refresh" and "Check prices for this item first." or reason); return end
+        A.SetSellPrice(price)
+    end
+    button(f.sellAdvanced, "Match lowest", 27, -745, 125, function() suggest(0) end)
+    f.suggestUndercut = button(f.sellAdvanced, "Use undercut", 165, -745, 125, function() suggest() end)
+    f.sellAdvancedToggle = button(p, "Advanced", 890, -127, 150, function()
+        f.sellAdvancedOpen = not f.sellAdvancedOpen
+        f.sellAdvanced:SetShown(f.sellAdvancedOpen)
+        f.sellAdvancedToggle:SetText(f.sellAdvancedOpen and "Hide advanced" or "Advanced")
+        f.sellNote:SetShown(not f.sellAdvancedOpen)
+    end);f.sellAdvancedToggle:Hide()
+    f.savedQueueLink = button(p, "Saved queue", 330, -127, 145, function() A.OpenSuite("SellQueue") end);f.savedQueueLink:Hide()
+    f.sellOptions=button(p,"Options",890,-127,150,function()
+        local busy=M:Busy() or M.pending or A.Scanner:Busy()
+        A.ToggleActionMenu(p,f.sellOptions,{
+            {text="Refresh bags",disabled=busy or not A.ahOpen,action=f.refreshBags:GetScript("OnClick")},
+            {text="Saved queue",disabled=busy,action=f.savedQueueLink:GetScript("OnClick")},
+            {text=f.sellAdvancedOpen and "Hide advanced settings" or "Advanced settings",disabled=busy,action=f.sellAdvancedToggle:GetScript("OnClick")},
+        },"ForeverSellingOptionsMenu")
+    end)
+    f.sellOptions.faMenuAlignRight=true
+    label(order, "Undercut / item", 165, -68, 200,20)
+    f.sellUndercut = A.CreateCoinInput(order, 165, -91, A.SellingUndercut())
+    for _, field in ipairs(f.sellUndercut.fields) do
+        A.HelpTip(field, "Undercut per item", "Subtract this amount from the lowest checked competing unit price. Default: 10 copper. Set 0 to match the lowest whole-copper price. Saved for this character; your manual unit price stays unchanged until you choose an undercut action.")
+    end
+    label(order, "Quantity", 0, 0, 90,20); f.sellQty = input(order, 0, -24, 80, "1")
+    label(order, "Unit price", 105, 0, 220,20); f.sellPrice = A.CreateCoinInput(order, 105, -24, nil)
+    f.durationIndex = 2
+    f.duration = button(order, "Duration: 8h", 0, -91, 145, function()
+        A.ChoiceMenu(p,f.duration,{{text="2 hours",value=1},{text="8 hours",value=2},{text="24 hours",value=3}},f.durationIndex,function(value)
+            f.durationIndex=value;A.SaveViewChoice("duration",value);f.duration:SetText("Duration: "..({2,8,24})[value].."h")
+        end,"ForeverSellingChoices",function()return not M:Busy()end)
+    end)
+    A.MarkDropdown(f.duration,true)
+    f.post = button(order, "Review posting", 0, -132, 190, function()
+        if not M:Ready() then return end
+        local price = f.sellPrice:GetCopper()
+        if not price or price <= 0 or not A.SaveSellProfile(f.selected, tonumber(f.sellQty:GetText()), price, f.sellFloor:GetCopper(), f.durationIndex) then
+            M:Status("Select an item and enter a valid quantity, price and minimum."); return
+        end
+        M:PreparePost(f.selected, tonumber(f.sellQty:GetText()), price, f.durationIndex)
+    end)
+    f.undercutPost = button(order, "Check & undercut", 200, -132, 195, A.UndercutAndPost)
+    f.sellNote = A.TextRole(label(order, "Select an item, set its price, then review or undercut and post.", 0, -172, 395, 40), "muted")
+    f.sellFeedback=label(order,"",0,-220,395,32)
+    f.sellPrice.changed=function()
+        A.RefreshSellingDraft()
+        if f.tab=="Selling" and f.itemPane and f.itemPane.insights then A.RefreshMarketPane(f.selected,f.itemPane)end
+    end
+    f.sellQty:SetScript("OnTextChanged", A.RefreshSellingDraft)
+    f.sellUndercut.changed=function()
+        A.SaveSellingUndercut(f.sellUndercut:GetCopper())
+        A.RefreshSellingDraft()
+    end
+
+    end)
+    A.RegisterSuiteBuilder(f,"My Auctions",function()
+    local p = f.panels["My Auctions"]
+    button(p, "Refresh auctions", 20, -127, 155, function() f.selected, f.offset = nil, 0; M:LoadOwned(false) end)
+    button(p, "Check undercuts", 185, -127, 155, function() f.selected, f.offset = nil, 0; M:LoadOwned(true) end)
+    f.cancelUndercuts=button(p,"Cancel all undercut",350,-127,190,A.CancelNextUndercut)
+    A.HelpTip(f.cancelUndercuts,"Cancel checked undercuts","Review all freshly checked undercuts together. Then click Cancel next for each auction without selecting rows or reopening reviews. Tied, sold, protected and unchecked auctions are excluded. Stop ends the batch; confirmed cancellations forfeit their deposits.")
+    f.cancel = button(p, "Review cancellation", 20, -669, 190, function() M:PrepareCancel(f.selected) end)
+    label(p, "Cancelling forfeits the original deposit.", 235, -660, 790, 30)
+    A.HelpTip(f.cancel,"Review cancellation","Undercut means another seller has a strictly lower unit ask for the same variant. Equal asks are not flagged. Review each cancellation, collect returns at a mailbox, then repost from Selling.")
+
+    end)
+    A.RegisterSuiteBuilder(f,"History",function()
+    local p = f.panels.History
+    button(p, "Refresh history", 20, -127, 150, function() f.historyRows = M:HistoryRows(); f.selected, f.offset = nil, 0; A.RefreshSuite() end)
+    button(p, "Shop selected", 180, -127, 140, function()
+        local row = f.selected
+        if row then selectTab("Shopping"); M:OpenListings(row) end
+    end)
+    button(p, "Scan log", 345, -127, 120, function() A.ShowScanLog() end)
+    label(p, "90-day price history", 485, -134, 555)
+
+    end)
+    local shade = CreateFrame("Frame", nil, f)
+    f.reviewShade=shade;shade:SetAllPoints(f);shade:SetFrameStrata("FULLSCREEN_DIALOG")
+    shade:EnableMouse(true);shade:EnableMouseWheel(true);shade:SetScript("OnMouseWheel",function()end)
+    shade.dim=shade:CreateTexture(nil,"BACKGROUND");shade.dim:SetAllPoints(shade);shade.dim:SetColorTexture(0,0,0,.62)
+    local review = CreateFrame("Frame", nil, shade, "BackdropTemplate")
+    f.review = review
+    review:SetSize(640, 300);review:SetPoint("CENTER");review:SetFrameStrata("FULLSCREEN_DIALOG");review:EnableMouse(true)
+    review:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
+    review:SetBackdropColor(.045,.055,.06,1);review:SetBackdropBorderColor(.25,.31,.32,1)
+    review.title=A.TextRole(label(review,"Review transaction",24,-20,592),"title")
+    review.text=label(review,"",24,-54,592,141);review.text:SetWordWrap(true)
+    review.notice=label(review,"",24,-200,592,40);review.notice:SetWordWrap(true)
+    review.confirm=button(review,"Confirm",342,-252,136,function()M:Confirm()end)
+    review.cancel=button(review,"Cancel",490,-252,126,function()M:ClearTrade();M:Status("Transaction review cancelled.")end)
+    review:Hide();shade:Hide()
+    A.RegisterSuiteBuilder(f,"Disenchant",function()
+    A.BuildUI()
+    if A.window.progress~=f.progress then A.window.progress:Hide();A.window.progress=f.progress end
+    A.window:SetParent(f); A.window:ClearAllPoints(); A.window:SetPoint("TOPLEFT", 20, -50); A.window:SetScale(1)
+    A.window:SetMovable(false)
+    A.window:Hide()
+    end)
+    if A.BuildEnhancedUI then A.BuildEnhancedUI(f, f.columns) end
+    A.BuildWorkflowUI(f)
+    A.BuildProfessionLinks(f)
+    A.BuildHomeUI(f)
+    A.BuildAccountUI(f)
+    f:SetScript("OnHide", function()
+        A.CloseActionMenu()
+        if A.movingSuite then return end
+        if M.pending and M.pending.state ~= "waiting" then M:ClearTrade() end
+        if not M.pending then A.HideReview() end
+        if not A.activatingSuite then
+            if M.savedBrowse then M.savedBrowse=nil;M.savedBrowseRevision=nil end
+            A.StopUndercutCancellation()
+            A.StopCraftMaterialOrder()
+            A.Scanner:Stop("AH tab changed")
+            if M:Busy() then M:Stop("AH tab changed") end
+        end
+    end)
+    f:Hide()
+end
+function A.RefreshSuite()
+    local f = A.suite
+    if not f or not f.tab then return end
+    local busy = M:Busy() or A.Scanner:Busy() or M.pending ~= nil or A.cancelUndercutBatch~=nil
+    f.updateMarket:Show();f.updateMarket:SetEnabled(not busy and A.ahOpen)
+    A.UpdateListRefreshButton()
+    A.UpdateProgress(f.progress)
+    -- The modal blocks page interaction. Keep its state live without
+    -- redrawing hidden lists/charts or triggering skin callbacks beneath it.
+    if M.pending and f.review:IsShown() and f.reviewShade:IsShown() then
+        A.UpdateText(f.status,M.status or "Review the transaction before continuing.")
+        return
+    end
+    A.EnsureSuitePage(f.tab)
+    local active=A.WorkflowParents[f.tab] or f.tab
+    for name, b in pairs(f.tabs) do A.SelectSectionTab(b, name==active and not f.secondaryTabs[name], not M.pending) end
+    A.SelectSectionTab(f.moreTabs,f.secondaryTabs[active]==true,not M.pending)
+    f.moreTabs:SetText(f.secondaryTabs[active] and (active.." +") or "More")
+    if M.pending then A.CloseActionMenu() end
+    local materialOrder=A.craftMaterialOrder~=nil and A.craftMaterialOrder.auto==true
+    f.stop:SetEnabled(busy or materialOrder or A.cancelUndercutBatch~=nil)
+    f.stop:SetShown(busy or materialOrder or A.cancelUndercutBatch~=nil)
+    f.floatToggle:SetText(A.suiteDetached and "Dock" or "Pop out")
+    f.floatToggle:SetShown(not A.suiteDetached)
+    f.floatToggle:SetEnabled(not M.pending and (not A.suiteDetached or A.ahOpen))
+    f.status:SetWidth((f.tab=="Crafting" or f.tab == "Selling" or f.tab == "Ledger" or f.tab == "My Auctions") and 770 or 1030)
+    if f.sellGroupLink then f.sellGroupLink:SetEnabled(not busy) end
+    if A.AccountPages[f.tab] then
+        f.status:Hide(); f.tablePanel:Hide()
+        A.RefreshAccountPage(f.tab); return
+    end
+    if f.tab == "Home" or f.tab == "SellQueue" or f.tab == "Profiles" or f.tab == "Quality" then
+        f.status:Hide(); f.tablePanel:Hide()
+        A.RefreshDashboardPage(f.tab); return
+    end
+    if f.tab == "Profession" and not (f.itemView and f.itemView:IsShown()) then
+        f.status:Hide(); f.tablePanel:Hide()
+        A.RefreshProfessions(); return
+    end
+    if f.tab == "ProfitLoss" then
+        f.status:Hide(); f.tablePanel:Hide()
+        A.RefreshProfitLossUI(); return
+    end
+    if f.tab == "Diagnostics" then
+        f.status:Hide(); f.tablePanel:Hide()
+        f.diagnosticsText:SetText(A.DiagnosticsText()); return
+    end
+    if f.tab == "Settings" then
+        f.status:Hide(); f.tablePanel:Hide()
+        if A.RefreshSettings then A.RefreshSettings() end
+        return
+    end
+    if f.itemView and f.itemView:IsShown() then
+        f.itemView.openListings:SetEnabled(not busy)
+        f.itemView.loadScan:SetEnabled(not busy and f.itemView.logSelected ~= nil)
+        if f.itemView.mode == "item" then
+            f.itemView.title:SetText("Price history: " .. A.ItemLabel(f.itemView.item))
+        end
+        if f.itemView.revision ~= (A.archiveRevision or 0) + (A.historyRevision or 0) then
+            if f.itemView.mode == "item" then A.RenderHistoryChart() else A.RenderScanLog() end
+        end
+        return
+    end
+    local inline=f.inlineStatus
+    f.status:SetShown(f.tab ~= "Disenchant" and f.tab ~= "Crafting" and f.tab~="Selling"
+        and (f.tab~="Scan" or inline and inline.tab=="Scan" and not A.Scanner:Busy()))
+    if f.tab=="Scan" then
+    f.scanMode:SetEnabled(not busy)
+    f.scanMode:SetText(A.Scanner:ModeLabel(A.scanMode))
+    end
+    A.UpdateText(f.status,f.tab == "Scan" and (inline and inline.tab=="Scan" and inline.text or A.status or "Saved market prices") or M.status or "")
+    if f.tab == "Disenchant" then A.Refresh(); return end
+    local data, headers, empty, scanPending
+    if f.tab == "Scan" then
+        data,scanPending=A.ScanViewRows(f.scanQuery)
+        headers = {"Item", "Qty", "Unit ask", "Price type", "Seen"}
+        empty = A.Scanner:Busy() and "Scanning the market..."
+            or A.loadJob and "Loading saved market data..."
+            or scanPending and "Preparing saved results..."
+            or #(A.marketSnapshot or {})>0 and "No saved items match this search.\n\nClear or change the search to see more saved results."
+            or A.snapshot and "This saved scan has no market listings.\n\nClick Update market to collect current listings."
+            or "Click Update market to get started.\n\nSearch your saved results here, or open Disenchant to find possible profits."
+    elseif f.tab == "Materials" then
+        data, headers = {}, {"Material", "Qty", "Unit ask", "Price cap", "Status"}
+        local ids = {}; for id in pairs(A.MaterialSet()) do ids[#ids + 1] = id end; table.sort(ids)
+        for _, id in ipairs(ids) do
+            local price = A.MarketEstimate(A.BasicKey(id))
+            data[#data + 1] = {key = {itemID = id}, name = A.Materials[id], quantity = price and price.quantity or 0,
+                price = price and price.price, cap = A.db.priceCaps[id]}
+        end
+        empty = "No materials configured."
+    elseif f.tab == "Shopping" then
+        data = M.view=="saved" and A.SavedListRows() or M.rows
+        headers = {"Item", "Qty", M.view=="offers" and "Unit ask" or "Saved ask", M.view == "offers" and "Total" or "Max / unit", "Status"}
+        empty=M.view=="savedCatalogue" and M.savedBrowse and "Finding items in saved prices..."
+            or M:Busy() and "Checking listings... Results appear when the server responds."
+            or M.view=="offers" and "No available listings returned for this item.\nRefresh listings checks it again, or use Find saved to choose another item."
+            or M.view=="saved" and "This shopping list is empty.\nFind saved, select an item and choose Save to list."
+            or "No recorded items match this search.\nTry an item name, link or ID. Prices come from your retained scans and live checks."
+        f.listCaption:SetText("Active list: " .. M.listName .. " | " .. #A.db.lists[M.listName] .. " items")
+    elseif f.tab == "Selling" then
+        for _,row in ipairs(M.bags) do if not row.livePriceAt then local quote=A.MarketEstimate(row.key);row.price,row.seen,row.savedEstimate=quote.price,quote.at,true end end
+        data, headers = M.bags, {"Bag item", "Qty", "Unit ask", "Price age", "Source"}
+        empty = A.ahOpen and "No auctionable bag items found.\nCollected or returned items appear automatically when your bags update."
+            or "Open the auction house to sell items.\nYour bag items will appear here; select one to set its price."
+    elseif f.tab == "My Auctions" then
+        data, headers = M.owned, {"Your auction", "Qty", "Your unit", "Rival / unit", "Result"}
+        empty = "Click Refresh auctions to load your listings, or Check undercuts to compare them with current competitors."
+    elseif f.tab == "Deals" or f.tab == "Crafting" or f.tab == "Ledger" then
+        data, headers, empty = A.FeatureTabData(f.tab)
+    elseif A.WorkflowParents[f.tab] then
+        data, headers, empty = A.WorkflowData(f.tab)
+    else
+        if not f.historyRows or f.historyPreparing or f.historyDataRevision ~= A.historyRevision then
+            f.historyRows,f.historyPreparing = M:HistoryRows(); f.historyDataRevision = A.historyRevision
+        end
+        data, headers = f.historyRows, {"Item", "Qty", "Last ask", "Price range", "Seen"}
+        empty = (f.historyPreparing or A.HistoryPending()) and "Preparing saved price history..." or "Scan history and live price observations appear here. Click an item for its chart, or open Scan log."
+    end
+    f.data = f.tab=="Scan" and data or A.SortTableRows and A.SortTableRows(f.tab, data or {}) or data or {}
+    A.UpdateListRefreshButton()
+    if (f.tab == "Crafting" or f.tab=="VendorFlips") and f.selected then
+        local selected
+        for _, row in ipairs(f.data) do if A.SameRow(f.selected, row) then selected = row; break end end
+        f.selected = selected
+    end
+    local PAGE = A.LayoutCraftingList(f)
+    f.offset = math.max(0, math.min(f.offset or 0, math.max(0, #f.data - PAGE)))
+    f.previousPage:SetShown(#f.data > PAGE); f.nextPage:SetShown(#f.data > PAGE)
+    f.previousPage:SetEnabled(f.offset > 0); f.nextPage:SetEnabled(f.offset + PAGE < #f.data)
+    for i, text in ipairs(headers) do
+        local role = i == 3 and (priceRoles[f.tab] or "value") or i == 4 and extraRoles[f.tab]
+            or f.tab == "Crafting" and i == 5 and (A.RecipeDiscovery() and "cost" or "profit")
+        if role then text = A.ValueText(text, role == "profit" and "positive" or role, true) end
+        A.UpdateText(f.headers[i],text)
+        local fourthNumeric=f.tab=="Crafting" or f.tab=="VendorFlips" or f.tab=="Shopping" or f.tab=="Materials" or f.tab=="Deals" or f.tab=="Ledger" or f.tab=="My Auctions" or f.tab=="History"
+        local numeric=i==2 or i==3 or i==4 and fourthNumeric or i==5 and (f.tab=="Crafting" or f.tab=="VendorFlips")
+        if f.tableAlignTab~=f.tab then
+            f.headers[i]:SetJustifyH(numeric and "RIGHT" or "LEFT")
+            for _,r in ipairs(f.rows)do r.cells[i]:SetJustifyH(numeric and "RIGHT" or "LEFT")end
+        end
+    end
+    f.tableAlignTab=f.tab
+    for i, display in ipairs(f.rows) do
+        local r = i <= PAGE and f.data[f.offset + i] or nil; display.data = r
+        A.SetItemIcon(display.icon, r)
+        if r then
+            if f.tab == "Materials" and f.selected and A.Key(f.selected.key) == A.Key(r.key) then f.selected = r end
+            local name = f.tab == "Ledger" and A.LedgerLabel(r) or A.ItemLabel(r)
+            if f.tab == "Crafting" and not A.RecipeDiscovery() then name = A.Profession:CraftAccessTag(r) .. name end
+            if A.SameRow and A.SameRow(f.selected, r) then f.selected = r end
+            A.SelectReadableRow(display,f.selected==r)
+            local extra, status = "", ""
+            if f.tab == "Scan" then extra, status = r.checked and (r.bulk and "Bulk unit ask" or "Live unit ask") or "Starting ask", age(r.seen)
+            elseif f.tab == "Materials" then extra, status = r.cap and money(r.cap) or "No cap", r.price and "Priced" or "Missing price"
+            elseif f.tab == "Shopping" then
+                if M.view == "offers" then extra = r.commodity and "Price level" or money(r.total); status = r.own and "Own stock" or age(r.seen)
+                elseif M.view=="savedCatalogue" then extra="--";status=(r.historical and "History / " or r.checked and "Unit / " or "Start / ")..age(r.seen)
+                else extra = r.maximum and (r.maximum == 0 and "No ceiling" or money(r.maximum)) or "--"
+                    status = r.failed and "Unavailable" or r.deal and "Within budget" or r.price and r.maximum and "Above budget" or age(r.seen) end
+            elseif f.tab == "Selling" then extra = r.seen and age(r.seen) or "--"; status = r.savedEstimate and "Saved ask" or "Live ask"
+            elseif f.tab == "My Auctions" then extra, status = money(r.competitor), r.check
+            elseif f.tab == "Deals" then
+                if r.workflow=="vendorBargain" then extra,status=money(r.vendor),money(r.profit)
+                else extra,status=string.format("%.1f%% below", r.discount),r.rule end
+            elseif f.tab == "Crafting" then extra, status = money(r.profit), r.roi and string.format("%.1f%%", r.roi) or r.status
+            elseif f.tab == "Ledger" then extra, status = money(r.profit), date("%m/%d %H:%M", r.seen)
+            elseif r.workflow then extra, status = money(r.profit), r.status
+            else
+                extra, status = money(r.low) .. " - " .. money(r.high), age(r.seen)
+            end
+            local values = {name, r.quantity or 0, money(r.price), extra, status}
+            if f.tab=="Shopping" and M.view=="savedCatalogue" and r.historical then values[2]="--" end
+            if f.tab=="VendorFlips" and r.price%1~=0 then values[3]="~"..money(r.price) end
+            if f.tab == "Crafting" then
+                values[3] = A.ValueText(money(r.cost), "cost", r.cost)
+                values[4] = A.ProfitText(extra, r.profit)
+                values[5] = A.RecipeDiscovery() and ((r.learnStarting and "From " or "")..A.MoneyText(r.learnCost,"cost","Unknown")) or A.ProfitText(status, r.roi)
+                if A.FavorRecipeView() then
+                    values[2]=A.ValueText(r.favorCost,"cost",true)
+                    values[4]=r.profit and A.ProfitText(money(r.profit),r.profit) or A.WarningText("--")
+                    values[5]=A.ValueText(r.favorSkill,r.favorReady and "positive" or "warning",true)
+                end
+            end
+            if f.tab == "Scan" and not r.checked then values[3] = r.browsePrice and ("From " .. money(r.browsePrice)) or "--" end
+            if (f.tab=="History" or f.tab=="Shopping" and M.view=="savedCatalogue") and r.starting and r.price then values[3]="From "..money(r.price) end
+            if f.tab ~= "Crafting" then
+                local price = r.price
+                if f.tab == "Scan" and not r.checked then price = r.browsePrice end
+                local role = priceRoles[f.tab] or "value"
+                values[3] = role == "profit" and A.ProfitText(values[3],price) or A.ValueText(values[3],role,price)
+                if f.tab == "Ledger" or r.workflow then
+                    values[4] = A.ProfitText(extra,r.profit)
+                    if r.workflow == "performance" and (r.unknown or 0) > 0
+                        or (r.workflow == "bags" or r.workflow == "deResult") and r.price == nil then
+                        values[5] = A.WarningText(status)
+                    end
+                elseif f.tab == "History" then values[4] = A.MoneyText(r.low).." - "..A.MoneyText(r.high)
+                elseif f.tab == "Materials" then
+                    values[4] = A.ValueText(extra,r.cap and "cost" or "muted",true)
+                    values[5] = A.ValueText(status,r.price and "value" or "warning",true)
+                elseif f.tab == "My Auctions" then
+                    values[4] = A.ValueText(extra,"value",r.competitor)
+                    values[5] = A.UndercutText(r)
+                elseif f.tab == "Shopping" then
+                    if M.view == "offers" then values[4] = A.ValueText(extra,r.commodity and "muted" or "cost",r.commodity or r.total)
+                    elseif M.view ~= "savedCatalogue" then values[4] = A.ValueText(extra,r.maximum == 0 and "muted" or "cost",r.maximum) end
+                    if r.failed or not r.price then values[5] = A.WarningText(status) end
+                end
+            end
+            if f.tab=="Deals" and r.workflow=="vendorBargain" then
+                values[2]=r.supply;values[3]=A.MoneyText(r.price,"cost")
+                if r.starting then values[3]="From "..values[3] end
+                values[4]=A.MoneyText(r.vendor);values[5]=A.ProfitText(money(r.profit),r.profit)
+            end
+            for j, value in ipairs(values) do A.UpdateText(display.cells[j],value) end
+            display:Show()
+        else display:Hide() end
+    end
+    A.UpdateText(f.empty,#f.data == 0 and empty or "")
+    A.UpdateText(f.count,string.format("%d-%d of %d%s", #f.data > 0 and f.offset + 1 or 0, math.min(#f.data, f.offset + PAGE), #f.data,
+        busy and "  |  Working..." or scanPending and "  |  Preparing..." or ""))
+    local r = f.selected
+    local detail = ""
+    if r and f.tab == "My Auctions" then detail = "Auction " .. r.auctionID .. " | Checked: " .. age(r.checked)
+    elseif f.tab == "Shopping" then
+        local step,target=A.ShoppingStep(r)
+        detail=not A.ahOpen and "Open the auction house to check listings or buy. Saved browsing is available."
+            or target and (step=="Refresh listings" and "Refresh this item's listings, then select a current offer to review." or "Check listings looks up this item. Then select an offer to review its cost.")
+            or M.view~="offers" and "Select a saved item, then Check listings for current buyouts."
+            or "Select a listing, set quantity and maximum, then review its cost."
+        if r and r.total then detail=detail.."\nWhole auction: "..r.quantity.." items | "..A.MoneyText(r.total,"cost")end
+    elseif r and f.tab == "Ledger" then detail = r.status or "" end
+    A.UpdateText(f.detail,detail)
+    if f.buy then
+        local step,target=A.ShoppingStep(r)
+        f.buy:SetText(step)
+        f.buy:SetEnabled(f.tab=="Shopping" and not busy and A.ahOpen and not InCombatLockdown()
+            and (target~=nil or M.view=="offers" and r~=nil and not r.own and r.price~=nil))
+    end
+    if f.post then f.post:SetEnabled(not busy and r ~= nil and f.tab == "Selling") end
+    if f.checkSellPrices then f.checkSellPrices:SetEnabled(not busy and r ~= nil and f.tab == "Selling") end
+    if f.undercutPost then f.undercutPost:SetEnabled(not busy and r ~= nil and f.tab == "Selling") end
+    if f.sellUndercut then
+        for _, field in ipairs(f.sellUndercut.fields) do field:SetEnabled(not busy) end
+    end
+    if f.tab == "Selling" then A.RefreshSellingDraft() end
+    if f.cancel then f.cancel:SetEnabled(not busy and r ~= nil and f.tab == "My Auctions" and not r.sold) end
+    if f.cancelUndercuts then
+        local q=A.cancelUndercutBatch
+        f.cancelUndercuts:SetText(q and q.approved and ("Cancel next ("..(#q.entries-q.confirmed)..")") or "Cancel all undercut")
+        f.cancelUndercuts:SetEnabled(not M:Busy() and not A.Scanner:Busy() and not M.pending
+            and A.ahOpen and not InCombatLockdown() and f.tab=="My Auctions" and #M.owned>0)
+    end
+    if A.RefreshItemPane then A.RefreshItemPane(r) end
+    if A.RefreshFeatureControls then A.RefreshFeatureControls(busy) end
+end
+
+-- Item history occupies the AH body, keeping the existing top navigation.
+-- The selected trading row stays intact when returning to its results.
+local function historyLabel(parent, text, x, y, width, height)
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetPoint("TOPLEFT", x, y); fs:SetSize(width, height or 20)
+    fs:SetJustifyH("LEFT"); fs:SetJustifyV("TOP"); fs:SetText(text)
+    A.Style(fs, "Font"); return fs
+end
+local function historyButton(parent, text, x, y, width, fn)
+    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    b:SetPoint("TOPLEFT", x, y); b:SetSize(width, 25); b:SetText(text); b:SetScript("OnClick", fn)
+    return A.Style(b, "Button")
+end
+local function showHistoryBody(mode)
+    local f, v = A.suite, A.suite.itemView
+    for _, panel in pairs(f.panels) do panel:Hide() end
+    f.tablePanel:Hide(); if A.window then A.window:Hide() end; f.status:Hide(); A.UpdateProgress(f.progress)
+    v.mode = mode; v.pricePanel:SetShown(mode == "item"); v.logPanel:SetShown(mode == "log")
+    v:Show()
+end
+function A.HideItemHistory(noRefresh)
+    local f = A.suite
+    if not f or not f.itemView or not f.itemView:IsShown() then return end
+    f.itemView:Hide()
+    for name, panel in pairs(f.panels) do panel:SetShown(name == f.tab) end
+    if A.window then A.window:SetShown(f.tab == "Disenchant") end; f.tablePanel:SetShown(f.tab ~= "Disenchant" and f.tab ~= "Settings" and f.tab ~= "Diagnostics" and f.tab ~= "ProfitLoss" and f.tab ~= "Profession")
+    if not noRefresh then A.RefreshSuite() end
+end
+local function priced(p) return type(p.price) == "number" and p.price > 0 and p.price < math.huge end
+local function pointTooltip(self)
+    local p = self.data
+    if not p then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:ClearLines()
+    GameTooltip:AddLine(date("%Y-%m-%d %H:%M:%S", p.at), 1, 1, 1)
+    GameTooltip:AddLine(A.ValueText((p.basis == "starting" and "Catalogue starting price: " or "Unit ask: ") .. (priced(p) and A.Money(p.price) or "No priced offer"),"value",priced(p) and p.price or nil), 1,1,1)
+    GameTooltip:AddLine("Supply: " .. tostring(p.quantity or "unknown"), 1, 1, 1)
+    GameTooltip:AddLine(p.source or "Observation", 1, 1, 1)
+    if p.scanID then GameTooltip:AddLine("Scan #" .. p.scanID .. " | " .. (p.status or "Unknown") .. " | " .. (p.method or "legacy"), 1, .8, .3) end
+    GameTooltip:Show()
+end
+function A.RenderHistoryChart()
+    local v = A.suite.itemView
+    if not v.item then return end
+    if v.autoBasis and not A.HistoryPending() then
+        v.autoBasis = nil
+        local unit, found = A.PriceHistory(v.item.key, nil, "unit", true), false
+        for _, p in ipairs(unit) do if priced(p) then found = true; break end end
+        if not found and #A.PriceHistory(v.item.key, nil, "starting", true) > 0 then v.basis = "starting" end
+    end
+    local points, pending = A.PriceHistory(v.item.key, v.seconds, v.basis, v.includePartial)
+    v.points = points
+    v.title:SetText("Price history: " .. A.ItemLabel(v.item))
+    v.caption:SetText("Variant " .. A.Key(v.item.key) .. " | Saved market observations | 90-day history | Asking prices")
+    v.basisButton:SetText(v.basis == "starting" and "Catalogue starting" or "Unit asks")
+    v.partialButton:SetText(v.includePartial and "Partial scans: shown" or "Partial scans: hidden")
+    v.range:SetText(A.RangeLabel(v.seconds and v.seconds/86400 or 90))
+    for _, line in ipairs(v.lines) do line:Hide() end
+    for _, dot in ipairs(v.dots) do dot:Hide() end
+    local lo, hi, latest, n = nil, nil, nil, 0
+    for _, p in ipairs(points) do
+        if priced(p) then lo = math.min(lo or p.price, p.price); hi = math.max(hi or p.price, p.price); latest = p; n = n + 1 end
+    end
+    v.stats:SetText(string.format("%d observations | Latest %s | Low %s | High %s | %s", #points,
+        A.MoneyText(latest and latest.price), A.MoneyText(lo), A.MoneyText(hi),
+        v.basis == "starting" and "Starting prices; stack sizes not normalized" or "Per-item unit prices"))
+    v.empty:SetText(pending and "Preparing saved price history..." or n == 0 and "No priced observations in this view.\nTry All or Catalogue starting, or complete a market scan." or "")
+    local drawn = A.ChartSample(points, 240)
+    v.legend:SetText("Blue: complete scans / live quotes | Amber: partial scans | Hover points for details."
+        .. (#points > #drawn and (" Line sampled; all " .. #points .. " records remain below.") or ""))
+    if lo then
+        local pad = math.max(1, (hi - lo) * .08, hi == lo and hi * .05 or 0)
+        local yMin, yMax = math.max(0, lo - pad), hi + pad
+        local tMin, tMax = points[1].at, points[#points].at
+        if tMin == tMax then tMin, tMax = tMin - 1, tMax + 1 end
+        for i, fs in ipairs(v.yLabels) do fs:SetText(A.MoneyText(yMin + (yMax - yMin) * (i - 1) / 4)) end
+        v.xLabels[1]:SetText(date("%m/%d %H:%M", tMin)); v.xLabels[2]:SetText(date("%m/%d %H:%M", (tMin + tMax) / 2)); v.xLabels[3]:SetText(date("%m/%d %H:%M", tMax))
+        local previous, lineCount, dotCount = nil, 0, 0
+        for _, p in ipairs(drawn) do
+            if priced(p) then
+                local x, y = (p.at - tMin) / (tMax - tMin) * 916, (p.price - yMin) / (yMax - yMin) * 220
+                local red, green, blue = A.ValueRGB(p.complete == false and "warning" or "value")
+                if previous and type(v.plot.CreateLine) == "function" then
+                    lineCount = lineCount + 1
+                    local line = v.lines[lineCount] or v.plot:CreateLine(nil, "ARTWORK")
+                    v.lines[lineCount] = line
+                    line:SetThickness(2); line:SetTexture("Interface\\Buttons\\WHITE8X8"); line:SetVertexColor(red, green, blue, .7)
+                    line:SetStartPoint("BOTTOMLEFT", v.plot, previous.x, previous.y); line:SetEndPoint("BOTTOMLEFT", v.plot, x, y); line:Show()
+                end
+                dotCount = dotCount + 1
+                local dot = v.dots[dotCount]
+                if not dot then
+                    dot = CreateFrame("Button", nil, v.plot); dot:SetSize(8, 8)
+                    dot.fill = dot:CreateTexture(nil, "OVERLAY"); dot.fill:SetAllPoints(dot)
+                    dot:SetScript("OnEnter", pointTooltip); dot:SetScript("OnLeave", function() GameTooltip:Hide() end)
+                    v.dots[dotCount] = dot
+                end
+                dot:ClearAllPoints(); dot:SetPoint("CENTER", v.plot, "BOTTOMLEFT", x, y)
+                dot.data = p; dot.fill:SetColorTexture(red, green, blue, 1); dot:Show()
+                previous = {x = x, y = y}
+            else previous = nil end
+        end
+    else
+        for _, fs in ipairs(v.yLabels) do fs:SetText("") end
+        for _, fs in ipairs(v.xLabels) do fs:SetText("") end
+    end
+    v.offset = math.max(0, math.min(v.offset or 0, math.max(0, #points - 5)))
+    for i, display in ipairs(v.observations) do
+        local p = points[#points - v.offset - i + 1]; display.data = p
+        if p then
+            local values = {date("%m/%d/%Y %H:%M:%S", p.at), A.MoneyText(priced(p) and p.price or nil,"value","No priced offer"),
+                tostring(p.quantity or "--"), p.source or "Observation", p.scanID and ("#" .. p.scanID .. " " .. (p.status or "")) or "Live / legacy"}
+            for j, text in ipairs(values) do A.UpdateText(display.cells[j],text) end
+            display:Show()
+        else display:Hide() end
+    end
+    v.count:SetText(string.format("Newest first | %d-%d / %d observations | Every stored record is available here", #points > 0 and v.offset + 1 or 0, math.min(#points, v.offset + 5), #points))
+    v.prev:SetEnabled(v.offset > 0); v.next:SetEnabled(v.offset + 5 < #points)
+    v.revision = (A.archiveRevision or 0) + (A.historyRevision or 0)
+end
+function A.ShowPriceHistory(row, de)
+    if not row or not row.key or not A.suite then return end
+    A.BuildHistoryUI(A.suite)
+    local v = A.suite.itemView
+    v.back:SetText(A.suite.tab == "Selling" and "Back to Selling" or "Back to results")
+    v.item = {key = M.CopyKey(row.key), name = row.name or (row.item and row.item.name), link = row.link or (row.item and row.item.link)}
+    local preferred=A.ViewChoice("historyBasis")
+    v.offset,v.basis=0,preferred or "unit";v.includePartial=A.ViewChoice("historyPartial",true)
+    v.autoBasis = not preferred and A.HistoryPending()
+    local unit = A.PriceHistory(row.key, nil, "unit", true)
+    local found = false; for _, p in ipairs(unit) do if priced(p) then found = true; break end end
+    if not preferred and not found and #A.PriceHistory(row.key, nil, "starting", true) > 0 then v.basis = "starting" end
+    v.de:SetShown(de == true); showHistoryBody("item"); A.RenderHistoryChart()
+end
+function A.RenderScanLog()
+    local v = A.suite.itemView
+    v.logData = A.ScanLog(); v.logOffset = math.max(0, math.min(v.logOffset or 0, math.max(0, #v.logData - 12)))
+    for i, display in ipairs(v.logRows) do
+        local record = v.logData[v.logOffset + i]; display.data = record
+        if record then
+            local meta = record.meta
+            local values = {(v.logSelected == A.ScanIdentity(record) and "> #" or "#") .. record.id .. " " .. A.CharacterLabel(record.ownerScope or M.scope) .. " " .. date("%m/%d %H:%M", meta.startedAt), meta.status or "Partial",
+                meta.method or "legacy", tostring(meta.marketCount or A.ArchiveCount(record, "market")), tostring(meta.checked or 0), tostring(meta.skipped or 0)}
+            for j, text in ipairs(values) do A.UpdateText(display.cells[j],text) end
+            display:Show()
+        else display:Hide() end
+    end
+    v.logCount:SetText(string.format("%d saved scans | %d-%d | Retained for 90 days. WoW writes to disk on logout / reload.", #v.logData,
+        #v.logData > 0 and v.logOffset + 1 or 0, math.min(#v.logData, v.logOffset + 12)))
+    v.loadScan:SetEnabled(v.logSelected ~= nil and not A.Scanner:Busy() and not M:Busy() and not M.pending)
+    v.logPrev:SetEnabled(v.logOffset > 0); v.logNext:SetEnabled(v.logOffset + 12 < #v.logData)
+    v.revision = (A.archiveRevision or 0) + (A.historyRevision or 0)
+end
+function A.ShowScanLog()
+    A.BuildHistoryUI(A.suite)
+    local v = A.suite.itemView
+    v.back:SetText("Back to results")
+    v.title:SetText("Scan log"); v.caption:SetText("Complete, partial and interrupted scans are archived separately. Select one to inspect or reload it.")
+    v.de:Hide(); v.logOffset, v.logSelected = 0, nil; v.logDetail:SetText("Select a saved scan. Reloading a snapshot does not change or delete its archive.")
+    showHistoryBody("log"); A.RenderScanLog()
+end
+function A.BuildHistoryUI(f)
+    if f.itemView then return end
+    local v = CreateFrame("Frame", nil, f); f.itemView = v
+    v:SetPoint("TOPLEFT", 20, -70); v:SetSize(1040, 580)
+    v.title = historyLabel(v, "", 4, 0, 700, 25)
+    v.caption = historyLabel(v, "", 4, -30, 1020)
+    v.back = historyButton(v, "Back to results", 875, -1, 150, function() A.HideItemHistory() end)
+    v.de = historyButton(v, "DE breakdown", 715, -1, 150, function() A.HideItemHistory() end)
+    v.pricePanel = CreateFrame("Frame", nil, v); v.pricePanel:SetAllPoints(v)
+    v.logPanel = CreateFrame("Frame", nil, v); v.logPanel:SetAllPoints(v)
+    local p = v.pricePanel
+    v.includePartial, v.lines, v.dots = true, {}, {}
+    v.range=historyButton(p,"90 days",4,-62,160,function()
+        A.ChoiceMenu(v,v.range,A.RangeChoices(true),v.seconds and v.seconds/86400 or 90,function(days)
+            v.seconds=days~=90 and days*86400 or nil;v.offset=0;A.RenderHistoryChart()
+        end,"ForeverHistoryChoices")
+    end);A.MarkDropdown(v.range)
+    v.basisButton = historyButton(p, "Unit asks", 270, -62, 165, function()
+        A.ChoiceMenu(v,v.basisButton,{{text="Unit asks",value="unit"},{text="Catalogue starting",value="starting"}},v.basis,function(value)
+            v.autoBasis=nil;v.basis=value;A.SaveViewChoice("historyBasis",value);v.offset=0;A.RenderHistoryChart()
+        end,"ForeverHistoryChoices")
+    end)
+    A.MarkDropdown(v.basisButton)
+    v.partialButton = historyButton(p, "Partial scans: shown", 445, -62, 190, function()
+        A.ChoiceMenu(v,v.partialButton,{{text="Include partial scans",value=true},{text="Complete scans only",value=false}},v.includePartial==true,function(value)
+            v.includePartial=value;A.SaveViewChoice("historyPartial",value);v.offset=0;A.RenderHistoryChart()
+        end,"ForeverHistoryChoices")
+    end)
+    A.MarkDropdown(v.partialButton)
+    v.openListings = historyButton(p, "Open live listings", 820, -62, 205, function()
+        if not v.item then return end
+        local item = v.item; A.HideItemHistory(true); A.OpenSuite("Shopping"); M:OpenListings(item)
+    end)
+    v.stats = historyLabel(p, "", 4, -98, 1020)
+    v.plot = CreateFrame("Frame", nil, p); v.plot:SetPoint("TOPLEFT", 92, -130); v.plot:SetSize(916, 220)
+    v.yLabels, v.xLabels = {}, {}
+    for i = 1, 5 do
+        local y = (i - 1) * 55
+        local line = v.plot:CreateTexture(nil, "BACKGROUND"); line:SetColorTexture(1, 1, 1, .12)
+        line:SetSize(916, 1); line:SetPoint("BOTTOMLEFT", 0, y)
+        local fs = historyLabel(p, "", 0, -342 + y, 82); fs:SetJustifyH("RIGHT"); v.yLabels[i] = fs
+    end
+    for i = 1, 3 do v.xLabels[i] = historyLabel(p, "", 92 + (i - 1) * 365, -359, 185) end
+    v.empty = historyLabel(v.plot, "", 70, -75, 780, 75)
+    v.legend = historyLabel(p, "", 4, -388, 1020, 24)
+    v.observations = {}
+    local cols = {{"Observed", 0, 220}, {"Price", 225, 170}, {"Supply", 400, 80}, {"Source", 485, 265}, {"Scan", 755, 265}}
+    for _, c in ipairs(cols) do historyLabel(p, c[1], 4 + c[2], -414, c[3]) end
+    for i = 1, 5 do
+        local row = CreateFrame("Button", nil, p); row:SetPoint("TOPLEFT", 4, -436 - (i - 1) * 21); row:SetSize(1020, 20); row.cells = {}
+        for j, c in ipairs(cols) do row.cells[j] = historyLabel(row, "", c[2], -1, c[3], 19) end
+        row:SetScript("OnEnter", pointTooltip); row:SetScript("OnLeave", function() GameTooltip:Hide() end); v.observations[i] = row
+    end
+    v.prev = historyButton(p, "<", 4, -550, 32, function() v.offset = math.max(0, v.offset - 5); A.RenderHistoryChart() end)
+    v.next = historyButton(p, ">", 42, -550, 32, function() v.offset = v.offset + 5; A.RenderHistoryChart() end)
+    v.count = historyLabel(p, "", 90, -554, 935)
+    p = v.logPanel; v.logRows = {}
+    local logCols = {{"Scan / started", 0, 310}, {"Status", 315, 145}, {"Mode", 465, 145}, {"Variants", 615, 125}, {"Checked", 745, 125}, {"Skipped", 875, 140}}
+    for _, c in ipairs(logCols) do historyLabel(p, c[1], 4 + c[2], -65, c[3]) end
+    for i = 1, 12 do
+        local row = CreateFrame("Button", nil, p); row:SetPoint("TOPLEFT", 4, -92 - (i - 1) * 30); row:SetSize(1020, 28); row.cells = {}
+        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        for j, c in ipairs(logCols) do row.cells[j] = historyLabel(row, "", c[2], -4, c[3]) end
+        row:SetScript("OnClick", function(self)
+            local record = self.data; if not record then return end
+            v.logSelected = A.ScanIdentity(record)
+            v.logDetail:SetText(string.format("Scan #%d | %s | %d DE listings retained | %s\nReloading restores its recorded prices and offers; it does not refresh live availability.",
+                record.id, record.meta.status or "Partial", A.ArchiveCount(record, "offers"), record.meta.reason or "No interruption recorded"))
+            A.RenderScanLog()
+        end)
+        v.logRows[i] = row
+    end
+    v.logDetail = historyLabel(p, "", 4, -466, 1015, 48)
+    v.logCount = historyLabel(p, "", 4, -520, 1020)
+    v.logPrev = historyButton(p, "<", 4, -550, 32, function() v.logOffset = math.max(0, v.logOffset - 12); A.RenderScanLog() end)
+    v.logNext = historyButton(p, ">", 42, -550, 32, function() v.logOffset = v.logOffset + 12; A.RenderScanLog() end)
+    v.loadScan = historyButton(p, "Load selected scan", 820, -550, 205, function()
+        if v.logSelected and A.LoadArchivedScan(v.logSelected) then A.HideItemHistory(true); A.OpenSuite("Scan")
+        else v.logDetail:SetText("Cannot load this scan while a task is running, or if it belongs to a different client interface.") end
+    end)
+    v:Hide()
+end

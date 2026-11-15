@@ -1,0 +1,230 @@
+local _, A = ...
+local M, AH = A.Market, C_AuctionHouse
+local P = A.Profession
+local GROUP = 50
+local pages = {Scan=true, Shopping=true, Selling=true, Crafting=true, Deals=true, History=true,
+    Materials=true, VendorFlips=true}
+local professionPages = {['Craft -> DE']=true, Recipes=true, ['First Aid']=true, Writs=true, Crates=true,
+    Materials=true, Queue=true, Restock=true, Leveling=true, Gathering=true}
+
+-- Capture the filtered data, not just the rendered rows or a hidden page's old data.
+function A.ListRefreshContext()
+    local f, v = A.suite, A.professionPanel
+    if not f then return nil, 'Open an item list first.' end
+    if f.itemView and f.itemView:IsShown() then
+        if f.itemView.mode=='item' and f.itemView.item then return {rows={f.itemView.item},label='Item'} end
+        return nil, 'Select an item list first.'
+    end
+    local rows, label, preparing
+    if f.tab=='Profession' and v and professionPages[v.page] then
+        rows,label,preparing=v.data,v.page,v.listPreparing
+    elseif f.tab=='Disenchant' then
+        rows,label,preparing=A.rows,'Disenchant',A.dePreviewJob or A.deJob or A.loadJob
+    elseif pages[f.tab] then
+        rows,label=f.data,f.tab
+        preparing=f.tab=='Scan' and (A.loadJob or A.scanViewJob and not A.scanViewJob.background)
+            or f.tab=='Crafting' and f.craftPreparing or f.tab=='History' and f.historyPreparing
+            or f.tab=='Shopping' and M.savedBrowse
+        if f.tab=='Shopping' and M.view=='offers' then return nil,'Use Open listings to check individual buyouts.' end
+    else return nil,'Choose a market or profession item list.' end
+    if preparing then return nil,'Wait for this list to finish loading.' end
+    if not rows or #rows==0 then return nil,'No items match this list. Adjust its filters first.' end
+    return {rows=rows,count=#rows,label=label}
+end
+
+local function add(s, key, exact)
+    if type(key)=='number' then key=A.BasicKey(key) end
+    if type(key)~='table' or type(key.itemID)~='number' or key.itemID<=0 then return end
+    local token=A.Key(key)
+    -- Preserve exact variants from market rows; resolve recipe/basic item IDs
+    -- only after the shared saved-key index has finished preparing.
+    local tag=(exact and 'exact/' or 'item/')..token
+    if s.seen[tag] then return end
+    s.seen[tag]=true;s.pendingKeys[#s.pendingKeys+1]={key=M.CopyKey(key),exact=exact}
+end
+local function recipe(s, r)
+    if not r then return end
+    if not r.service then add(s,r.key or r.itemID) end
+    for _, mat in ipairs(r.reagents or {}) do add(s,mat.id or mat.key) end
+end
+local function crate(s,c)
+    if not c then return end
+    add(s,c.id)
+    for _,fill in ipairs(c.fills or {}) do add(s,fill.id) end
+end
+local function collect(s,row)
+    if (s.label=='Shopping' or s.label=='Selling') and row.key then
+        local token=A.Key(row.key);s.display[token]=s.display[token] or {}
+        s.display[token][#s.display[token]+1]=row
+    end
+    if row.recipe then recipe(s,row.recipe)
+    elseif row.crate then crate(s,row.crate)
+    elseif row.writ then add(s,row.writ.id);add(s,row.writ.itemID)
+    else add(s,row.key or row.item and row.item.key or row.itemID,true) end
+    add(s,row.learnItemID)
+    for _, r in ipairs(row.recipeOptions or {}) do recipe(s,r) end
+    for _, mat in ipairs(row.materials or {}) do add(s,mat.key or mat.id) end
+    for _, mat in ipairs(row.breakdown or {}) do add(s,mat.id) end
+    if row.favorSource then crate(s,row.favorSource.crate) end
+end
+
+local function publish(s,key,price,quantity,starting)
+    for _,row in ipairs(s.display[A.Key(key)] or {}) do
+        row.price,row.seen,row.savedEstimate=price,time(),true
+        row.starting,row.checked,row.historical=starting,not starting,false
+        if s.label=='Selling' then row.livePriceAt=nil
+        elseif s.view~='watch' and s.view~='saved' then row.quantity=quantity end
+        if row.maximum then row.deal=price and (row.maximum==0 or price<=row.maximum) or false;row.failed=nil end
+    end
+end
+
+local function progress(s,text)
+    s.text=text;A.listRefreshStatus={text=text,at=time(),scope=M.scope}
+end
+function A.FinishListRefresh(s, reason)
+    if M.sequence==s then M.sequence=nil;M.job=nil end
+    if not reason then
+        -- Explicit list refresh ends the temporary transaction ordering. Let
+        -- each page rebuild using its existing sort mode and direction.
+        A.sortedTables=nil
+        if s.label=='Writs' then
+            P.writOrder,P.writJob=nil,nil
+            if P.writCache then P.writCache.revision=nil end
+        elseif s.label=='Crates' then
+            P.crateOrder,P.crateJob=nil,nil
+            if P.crateCache then P.crateCache.revision=nil end
+        end
+        local f,v=A.suite,A.professionPanel
+        if f and f.tab==s.tab and s.label~='Item' then
+            if s.tab=='Profession' then
+                if v and v.page==s.page then v.offset=0 end
+            elseif s.tab=='Disenchant' then A.offset=0
+            else f.offset=0 end
+        end
+    end
+    -- Invalidate views once, without replacing any saved full-market snapshot.
+    A.craftUseScanOnly,A.craftCandidateReport,A.craftSelectedReport=nil,nil,nil;A.craftCache=nil
+    A.craftRefreshRevision=(A.craftRefreshRevision or 0)+1
+    A.scanViewCache,A.scanViewJob=nil,nil
+    A.dePreviewCache,A.dePreviewWarm,A.dePreloadedPreview=nil,nil,nil
+    A.deValuationDirty=true
+    if s.label=='Disenchant' and A.suite and A.suite.tab=='Disenchant' then A.BuildDEPreview(true) end
+    if s.label=='Shopping' and s.view=='savedCatalogue' and M.view==s.view then M.savedBrowseRevision=A.historyRevision end
+    local text=string.format('%s: %d prices updated',s.label,s.updated)
+    if s.missing>0 then text=text..' | '..s.missing..' unavailable; saved prices kept' end
+    if s.skipped>0 then text=text..' | '..s.skipped..' ambiguous variants skipped' end
+    text=text..(reason and ' | '..reason or ' | List updated')
+    progress(s,text);M:Status(text)
+end
+
+local function grouped(s, entry)
+    if M.sequence~=s then return end
+    entry.attempt=(entry.attempt or 0)+1
+    M:Begin('listBrowse',function(rows,reason)
+        if M.sequence~=s then return end
+        if not rows then A.FinishListRefresh(s,reason or 'Refresh stopped');return end
+        local missing, received={},{}
+        for _,row in ipairs(rows) do
+            local token=A.Key(row.key)
+            if entry.allowed[token] and not received[token] and type(row.price)=='number'
+                and row.price>0 and row.price<1e14 and type(row.quantity)=='number' and row.quantity>0 then
+                received[token]=true
+                local info=AH.GetItemKeyInfo(row.key)
+                M:Remember(row.key,row.name,row.price,row.quantity,false,
+                    {basis=info and info.isCommodity and 'unit' or 'starting',source='List refresh',commodity=info and info.isCommodity==true})
+                publish(s,row.key,row.price,row.quantity,not (info and info.isCommodity))
+                s.updated=s.updated+1
+            end
+        end
+        for _,key in ipairs(entry.keys) do if not received[A.Key(key)] then missing[#missing+1]=key end end
+        -- Forever can initially return zero quantities for valid grouped keys.
+        -- Retry only missing keys, at most three times, and keep their old quotes.
+        if #missing>0 and entry.attempt<3 then
+            entry.keys,entry.allowed=missing,{}
+            for _,key in ipairs(missing) do entry.allowed[A.Key(key)]=true end
+            grouped(s,entry);return
+        end
+        s.missing=s.missing+#missing;s.done=s.done+entry.count
+        progress(s,string.format('%s: refreshing %d / %d items',s.label,s.done,s.total))
+        M:AdvanceSequence(s)
+    end)
+    M.job.allowed=entry.allowed
+    M:Queue('SearchForItemKeys',entry.keys,{})
+    progress(s,string.format('%s: refreshing %d / %d items%s',s.label,s.done,s.total,
+        entry.attempt>1 and (' (retry '..entry.attempt..'/3)') or ''))
+end
+
+function A.ListRefreshTick(s)
+    if s.phase=='queries' then return end
+    local budget=A.WorkBudget(32,1)
+    if s.phase=='collect' then
+        while s.row<=s.count and budget() do collect(s,s.rows[s.row]);s.row=s.row+1 end
+        if s.row<=s.count then return end
+        s.phase,s.keyIndex,s.rows='keys',1,nil
+    end
+    local cache=A.SavedMarketIndex()
+    if cache and not cache.ready or A.HistoryPending() then
+        s.waitAt=s.waitAt or GetTime()
+        if GetTime()-s.waitAt>30 then A.FinishListRefresh(s,'Saved item details are still loading; retry shortly') end
+        return
+    end
+    s.waitAt=nil
+    while budget() do
+        local entry=s.pendingKeys[s.keyIndex]
+        if not entry then
+            s.pendingKeys,s.seen=nil,nil;s.phase='queries'
+            if s.total==0 then A.FinishListRefresh(s,'No unambiguous items to refresh');return end
+            M:StartSequence(s,function(part,seq)
+                if seq.grouped then grouped(seq,part)
+                else
+                    progress(seq,string.format('%s: checking %d / %d items (detailed fallback)',seq.label,seq.index,seq.total))
+                    M:Search(part,function(result,reason)
+                        if M.sequence~=seq then return end
+                        if not result then A.FinishListRefresh(seq,reason or 'Refresh stopped');return end
+                        local h=M.history[A.Key(part)]
+                        publish(seq,part,result.minimum,h and h.quantity,false)
+                        seq.updated=seq.updated+1;seq.done=seq.done+1;M:AdvanceSequence(seq)
+                    end,true,true)
+                end
+            end,function(seq) A.FinishListRefresh(seq) end)
+            return
+        end
+        local resolved,ambiguous=entry.key,false
+        if not entry.exact then resolved,ambiguous=A.SavedMarketKey(entry.key) end
+        if ambiguous then s.skipped=s.skipped+1
+        elseif not s.keys[A.Key(resolved)] then
+            local key=M.CopyKey(resolved);s.keys[A.Key(key)]=true;s.total=s.total+1
+            if s.grouped then
+                local part=s.entries[#s.entries]
+                if not part or #part.keys>=GROUP then part={keys={},allowed={},count=0};s.entries[#s.entries+1]=part end
+                part.keys[#part.keys+1]=key;part.allowed[A.Key(key)]=true;part.count=part.count+1
+            else s.entries[#s.entries+1]=key end
+        end
+        s.keyIndex=s.keyIndex+1
+    end
+end
+function A.RefreshCurrentList()
+    if not M:Ready() then return false end
+    local context,reason=A.ListRefreshContext()
+    if not context then M:Status(reason);return false end
+    local s={listRefresh=true,label=context.label,rows=context.rows,count=context.count or #context.rows,row=1,
+        tab=A.suite and A.suite.tab,page=A.professionPanel and A.professionPanel.page,
+        phase='collect',seen={},keys={},pendingKeys={},entries={},display={},view=M.view,total=0,done=0,updated=0,missing=0,skipped=0,
+        grouped=type(AH.SearchForItemKeys)=='function'}
+    if context.label=='Writs' then P:HoldWritOrder(A.professionPanel) end
+    M.sequence=s
+    progress(s,context.label..': preparing this list and its materials...')
+    M:Status(s.text);return true
+end
+function A.UpdateEntireMarket()
+    if not M:Ready() then return false end
+    A.listRefreshStatus=nil
+    A.Scanner:Start(A.suite and A.suite.tab=='Scan' and A.scanMode or nil)
+    if A.Scanner:Busy() then A.OpenSuite('Scan');return true end
+    return false
+end
+function A.UpdateListRefreshButton()
+    local f=A.suite;if not f or not f.refreshList then return end
+    local ready=A.ahOpen and not M:Busy() and not M.pending and not A.Scanner:Busy() and not A.cancelUndercutBatch
+    f.refreshList:Show();f.refreshList:SetEnabled(ready and A.ListRefreshContext()~=nil or false)
+end

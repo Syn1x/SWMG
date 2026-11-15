@@ -1,0 +1,778 @@
+local _, A = ...
+local M = A.Market
+local function label(parent, text, x, y, w, h)
+    local f = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f:SetPoint("TOPLEFT", x, y); f:SetSize(w, h or 22); f:SetJustifyH("LEFT"); f:SetJustifyV("TOP"); f:SetText(text)
+    return A.Style(f, "Font")
+end
+local function button(parent, text, x, y, w, fn)
+    local f = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    f:SetPoint("TOPLEFT", x, y); f:SetSize(w, 25); f:SetText(text); f:SetScript("OnClick", fn)
+    return A.Style(f, "Button")
+end
+local function input(parent, text, x, y, w)
+    local f = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+    f:SetPoint("TOPLEFT", x, y); f:SetSize(w, 25); f:SetAutoFocus(false); f:SetMaxLetters(80); f:SetText(text)
+    f:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    f:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    return A.Style(f, "EditBox")
+end
+local function coins(field)
+    local n = tonumber(field:GetText())
+    return n and n == n and n >= 0 and n < 1e8 and math.floor(n * 10000 + .5) or nil
+end
+local function money(value) return value and A.Money(value) or "--" end
+local function axis(value)
+    if value >= 10000 then return string.format("%.2fg", value / 10000) end
+    if value >= 100 then return string.format("%.1fs", value / 100) end
+    return math.floor(value + .5) .. "c"
+end
+function A.SameRow(a, b)
+    if not a or not b or A.Key(a.key) ~= A.Key(b.key) then return false end
+    if a.vendorOffer or b.vendorOffer then return a.vendorOffer==b.vendorOffer end
+    if a.groupKey or b.groupKey then return a.groupKey == b.groupKey end
+    if a.entry or b.entry then return a.entry and b.entry and a.entry.id == b.entry.id end
+    if a.recipe or b.recipe then return a.recipe and b.recipe and a.recipe.id == b.recipe.id end
+    if a.bag or b.bag then return a.bag == b.bag and a.slot == b.slot end
+    if a.auctionID or b.auctionID then return a.auctionID == b.auctionID end
+    if a.commodity or b.commodity then return a.price == b.price end
+    return a.rule == b.rule
+end
+local function miniChart(parent, x, y, width, height)
+    local plot = CreateFrame("Frame", nil, parent)
+    plot:SetPoint("TOPLEFT", x, y); plot:SetSize(width, height); plot.width, plot.height, plot.lines = width, height, {}
+    plot.low = label(parent, "", x - 51, y - height + 10, 48, 20)
+    plot.high = label(parent, "", x - 51, y + 5, 48, 20)
+    for i = 0, 2 do
+        local grid = plot:CreateTexture(nil, "BACKGROUND"); grid:SetColorTexture(1, 1, 1, .10)
+        grid:SetSize(width, 1); grid:SetPoint("BOTTOMLEFT", 0, i * height / 2)
+    end
+    plot.dot = plot:CreateTexture(nil, "OVERLAY"); plot.dot:SetColorTexture(A.ValueRGB("value")); plot.dot:SetSize(4, 4)
+    plot.message = label(plot, "Select an item", 4, -height / 2 + 8, width - 8, 35)
+    A.TextRole(plot.low,"muted");A.TextRole(plot.high,"muted");A.TextRole(plot.message,"muted")
+    return plot
+end
+function A.DrawMiniHistory(plot, key)
+    local signature = key and (A.Key(key) .. ":" .. (A.archiveRevision or 0) .. ":" .. (A.historyRevision or 0) .. ":" .. math.floor(time() / 60)) or "none"
+    if plot.signature == signature then return end
+    plot.signature = signature
+    for _, line in ipairs(plot.lines) do line:Hide() end
+    plot.dot:Hide(); plot.low:SetText(""); plot.high:SetText("")
+    if not key or key.itemID == 0 then plot.message:SetText(""); return end
+    local points, pending = A.PriceHistory(key, 30 * 86400, "unit", true)
+    if pending then plot.message:SetText("Preparing saved history..."); return end
+    local lo, hi
+    for _, p in ipairs(points) do if p.price and p.price > 0 then lo = math.min(lo or p.price, p.price); hi = math.max(hi or p.price, p.price) end end
+    if not lo then plot.message:SetText("No verified unit-price history yet\nFull history also shows catalogue prices"); return end
+    plot.message:SetText(""); plot.low:SetText(A.ValueText(axis(lo),"value",lo)); plot.high:SetText(A.ValueText(axis(hi),"value",hi))
+    local first, last = points[1].at, points[#points].at
+    local span, range = math.max(1, last - first), math.max(1, hi - lo)
+    local previous, used = nil, 0
+    for _, point in ipairs(A.ChartSample(points, 60)) do
+        if point.price and point.price > 0 then
+            local x = (point.at - first) / span * plot.width
+            local y = hi == lo and plot.height / 2 or (point.price - lo) / range * (plot.height - 8) + 4
+            if previous then
+                used = used + 1
+                local line = plot.lines[used] or plot:CreateLine(nil, "ARTWORK")
+                plot.lines[used] = line; line:SetTexture("Interface\\Buttons\\WHITE8X8"); line:SetThickness(1.5)
+                line:SetVertexColor(A.ValueRGB(point.complete == false and "warning" or "value"))
+                line:SetStartPoint("BOTTOMLEFT", plot, previous.x, previous.y); line:SetEndPoint("BOTTOMLEFT", plot, x, y); line:Show()
+            end
+            plot.dot:ClearAllPoints(); plot.dot:SetPoint("CENTER", plot, "BOTTOMLEFT", x, y); plot.dot:Show()
+            previous = {x = x, y = y}
+        else previous = nil end
+    end
+end
+function A.RefreshItemPane(row)
+    local f = A.suite
+    if not f or not f.itemPane then return end
+    if f.tab=="Crafting" and f.craftRangeOpen then return end
+    local pane = f.itemPane
+    A.SetItemIcon(pane.icon,row)
+    if A.RefreshLearningPane(row,pane) then return end
+    local crafting=f.tab=="Crafting"
+    local compact=crafting or f.tab=="Selling"
+    pane.plot:SetShown(not compact);pane.plot.low:SetShown(not compact);pane.plot.high:SetShown(not compact)
+    pane.stats:SetShown(not compact);pane.context:SetShown(not compact)
+    pane.history:SetShown(row~=nil)
+    pane.history:SetEnabled(row ~= nil and row.key.itemID > 0 and not M.pending)
+    if not row then
+        local prompts={Shopping="Select a saved item to check listings, or a live offer to review a purchase.",
+            Selling="Select a bag item to set its price and review a posting.",["My Auctions"]="Select one of your auctions to inspect competitors or review cancellation.",
+            Crafting="Select a recipe to compare profit and plan its materials.",Scan="Select an item for saved prices and listed-stock history."}
+        pane.title:SetText("Item details");pane.summary:SetText(prompts[f.tab] or "Select an item for details.")
+        pane.plot:Hide();pane.plot.low:Hide();pane.plot.high:Hide();pane.stats:Hide();pane.context:Hide()
+        pane.stats:SetText(""); pane.context:SetText(""); A.RefreshMarketPane(nil,pane); return
+    end
+    pane.title:SetText(f.tab == "Ledger" and A.LedgerLabel(row) or A.ItemLabel(row))
+    local compare = row.key.itemID > 0 and A.CompareItem(row)
+    if compare and not compare.loading then
+        pane.summary:SetText("AH net / item: " .. A.MoneyText(compare.ah) .. (compare.de and ("\nDE net: "..A.MoneyText(compare.de)) or "") .. "\nVendor: " .. A.MoneyText(compare.vendor))
+        local stats = compare.stats
+        pane.stats:SetText("7d median: " .. A.MoneyText(stats.median7) .. " | 30d: " .. A.MoneyText(stats.median30)
+            .. "\n" .. stats.days .. " observed days | " .. A.PriceAge(stats.at) .. (stats.spike and " | Unusual price" or ""))
+        local samples = A.LearningStats(compare.item).count
+        pane.context:SetText("Tracked stock: "..A.InventoryCount(row.key,A.Option("includeAlts")).." in bags / bank"
+            ..(compare.de and ("\n"..(compare.source or "DE estimate").." | "..samples.." recorded DEs\nMaterial prices: "..A.PriceAge(compare.materialAt)) or "")
+            .."\nEstimates exclude lost deposits.")
+    else pane.summary:SetText(A.WarningText("Item prices unavailable")); pane.stats:SetText(""); pane.context:SetText("") end
+    if f.tab == "Selling" and M.sellResult and A.Key(M.sellResult.key) == A.Key(row.key) then
+        local lines = {"Competing listings (unit price x available):"}
+        for _, listing in ipairs(M.sellResult.rows) do
+            if (listing.available or 0) > 0 and #lines < 5 then lines[#lines + 1] = A.MoneyText(listing.price) .. "  x " .. listing.available end
+        end
+        if #lines == 1 then lines[2] = "No competing buyout found." end
+        pane.context:SetText(table.concat(lines, "\n"))
+    elseif row.recipe then
+        pane.summary:SetText(A.ValueText("Materials: " .. money(row.cost), "cost", row.cost) .. " | "
+            .. A.ValueText("Net sale: " .. money(row.proceeds), "value", row.proceeds)
+            .. "\n" .. A.ProfitText((row.profit and row.profit < 0 and "Loss / craft: " or "Profit / craft: ") .. money(row.profit and math.abs(row.profit)), row.profit) .. " | "
+            .. A.ProfitText("ROI: " .. (row.roi and string.format("%.1f%%", row.roi) or "--"), row.roi))
+        local access = row.craftAccess
+        local catalogue = access and access.catalogue
+        pane.stats:SetText(A.Profession:DECrafterText(row) .. "\n" .. (row.recipe.profession or "Imported recipe")
+            .. (catalogue and catalogue.req and " | Skill " .. catalogue.req or "")
+            .. (catalogue and catalogue.side and (" | " .. (catalogue.side == "A" and "Alliance" or "Horde")) or "")
+            .. "\nRequired level: "..(row.requiredLevel or "unknown"))
+        pane.context:SetText("Avg output: " .. row.quantity .. " | Stock covers " .. row.stockCrafts .. " crafts"
+            .. "\nPrices: " .. A.PriceAge(row.priceAt) .. " | " .. row.status
+            .. "\nCrafter fees and lost deposits excluded."
+            .. "\nHover the recipe for ingredients and requirements.")
+    elseif row.rule then
+        pane.context:SetText("Saved search: " .. row.rule .. "\nOwned: " .. row.stock .. " | Wanted: " .. row.quantity
+            .. "\nMaximum unit price: " .. A.MoneyText(row.maximum,"cost") .. "\n" .. row.status)
+    elseif row.entry then
+        local e = row.entry
+        pane.context:SetText((e.source or "") .. "\nCost basis: " .. A.MoneyText(e.cost,"cost") .. " | Fee: " .. A.MoneyText(e.fee,"cost")
+            .. "\nDeposit lost: " .. A.MoneyText(e.lostDeposit,"cost") .. " | Returned: " .. A.MoneyText(e.refund)
+            .. "\nKnown realized P/L: " .. A.MoneyText(row.profit,"profit"))
+    end
+    if f.tab=="My Auctions" then pane.summary:SetText(A.UndercutDetails(row)) end
+    A.WorkflowDetails(row, pane)
+    local marketShown=A.RefreshMarketPane(row,pane)
+    if row.workflow=="vendorBargain" or row.vendorBargain and row.vendor then
+        local stack=row.vendorBargain and not row.commodity
+        local cost=stack and row.total or row.price
+        local vendor=row.vendor*(stack and row.quantity or 1)
+        local profit=vendor-cost
+        pane.summary:SetText((row.vendorBargain and (stack and "Stack cost: " or "Unit ask: ") or "Saved ask: ")..A.MoneyText(cost,"cost").." | Vendor: "..A.MoneyText(vendor)
+            .."\n"..A.ProfitText((stack and "Profit / stack: " or "Est. profit / item: ")..money(profit),profit).." (no AH sale fee)")
+        if pane.insights then pane.insights.batch:SetText(row.vendorBargain and "Live buyout; review the cost before buying. Collect from mail, then sell to a vendor."
+            or (row.starting and "Starting ask; verify buyouts. " or "Saved buyout; verify availability. ")
+                .."Stock is total observed supply, not quantity at this price.") end
+    end
+    if not compact and not marketShown then A.DrawMiniHistory(pane.plot, row.key) end
+end
+function A.BuildDEMini(parent)
+    local pane = CreateFrame("Frame", nil, parent); parent.itemPane = pane
+    pane:SetPoint("TOPLEFT", 780, -210); pane:SetSize(235, 360)
+    pane.icon=A.CreateItemIcon(pane,20);pane.icon:ClearAllPoints();pane.icon:SetPoint("TOPLEFT",0,0)
+    pane.title = label(pane, "Item details", 26, 0, 209);pane.title:SetWordWrap(false)
+    pane.summary=label(pane,"Select a deal to compare cost and DE value.",0,-30,235,78)
+    pane.plot = miniChart(pane, 51, -27, 179, 92)
+    pane.plot.message:ClearAllPoints();pane.plot.message:SetPoint("TOPLEFT",4,-18);pane.plot.message:SetHeight(64)
+    pane.stats = label(pane, "Select a deal", 0, -124, 235, 20)
+    pane.history = button(pane, "Price history", 120, -154, 115, function() if A.selected then A.ShowPriceHistory(A.selected, true) end end)
+    pane.details=button(pane,"DE materials",0,-154,110,function()
+        local showing=parent.deDetailsExpanded and not parent.breakdown.showBatch
+        parent.deDetailsExpanded=not showing;parent.breakdown.showBatch=false
+        if A.selected then A.ShowDetails(A.selected)end
+        A.Refresh()
+    end)
+    parent.reviewBuy:ClearAllPoints();parent.reviewBuy:SetPoint("TOPLEFT",pane,"TOPLEFT",0,-120);parent.reviewBuy:SetWidth(135)
+    parent.openListings:ClearAllPoints();parent.openListings:SetPoint("TOPLEFT",pane,"TOPLEFT",145,-120);parent.openListings:SetWidth(90)
+    parent.status:ClearAllPoints();parent.status:SetPoint("TOPLEFT",pane,"TOPLEFT",0,-190);parent.status:SetSize(235,110)
+    pane.history:SetEnabled(false)
+    A.RefreshDEMini()
+end
+function A.RefreshDEMini(row)
+    local pane = A.window and A.window.itemPane; if not pane then return end
+    pane.history:SetEnabled(row ~= nil);pane.history:SetShown(row~=nil)
+    A.SetItemIcon(pane.icon,row)
+    pane.title:SetText(row and A.ItemLabel(row) or "Item details")
+    pane.plot:Hide();pane.plot.low:Hide();pane.plot.high:Hide();pane.stats:Hide()
+    local materialsShown=A.window.deDetailsExpanded and not A.window.breakdown.showBatch
+    pane.details:SetEnabled(row~=nil);pane.details:SetText(row and materialsShown and "Hide materials" or "DE materials")
+    pane.summary:SetText(row and ((row.savedEstimate and "Saved ask: " or "Cost: ")..A.MoneyText(row.buyout,"cost")
+        .."\nNet DE: "..A.MoneyText(row.net,"value").."\n"..A.ProfitText("Profit: "..money(row.profit)..(row.roi and string.format(" (%.1f%%)",row.roi) or ""),row.profit)
+        .."\nQuantity: "..(row.quantity or "--")) or "Select a deal to compare cost and DE value.")
+end
+function A.FeatureTabData(tab)
+    local f, state = A.suite, A.FeatureState()
+    if tab == "Deals" then
+        if A.DealMode()=="Vendor bargains" then
+            local rows,summary,pending=A.VendorBargainRows()
+            return rows,{"Item","Stock","Saved ask","Vendor / item","Profit / item"},pending and "Comparing saved prices with vendor values locally..."
+                or summary.loading>0 and "Some vendor values are loading. Recalculate after item data arrives."
+                or "No saved asks below known vendor values. Update market on Scan when needed."
+        end
+        local rows = A.FindDeals()
+        return rows, {"Deal / item", "Need", "Unit ask", "Discount", "Search"}, (A.dealJob or A.HistoryPending()) and "Analyzing saved market deals..." or "Create a saved search below. Deals need at least three observed days and a unit quote under 24 hours old."
+    elseif tab == "Crafting" then
+        local rows, summary, preparing = A.CraftingRows(state.filters.crafting); f.craftStats, f.craftPreparing = summary, preparing
+        local discovery=A.RecipeDiscovery()
+        local empty = discovery and A.Profession:DiscoveryEmpty(summary,preparing) or A.CraftingEmptyText(summary,preparing)
+        if A.CraftNeedsImport(summary,preparing) then empty=A.CraftImportHelp() end
+        if M.sequence and M.sequence.crafting then empty="Refreshing recipe prices...\nResults update when the price checks finish." end
+        if A.FavorRecipeView() then return rows,{"Recipe to learn","Favor","Mat. cost","Est. profit","Skill"},empty end
+        return rows, {discovery and "Recipe to learn" or "Recipe / crafter", "Yield", "Mat. cost", "Est. profit", discovery and "Recipe cost" or "Return"}, empty
+    elseif tab == "Ledger" then
+        local rows, query = {}, (state.filters.ledger or ""):lower()
+        for _, row in ipairs(A.LedgerRows()) do if query == "" or row.name:lower():find(query, 1, true) then rows[#rows + 1] = row end end
+        return rows, {"Transaction", "Qty", "Cash change", "Profit / loss", "Recorded"}, "Visit your mailbox to import sales. Unknown purchase costs stay unknown."
+    end
+end
+function A.RefreshFeatureControls(busy)
+    local f = A.suite; if not f.itemPane then return end
+    if f.craftRangeEditor then
+        local open=f.tab=="Crafting" and f.craftRangeOpen==true
+        f.craftRangeEditor:SetShown(open);f.craftRangeTitle:SetShown(open);f.itemPane:SetShown(not open)
+        f.craftRangeEditor.apply:SetEnabled(not M.pending)
+        f.craftRangeEditor.myLevel:SetEnabled(not M.pending and A.Profession.Whole(A.Profession.Call(UnitLevel,"player"),1,1000))
+        A.UpdateRecipeSkillMode(f.craftRangeEditor)
+    end
+    A.RefreshWorkflowControls(busy)
+    if f.tab=="Deals" then
+        local vendor=A.DealMode()=="Vendor bargains"
+        f.dealMode:SetText(A.DealMode());f.dealRules:SetShown(not vendor);f.savedSearch:SetShown(not vendor)
+        f.dealSummary:SetShown(vendor);f.dealRefresh:SetEnabled(not busy);f.dealListings:SetEnabled(not busy and A.ahOpen and f.selected~=nil)
+        if vendor then
+            local rows,summary,pending=A.VendorBargainRows()
+            f.dealSummary:SetText((pending and "Comparing saved prices... " or "")..#rows.." possible bargains | "..summary.scanned.." items checked"
+                ..(summary.loading>0 and (" | "..summary.loading.." vendor values loading") or "")
+                .."\nSaved prices only. Check live listings before buying; collect purchases from mail and sell to any vendor.")
+        end
+    end
+    local selected = f.selected ~= nil
+    if f.tab=="Selling" then
+    f.sellOrder:SetShown(not f.sellMarketView)
+    A.UpdateText(f.sellFeedback,M.status or "")
+    f.queueNext:SetEnabled(not busy and A.SellQueueCount() > 0)
+    f.queueNext:SetText("Next queued (" .. A.SellQueueCount() .. ")")
+    f.queueAdd:SetEnabled(not busy and selected and f.tab == "Selling")
+    f.queueAll:SetEnabled(not busy and f.tab == "Selling")
+    f.saveProfile:SetEnabled(not busy and selected and f.tab == "Selling")
+    end
+    if f.tab=="Crafting" then
+    local discovery=A.RecipeDiscovery()
+    A.RefreshCraftMaterialControls(f,busy)
+    local own = A.Profession:OwnDECraft(f.selected)
+    f.craftQueueAdd:Hide()
+    f.craftQueueAdd:SetEnabled(not busy and own ~= nil)
+    f.craftImport:SetEnabled(not busy and not A.Profession.importJob)
+    f.craftOptions:SetEnabled(not M.pending)
+    A.RefreshCraftingNavigation()
+    f.craftShop:SetEnabled(not busy and selected and f.selected.recipe ~= nil)
+    f.craftShop:Hide()
+    f.craftPriceCheck:SetEnabled(not busy and A.ahOpen and selected and f.selected.recipe ~= nil)
+    f.craftPriceAll:SetEnabled(not busy and A.ahOpen and not A.Profession.importJob)
+    local needsImport=A.CraftNeedsImport(f.craftStats,f.craftPreparing)
+    f.craftPriceAll:SetShown(not discovery and not needsImport);f.craftPriceCheck:Hide();f.craftImport:SetShown(discovery or needsImport)
+    f.craftAccess:SetText(discovery and "Unlearned recipes" or A.FeatureState().filters.craftAccess or "All recipes")
+    f.craftAccess:SetEnabled(not busy and not discovery)
+    f.craftShowAll:SetShown(needsImport or A.CraftResultFiltersHideRows(f.craftStats,f.craftPreparing))
+    f.craftShowAll:SetText(needsImport and "Show all recipes" or "Clear result filters");f.craftShowAll:SetEnabled(not busy)
+    f.craftFind:SetEnabled(not busy)
+    f.craftApply:SetEnabled(not busy);f.craftProfession:SetEnabled(not busy)
+    A.RefreshLearningControls(f,busy)
+    if discovery then return end
+        local state = A.FeatureState()
+        local ranges=A.Profession:RecipeFilters("Crafting")
+        local rangeText=A.Profession:CraftDEFilterText(ranges)
+        f.craftOptions:SetText(rangeText~="" and "Options *" or "Options")
+        f.craftMode:SetText(state.filters.craftProfitOnly and "Profitable" or "All margins")
+        f.craftProfession:SetText(state.filters.craftProfession or "All professions")
+        local summary = f.craftStats
+        A.UpdateText(f.craftSummary,(f.craftPreparing and "Reading saved recipes..." or (summary and (summary.shown.." shown / "..summary.recipes.." recipes loaded") or ""))
+            ..(rangeText~="" and (" | "..rangeText) or ""))
+
+    end
+    if f.tab == "Ledger" then
+        f.ledgerSaveCost:SetEnabled(not busy and selected and f.selected.entry ~= nil and f.selected.entry.kind == "Sale")
+        local totals = A.LedgerTotals()
+        f.ledgerSummary:SetText("Recorded cash flow: " .. A.MoneyText(totals.cash,"profit") .. " | Known realized profit: " .. A.MoneyText(totals.profit,"profit")
+            .. "\n" .. totals.sales .. " sales | " .. A.WarningText(totals.unknown .. " outcomes with unknown cost/deposit",totals.unknown) .. "\nEnter a sale's total cost basis to complete it.")
+    end
+end
+function A.LoadSavedSearch(f,name)
+    local rule=A.FeatureState().rules[name];if not rule then return false end
+    f.ruleName:SetText(rule.name);f.ruleQuery:SetText(rule.query);f.rulePercent:SetText(rule.percent)
+    f.ruleMax:SetText(string.format("%.4f",rule.maximum/10000));f.ruleTarget:SetText(rule.target);return true
+end
+function A.RestoreViewChoices(f,tab)
+    local state=A.FeatureState();f.choiceStates=f.choiceStates or {}
+    if f.choiceStates[tab]==state then return end
+    f.choiceStates[tab]=state
+    if tab=="Crafting" then f.craftQuery:SetText(state.filters.crafting or "")
+    elseif tab=="Workbench" then
+        f.workbenchMode=A.ViewChoice("workbenchMode","bags")
+        f.workbenchModeButton:SetText(f.workbenchMode=="results" and "Recorded results" or "Bag gear")
+    elseif tab=="Shopping" then
+        f.listName:SetText(M.listName);f.restock:SetText(state.restock and "Quantity: restock target" or "Quantity: buy amount")
+    elseif tab=="Selling" then
+        f.durationIndex=A.ViewChoice("duration",2);f.duration:SetText("Duration: "..({2,8,24})[f.durationIndex].."h")
+    elseif tab=="Deals" then
+        local name=A.ViewChoice("savedSearch")
+        if not name or not A.LoadSavedSearch(f,name) then
+            f.ruleName:SetText("Discounts");f.ruleQuery:SetText("");f.rulePercent:SetText("70");f.ruleMax:SetText("0");f.ruleTarget:SetText("0")
+        end
+    elseif tab=="Profiles" then
+        local name=A.ViewChoice("savedProfile");f.profilesUI.name:SetText(name and A.db.profileLibrary and A.db.profileLibrary[name] and name or "")
+    elseif tab=="ProfitLoss" then
+        local scope=A.ViewChoice("pnlScope","character")
+        f.profitLoss.accountSelection=scope~="character" and scope or nil;f.profitLoss.mode=A.ViewChoice("pnlMode","profit")
+        f.profitLoss.days=state.pnlDays or 30
+    elseif tab=="Accounts" then
+        local scope=A.ViewChoice("accountScope","all")
+        f.accountsUI.selection=scope=="character" and M.scope or scope;f.accountsUI.offset,f.accountsUI.selected=0,nil
+    elseif tab=="AccountTransfers" then
+        local t=f.accountTransfers;local function character(name)
+            local scope=A.ViewChoice(name)
+            if scope and A.db.features[scope] and A.SameMarketScope(scope) then return scope end
+        end
+        t.from,t.to=character("transferFrom") or M.scope,character("transferTo");A.transferPreview=nil
+    end
+end
+function A.ToggleCraftingRanges()
+    local f=A.suite;if not f or f.tab~="Crafting" or M.pending then return end
+    f.craftRangeOpen=not f.craftRangeOpen
+    if f.craftRangeOpen then
+        A.LoadRecipeRangeEditor(f.craftRangeEditor,A.Profession:RecipeFilters("Crafting"))
+    end
+    A.RefreshSuite()
+end
+function A.RefreshCraftMaterialControls(f,busy)
+    local v=f.craftMaterials;if not v then return end
+    if A.RecipeDiscovery() then v:Hide();return end
+    v:SetShown(not f.craftRangeOpen and not f.craftMarketView)
+    local recipe=f.selected and f.selected.recipe
+    local target=tonumber(f.craftCount:GetText())
+    local plan=A.craftMaterialOrder
+    if plan and (plan.firstAid or plan.writ) then plan=nil end
+    if not A.CraftMaterialMatches(plan,recipe,target) then
+        if not A.CraftMaterialMatches(v.preview,recipe,target) or v.inventoryRevision~=A.inventoryRevision
+            or v.materialRevision~=A.craftMaterialRevision or v.limitRevision~=A.craftMaterialLimitRevision then
+            v.preview,v.reason=A.CraftMaterialPlan(recipe,target);v.offset=0
+        end
+        plan=v.preview
+    elseif not busy and (v.inventoryRevision~=A.inventoryRevision or v.materialRevision~=A.craftMaterialRevision) then
+        if A.RefreshCraftMaterialNeeds(plan) then
+            A.StopCraftMaterialOrder();M.status="Materials changed. Check materials again before buying."
+        end
+    end
+    if not busy or plan~=A.craftMaterialOrder then
+        v.inventoryRevision,v.materialRevision=A.inventoryRevision,A.craftMaterialRevision
+    end
+    v.plan=plan
+    v.limitRevision=A.craftMaterialLimitRevision
+    f.craftCount:SetEnabled(not busy and M.pending==nil)
+    v.check:SetEnabled(not busy and A.ahOpen and recipe~=nil)
+    v.buy:SetEnabled(not busy and A.ahOpen and plan and plan==A.craftMaterialOrder and plan.ready and A.CraftMaterialTotals(plan)>0)
+    v.buy:SetText(plan and plan.priceReview and "Approve & buy" or plan and plan.auto and plan.approvedRemaining and "Buy next" or "Buy materials")
+    local review=plan and plan==A.craftMaterialOrder and plan.priceReview
+    v.remainder:SetShown(review or A.CanReviewCraftRemainder(plan))
+    v.remainder:SetEnabled(not busy and not M.pending)
+    v.remainder:SetText(review and "Keep limits" or "Review remainder")
+    local count=plan and #plan.entries or 0
+    v.offset=math.min(v.offset or 0,math.max(0,count-6))
+    for i,row in ipairs(v.rows)do
+        local e=plan and plan.entries[v.offset+i];row.data=e;row:SetShown(e~=nil)
+        if e then
+            row.name:SetText(A.ItemLabel(e));row.have:SetText(e.owned);row.buy:SetText(e.need)
+            row.cost:SetText(A.MoneyText(e.cost,"cost"));A.SetItemIcon(row.icon,e)
+            local text=review and e.unitMaximum and A.CraftMaterialMoneyText(e.unitMaximum) or A.CraftMaterialLimitText(recipe,e.key.itemID)
+            v.updatingLimits=true
+            if row.limit.recipe~=recipe or row.limit.itemID~=e.key.itemID then
+                row.limit:ClearFocus();row.limit:SetText(text)
+            end
+            row.limit.recipe,row.limit.itemID=recipe,e.key.itemID
+            if review then row.limit:ClearFocus() end
+            if row.limit:GetText()~=text and (review or not row.limit:HasFocus()) then row.limit:SetText(text) end
+            v.updatingLimits=false;row.limit:SetEnabled(not busy and M.pending==nil and not review)
+        end
+    end
+    local text=recipe and (v.reason or "Check missing materials at the auction house.") or "Select a recipe to buy its materials."
+    if plan then
+        local cost,missing,extra=A.CraftMaterialTotals(plan)
+        if v.batchRow~=f.selected or v.batchCrafts~=plan.crafts then
+            v.batchRow,v.batchCrafts=f.selected,plan.crafts;v.batchQuote=A.CraftQuote(recipe,plan.crafts)
+        end
+        local batch=v.batchQuote
+        text=plan.crafts.." crafts -> at least "..plan.output.." items | Available to this recipe"
+            .."\n"..(plan.checking and "Checking ingredient prices..." or (missing>0 and A.WarningText(missing.." materials need prices / stock")
+                or A.ValueText("Remaining: "..A.Money(cost),"cost",cost)))
+            ..(extra>0 and " | "..extra.." extra in whole stacks" or "")
+        if batch and batch.profit then text=text.."\n"..A.ProfitText((batch.profit<0 and "Est. batch Loss " or "Est. batch Profit ")..money(math.abs(batch.profit)),batch.profit)end
+        if plan.spent>0 then text=text.."\nSpent "..A.Money(plan.spent).."; collect purchases from mail." end
+        if plan==A.craftMaterialOrder and M.status then
+            -- Keep quote failures, timeouts and the next purchase action next
+            -- to the button instead of only in the distant page footer.
+            text="Remaining: "..A.MoneyText(missing==0 and cost or nil,"cost").."\n"..M.status
+        end
+        if not plan.checking and plan.requestedCrafts and plan.crafts<plan.requestedCrafts then
+            text=plan.crafts.." / "..plan.requestedCrafts.." crafts within limits\n"..text
+        end
+    end
+    for _,e in ipairs(plan and plan.entries or {})do
+        local limit=A.CraftMaterialLimitText(recipe,e.key.itemID)
+        local value=limit~="Auto" and A.Profession:ParseMoney(limit)
+        if limit~="Auto" and (not value or value<=0) then
+            text=A.WarningText("Enter a positive Max/unit for "..A.ItemLabel(e)..", such as 2s 50c, or Auto. Zero is not unlimited.")
+            break
+        end
+    end
+    if review and plan.prepared then text=A.WarningText(A.CraftPriceReviewText(plan)) end
+    local inline=f.inlineStatus
+    if inline and inline.tab=="Crafting" and (inline.row==f.selected or recipe and inline.recipeID==recipe.id) and inline.text==M.status
+        and plan~=A.craftMaterialOrder then text=inline.text end
+    v.status:SetText(text)
+end
+local function buildCraftMaterials(f,p)
+    local v=CreateFrame("Frame",nil,p);f.craftMaterials=v
+    v:SetPoint("TOPLEFT",655,-243);v:SetSize(395,264);v.rows={};v.offset=0
+    label(v,"Items to make",0,0,100)
+    f.craftCount=input(v,"1",102,0,65);f.craftMakeCount=f.craftCount
+    f.craftCount:SetMaxLetters(6)
+    f.craftCount:SetScript("OnTextChanged",function()
+        v.preview=nil
+        f.inlineStatus=nil
+        local plan=A.craftMaterialOrder
+        if plan and plan.auto and plan.target~=tonumber(f.craftCount:GetText()) then A.StopCraftMaterialOrder() end
+        if A.suite and A.suite.tab=="Crafting" then A.RefreshSuite()end
+    end)
+    v.check=button(v,"Check materials",180,0,210,function()
+        if f.selected then A.CheckCraftMaterials(f.selected.recipe,tonumber(f.craftCount:GetText()))end
+    end)
+    label(v,"Material",0,-33,143)
+    for _,c in ipairs({{"Have",148,36},{"Buy",192,29},{"Max/unit",230,78},{"Cost",318,72}})do
+        label(v,c[1],c[2],-33,c[3]):SetJustifyH(c[1]=="Max/unit" and "CENTER" or "RIGHT")
+    end
+    for i=1,6 do
+        local row=CreateFrame("Frame",nil,v);row:SetPoint("TOPLEFT",0,-54-(i-1)*18);row:SetSize(390,18);row:EnableMouse(true)
+        row.icon=row:CreateTexture(nil,"ARTWORK");row.icon:SetSize(15,15);row.icon:SetPoint("TOPLEFT",0,-1)
+        row.name=label(row,"",20,0,123,18);row.name:SetWordWrap(false)
+        row.have=label(row,"",148,0,36,18);row.buy=label(row,"",192,0,29,18);row.cost=label(row,"",318,0,72,18)
+        row.have:SetJustifyH("RIGHT");row.buy:SetJustifyH("RIGHT");row.cost:SetJustifyH("RIGHT")
+        row.limit=input(row,"Auto",230,0,78);row.limit:SetHeight(17);row.limit:SetMaxLetters(24)
+        row.limit:SetScript("OnTextChanged",function(self)
+            if v.updatingLimits or not row.data or not f.selected then return end
+            A.SetCraftMaterialLimit(f.selected.recipe,row.data.key.itemID,self:GetText())
+            v.preview=nil;A.RefreshSuite()
+        end)
+        row.limit:SetScript("OnEditFocusLost",function()if not v.updatingLimits then A.RefreshSuite()end end)
+        A.HelpTip(row.limit,"Maximum per material","Enter an absolute ceiling in gold, silver and copper, such as 2s 50c. Auto uses the lower of the projected price and cheapest live listing, plus 20c. For a 1s base price, that is 1s 20c. The ceiling stays locked until you edit it or approve a remainder. Zero is not unlimited.")
+        row:SetScript("OnEnter",function(self)
+            local e=self.data;if not e then return end
+            GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:ClearLines();GameTooltip:AddLine(A.ItemLabel(e))
+            GameTooltip:AddLine("Required: "..e.required.." | Bags: "..e.bags.." | Purchased / incoming: "..e.incoming,1,1,1,true)
+            if (e.reserved or 0)>0 then GameTooltip:AddLine("Reserved for other recipes: "..e.reserved.." | Available here: "..e.owned,1,.78,.4,true) end
+            GameTooltip:AddLine("Live cost: "..A.MoneyText(e.cost,"cost"),1,1,1,true)
+            GameTooltip:AddLine("Maximum per unit: "..A.CraftMaterialLimitText(f.selected and f.selected.recipe,e.key.itemID),.75,.8,.85,true)
+            if v.plan and v.plan.priceReview and e.unitMaximum then
+                GameTooltip:AddLine("Proposed maximum: "..A.Money(e.unitMaximum).."; requires Approve & buy.",1,.78,.4,true)
+            end
+            GameTooltip:AddLine(e.reason or "Only buyouts within the limit. Whole item stacks may include the quoted extras.",.75,.8,.85,true)
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave",function()GameTooltip:Hide()end)
+        v.rows[i]=row
+    end
+    v:EnableMouseWheel(true);v:SetScript("OnMouseWheel",function(_,delta)v.offset=math.max(0,(v.offset or 0)-delta);A.RefreshSuite()end)
+    v.status=label(v,"Select a recipe to buy its materials.",0,-166,390,61);A.TextRole(v.status,"muted")
+    v.buy=button(v,"Buy materials",0,-232,185,A.BuyCraftMaterials)
+    v.remainder=button(v,"Review remainder",195,-232,195,function()
+        if A.craftMaterialOrder and A.craftMaterialOrder.priceReview then A.DeclineCraftPriceReview()
+        else A.ReviewCraftRemainder()end
+    end);v.remainder:Hide()
+    A.HelpTip(v.remainder,"Review remaining materials","After a limited batch, check the remaining quantity and its new total. This check buys nothing and does not raise your limits. Approve & buy explicitly accepts the displayed batch; Keep limits declines it. A new price increase still stops buying.")
+    A.HelpTip(v.buy,"Buy recipe materials","Buys the next ingredient within its Max/unit, checked quantity and total. Expensive price tiers are excluded, including during final server confirmation. Buy next continues the checked batch; changed stock or prices pause it. Purchases are reserved for this recipe; confirmed crafts release the ingredients used automatically.")
+    A.HelpTip(v.check,"Check ingredient prices","Only missing ingredients are queried. Auto adds 20c to the lower of the projected price and cheapest live listing, then locks that ceiling. Limited stock reduces every ingredient to the same complete crafting batch. Review remainder requires approval before higher prices are used. Have excludes other recipes' reservations, bank and alt stock. Checking never purchases anything.")
+end
+function A.BuildEnhancedUI(f, columns)
+    A.RegisterSuiteBuilder(f,"Table",function()
+    local pane = CreateFrame("Frame", nil, f.tablePanel); f.itemPane = pane
+    pane:SetPoint("TOPLEFT", 655, -164); pane:SetSize(405, 365)
+    local divider = pane:CreateTexture(nil, "BACKGROUND"); divider:SetColorTexture(1, 1, 1, .12); divider:SetPoint("TOPLEFT", -8, 0); divider:SetSize(1, 365)
+    pane.icon=A.CreateItemIcon(pane,20);pane.icon:ClearAllPoints();pane.icon:SetPoint("TOPLEFT",0,0)
+    pane.title = A.TextRole(label(pane, "Item details", 26, 0, 369, 24),"title");pane.title:SetWordWrap(false)
+    pane.summary = label(pane, "", 0, -27, 395, 48)
+    pane.plot = miniChart(pane, 52, -89, 335, 100)
+    pane.stats = label(pane, "", 0, -202, 395, 45)
+    pane.context = label(pane, "", 0, -251, 395, 83)
+    A.TextRole(pane.stats,"muted");A.TextRole(pane.context,"muted")
+    pane.history = button(pane, "Full price history", 0, -337, 165, function() if f.selected then A.ShowPriceHistory(f.selected) end end)
+    pane.marketToggle=button(pane,"Market details",185,-337,165,function()
+        if M.pending then return end
+        if f.tab=="Selling"then f.sellMarketView=not f.sellMarketView else f.craftMarketView=not f.craftMarketView end
+        A.RefreshSuite()
+    end);pane.marketToggle:Hide()
+    for i, col in ipairs(columns) do
+        local index = i
+        local heading = CreateFrame("Button", nil, f.tablePanel); heading:SetPoint("TOPLEFT", 24 + col[1], -164); heading:SetSize(col[2], 31)
+        heading:SetScript("OnClick", function()
+            local fourth = {Scan = "coverage", Materials = "cap", Shopping = M.view == "offers" and "total" or "maximum",
+                Selling = "seen", ["My Auctions"] = "competitor", History = "low", Deals = "discount", Crafting = "profit", Ledger = "profit",
+                Workbench = "profit", Performance = "profit", VendorFlips="profit"}
+            local fifth = {Materials = "price", Selling = "commodity", ["My Auctions"] = "check", Deals = "rule", Crafting = "status",
+                Workbench = "status", Performance = "status", VendorFlips="status"}
+            local fields = {"name", "quantity", f.tab == "Crafting" and "cost" or "price", fourth[f.tab] or "price", fifth[f.tab] or "seen"}
+            if f.tab=="Crafting" and A.FavorRecipeView() then fields={"name","favorCost","cost","profit","favorSkill"} end
+            if f.tab=="Deals" and A.DealMode()=="Vendor bargains" then fields={"name","supply","price","vendor","profit"} end
+            A.ToggleTableSort(f.tab, fields[index])
+        end)
+    end
+    end)
+    A.RegisterSuiteBuilder(f,"Selling",function()
+    local p = f.sellAdvanced
+    label(p, "Minimum unit price", 27, -585, 220)
+    f.sellFloor = A.CreateCoinInput(p, 27, -607, 0)
+    f.saveProfile = button(p, "Save item settings", 265, -607, 150, function()
+        local price = f.sellPrice:GetCopper()
+        if price and price > 0 and A.SaveSellProfile(f.selected, tonumber(f.sellQty:GetText()), price, f.sellFloor:GetCopper(), f.durationIndex) then M:Status("Quantity, price, minimum and duration saved for this item.")
+        else M:Status("Select an item and enter a valid quantity, price and minimum.") end
+    end)
+    f.queueAdd = button(p, "+ Queue item", 315, -633, 120, function() A.QueueSellItem(f.selected) end)
+    f.queueNext = button(p, "Next queued", 450, -633, 135, A.NextSellItem)
+    f.queueAll = button(p, "Queue bags", 600, -633, 110, function() for _, row in ipairs(M.bags) do A.QueueSellItem(row) end end)
+    end)
+    A.RegisterSuiteBuilder(f,"Shopping",function()
+    local p = f.panels.Shopping
+    f.listCaption:SetWidth(290)
+    f.restock = button(p, "Quantity: buy amount", 840, -610, 205, function()
+        A.ChoiceMenu(p,f.restock,{{text="Buy amount",value=false},{text="Restock target",value=true}},A.FeatureState().restock==true,function(value)
+            A.FeatureState().restock=value;f.restock:SetText(value and "Quantity: restock target" or "Quantity: buy amount")
+        end,"ForeverShoppingChoices")
+    end)
+    A.MarkDropdown(f.restock,true);f.restock.faMenuAlignRight=true
+    f.restock:SetText(A.FeatureState().restock and "Quantity: restock target" or "Quantity: buy amount")
+    end)
+    A.RegisterSuiteBuilder(f,"Deals",function()
+    local p = f.panels.Deals
+    f.dealMode=button(p,"Vendor bargains",20,-127,180,function()
+        A.ChoiceMenu(p,f.dealMode,{{text="Vendor bargains",value="Vendor bargains"},{text="Saved searches",value="Saved searches"}},A.DealMode(),function(value)
+            A.SaveViewChoice("dealMode",value);A.FeatureState().sorts.Deals=nil;M.status=nil;f.selected,f.offset=nil,0;A.RefreshSuite()
+        end,"ForeverDealModeMenu")
+    end);A.MarkDropdown(f.dealMode)
+    f.dealRefresh=button(p, "Recalculate saved", 215, -127, 155, function()
+        A.vendorBargainCache,A.vendorBargainJob,A.dealCache,A.dealJob=nil,nil,nil,nil
+        M.status=nil;f.selected,f.offset=nil,0;A.RefreshSuite()
+    end)
+    f.dealListings=button(p, "Open live listings", 385, -127, 175, function()
+        local row = f.selected
+        if row and row.workflow=="vendorBargain" then A.OpenVendorBargain(row)
+        elseif row then A.OpenSuite("Shopping"); f.buyQty:SetText(tostring(row.quantity)); f.maximum:SetText(string.format("%.4f", row.maximum / 10000)); M:OpenListings(row) end
+    end)
+    f.savedSearch=button(p, "Choose search", 755, -127, 180, function()
+        local names,choices={},{};for name in pairs(A.FeatureState().rules)do names[#names+1]=name end;table.sort(names)
+        for _,name in ipairs(names)do choices[#choices+1]={text=name,value=name,reselect=true}end
+        A.ChoiceMenu(p,f.savedSearch,choices,f.ruleName:GetText(),function(name)
+            if A.LoadSavedSearch(f,name) then A.SaveViewChoice("savedSearch",name)end
+        end,"ForeverDealSearchMenu",nil,"No saved searches")
+    end)
+    A.MarkDropdown(f.savedSearch)
+    f.dealSummary=A.TextRole(label(p,"",20,-541,1025,70),"muted")
+    f.dealRules=CreateFrame("Frame",nil,p);f.dealRules:SetAllPoints(p);p=f.dealRules
+    label(p, "Name", 20, -535, 160); f.ruleName = input(p, "Discounts", 25, -557, 155)
+    label(p, "Item name / ID", 195, -535, 235); f.ruleQuery = input(p, "", 200, -557, 220)
+    label(p, "% of median", 440, -535, 100); f.rulePercent = input(p, "70", 445, -557, 80)
+    label(p, "Max / unit (g)", 545, -535, 120); f.ruleMax = input(p, "0", 550, -557, 105)
+    label(p, "Restock target", 675, -535, 110); f.ruleTarget = input(p, "0", 680, -557, 90)
+    button(p, "Save search", 790, -557, 120, function()
+        if A.SaveDealRule(f.ruleName:GetText(), f.ruleQuery:GetText(), tonumber(f.rulePercent:GetText()), coins(f.ruleMax), tonumber(f.ruleTarget:GetText())) then M:Status("Saved search updated."); A.RefreshSuite()
+        else M:Status("Use a name, a percentage from 1-100 and non-negative price/whole restock target.") end
+    end)
+    button(p, "Delete search", 925, -557, 120, function() A.FeatureState().rules[f.ruleName:GetText()] = nil; A.dealCache = nil; f.selected = nil; A.RefreshSuite() end)
+    label(p, "Max 0 = no ceiling | Target 0 = all matches", 27, -603, 1000, 48)
+    end)
+    A.RegisterSuiteBuilder(f,"Crafting",function()
+    local p = f.panels.Crafting
+    f.craftRangeTitle=A.TextRole(label(p,"Level / skill filters",700,-152,345,26),"title");f.craftRangeTitle:Hide()
+    f.craftRangeEditor=A.BuildRecipeRangeEditor(p,"Crafting",function()
+        f.craftRangeOpen,f.selected,f.offset=false,nil,0;A.RefreshSuite()
+    end,function()f.craftRangeOpen=false;A.RefreshSuite()end)
+    f.craftImport=button(p, "Import profession", 20, -127, 135, function() A.ImportRecipes(); f.selected = nil; M:Status(A.craftingStatus); A.RefreshSuite() end);f.craftImport:Hide()
+    f.craftShowAll=button(p,"Show all recipes",35,-355,170,function()
+        if A.CraftNeedsImport(f.craftStats,f.craftPreparing) then A.ShowAllCraftRecipes() else A.ClearCraftResultFilters() end
+    end);f.craftShowAll:Hide()
+    A.HelpTip(f.craftShowAll,"Recover recipe results","If your recipes are loaded but hidden, clear the recipe search and show All margins. Your profession, recipe access, skill/level limits and saved prices stay selected. No market scan is started. If nothing has been imported, Show all recipes uses the built-in catalogue.")
+    f.craftQuery = input(p, A.FeatureState().filters.crafting or "", 165, -127, 190)
+    A.SearchHint(f.craftQuery,"Recipe name / ID (Enter)")
+    local function filterCrafts() A.FeatureState().filters.crafting = f.craftQuery:GetText(); f.selected, f.offset = nil, 0; A.RefreshSuite() end
+    f.craftQuery:SetScript("OnEnterPressed", function(self) self:ClearFocus(); filterCrafts() end)
+    f.craftAccess=button(p,"All recipes",365,-127,145,function()
+        local filters=A.FeatureState().filters;local choices={}
+        for _,mode in ipairs({"All recipes","This character","Known alts"})do
+            choices[#choices+1]={text=mode,value=mode,reselect=mode=="All recipes" and (filters.craftProfession~=nil or type(filters.craftRange)=="table" and filters.craftRange.mySkills==true)}
+        end
+        A.ChoiceMenu(p,f.craftAccess,choices,filters.craftAccess or "All recipes",A.SetCraftRecipeAccess,"ForeverCraftChoices",function()return not A.RecipeDiscovery() and not M:Busy() and not A.Scanner:Busy()end)
+    end)
+    A.MarkDropdown(f.craftAccess)
+    A.HelpTip(f.craftAccess,"Recipe access","All recipes includes professions you do not have. This character shows imported learned recipes; Known alts uses your saved alt books. Learn recipes and Merchant's Favor show unlearned recipes.")
+    f.craftMode = button(p, "All margins", 520, -127, 150, function()
+        A.ChoiceMenu(p,f.craftMode,{{text="All margins",value=false},{text="Profitable",value=true},{text="Learn recipes",value="learn"},{text="Merchant's Favor",value="favor"}},
+            A.FavorRecipeView() and "favor" or A.RecipeDiscovery() and "learn" or A.FeatureState().filters.craftProfitOnly==true,A.SetCraftResultMode,"ForeverCraftChoices")
+    end)
+    A.MarkDropdown(f.craftMode)
+    A.HelpTip(f.craftMode,"Crafting results","All margins includes losses and unknown prices. Profitable applies your minimum profit. Learn recipes finds profitable recipe items absent from your imported learned book, within the selected profession skill. It also shows the recipe purchase price and estimated crafts to recover that cost. Merchant's Favor shows all unlearned Favor recipes, including losses and higher-skill recipes, with vendor locations and unlock costs.")
+    f.craftProfession = button(p, "All professions", 680, -127, 195, function()
+        local state = A.FeatureState(); local _, summary = A.CraftingRows(state.filters.crafting)
+        local favor=A.FavorRecipeView()
+        local vendorFirstAid=not favor and not A.RecipeDiscovery()
+        local choices={{text=A.RecipeDiscovery() and not favor and "Choose profession" or "All professions"}}
+        local names,sorted={},{}
+        for _,name in ipairs(summary.professions)do names[name]=true end
+        if vendorFirstAid and (state.filters.craftAccess or "All recipes")=="All recipes" then
+            -- Read only the small profession index, not every recipe. The
+            -- dropdown stays usable while bounded price analysis is pending.
+            for name,list in pairs(A.Profession:DERecipeSource() or {})do
+                if type(list)=="table" and next(list) then names[name]=true end
+            end
+        end
+        if vendorFirstAid then names["First Aid"]=true end
+        for name in pairs(names)do sorted[#sorted+1]=name end;table.sort(sorted)
+        for _,name in ipairs(sorted)do choices[#choices+1]={text=name,value=name}end
+        A.ChoiceMenu(p,f.craftProfession,choices,favor and state.filters.craftFavorProfession or not favor and state.filters.craftProfession,function(value)
+            if vendorFirstAid and value=="First Aid" then A.OpenProfessions("First Aid");return end
+            if favor then state.filters.craftFavorProfession=value else state.filters.craftProfession=value end
+            M.status=nil;f.selected,f.offset=nil,0;A.RefreshSuite()
+        end,"ForeverCraftChoices")
+    end)
+    A.MarkDropdown(f.craftProfession)
+    buildCraftMaterials(f,p)
+    f.craftShop = button(p, "Save shopping list", 230, -557, 210, function()
+        if f.selected then local crafts,why=A.CraftsForItems(f.selected.recipe,tonumber(f.craftCount:GetText()))
+            if crafts then A.ShopRecipe(f.selected.recipe,crafts)else M:Status(why)end
+        end
+    end)
+    f.craftCount:SetScript("OnEnterPressed", function(self) self:ClearFocus(); A.RefreshSuite() end)
+    A.HelpTip(f.craftCount,"Items to make","Enter the number of finished items you want. The minimum output per craft determines how many crafts and ingredients are needed. Extra output is shown. Purchased materials arrive through the mailbox; crafting remains in the normal profession window.")
+    f.craftQueueAdd=button(p,"Add to queue",20,-557,195,function()
+        if M.pending then return end
+        local row=f.selected
+        local own=A.Profession:OwnDECraft(row)
+        local crafts,reason=A.CraftsForItems(row and row.recipe,tonumber(f.craftCount:GetText()))
+        local ok,why=A.Profession:AddQueue(own and own.id,crafts)
+        why=reason and not crafts and reason or why
+        M:Status(why or (ok and "Added to the crafting queue." or "Select a learned recipe and enter a whole craft count."))
+        A.RefreshSuite()
+    end)
+    f.craftAdvanced=CreateFrame("Frame",nil,p);f.craftAdvanced:SetAllPoints(p);f.craftAdvanced:Hide()
+    label(f.craftAdvanced, "Minimum profit / craft", 20, -470, 240)
+    local g, s, c = A.CopperToCoins(tonumber(A.FeatureState().filters.craftMinimum) or 0)
+    f.craftProfitInputs = {}
+    for i, coin in ipairs({{"g", g}, {"s", s}, {"c", c}}) do
+        local x = 25 + (i - 1) * 79
+        f.craftProfitInputs[i] = input(f.craftAdvanced, tostring(coin[2]), x, -492, 53)
+        f.craftProfitInputs[i]:SetMaxLetters(i == 1 and 9 or 2)
+        label(f.craftAdvanced, coin[1], x + 56, -496, 20)
+    end
+    f.craftApply = button(f.craftAdvanced, "Apply minimum", 280, -492, 155, function()
+        local boxes = f.craftProfitInputs
+        local value, reason = A.CoinsToCopper(boxes[1]:GetText(), boxes[2]:GetText(), boxes[3]:GetText())
+        if not value then M:Status(reason or "Enter valid gold, silver and copper amounts."); return end
+        local filters = A.FeatureState().filters
+        filters.craftMinimum, filters.craftProfitOnly = value, true
+        M.status = nil; f.selected, f.offset = nil, 0; A.RefreshSuite()
+    end)
+    f.craftPriceCheck = button(p, "Check selected prices", 825, -557, 220, function() if f.selected then A.RefreshCraftPrices(f.selected.recipe) end end)
+    f.craftPriceAll = button(p, "Refresh list", 20, -127, 135, A.RefreshCurrentList);f.craftPriceAll:Show()
+    A.HelpTip(f.craftPriceAll,"Refresh this list","Refresh outputs and materials for every recipe matching this view, including offscreen rows. Set All margins to include losses. Prices are saved for every page; buying still verifies exact prices. Use Update market at the top for a full market scan.")
+    f.craftFind = button(p, "Find craft profits", 650, -64, 155, A.FindCraftProfits);f.craftFind:Hide()
+    f.craftSummary = A.TextRole(label(p, "", 20, -603, 880, 48),"muted")
+    f.craftOptions=button(p,"Options",885,-127,160,function()
+        local busy=M:Busy() or A.Scanner:Busy() or M.pending
+        if A.RecipeDiscovery() then
+            A.ToggleActionMenu(p,f.craftOptions,{
+                {text="Import profession",disabled=busy or A.Profession.importJob~=nil,action=function() A.ImportRecipes();f.selected=nil;M:Status(A.craftingStatus);A.RefreshSuite() end},
+                {text="Check selected craft prices",disabled=busy or not A.ahOpen or not f.selected or f.selected.recipe.service,action=function()if f.selected then A.RefreshCraftPrices(f.selected.recipe)end end},
+            },"ForeverCraftOptionsMenu");return
+        end
+        local entries={
+            {text="Add to queue",disabled=busy or A.Profession:OwnDECraft(f.selected)==nil,action=f.craftQueueAdd:GetScript("OnClick")},
+            {text="Save shopping list",disabled=busy or not f.selected,action=f.craftShop:GetScript("OnClick")},
+            {text="Check selected prices",disabled=busy or not A.ahOpen or not f.selected,action=f.craftPriceCheck:GetScript("OnClick")},
+            {text="Import profession",disabled=busy or A.Profession.importJob~=nil,action=function() A.ImportRecipes();f.selected=nil;M:Status(A.craftingStatus);A.RefreshSuite() end},
+            {text="Level / skill",action=A.ToggleCraftingRanges},
+            {text=f.craftAdvanced:IsShown() and "Hide minimum profit" or "Minimum profit",action=function() f.craftAdvanced:SetShown(not f.craftAdvanced:IsShown()) end},
+            {text="Find craft profits",disabled=busy,action=A.FindCraftProfits},
+            {text="Verify candidates",disabled=busy or not A.ahOpen,action=function() A.RefreshCraftPrices() end},
+        }
+        if f.selected and A.HasCraftMaterialReservation(f.selected.recipe) then
+            entries[#entries+1]={text="Release recipe materials",disabled=busy or A.Profession.craftRun~=nil,
+                action=function()if f.selected then A.ReleaseCraftMaterials(f.selected.recipe)end end}
+        end
+        A.ToggleActionMenu(p,f.craftOptions,entries,"ForeverCraftOptionsMenu")
+    end)
+    A.HelpTip(f.craftOptions,"Crafting options","All recipes opens every profession in the bundled catalogue and clears the profession and personal-skill restrictions. Choose a profession from the dropdown to narrow the list, or This character for learned recipes. Manual level/skill limits, search and profit filters still apply. All margins includes losses and unknown prices. Live candidate checks are optional.")
+    f.craftOptions.faMenuAlignRight=true
+    end)
+    A.RegisterSuiteBuilder(f,"Ledger",function()
+    local p = f.panels.Ledger
+    button(p, "Refresh ledger", 20, -127, 150, function() f.selected = nil; A.RefreshSuite() end)
+    f.ledgerQuery = input(p, A.FeatureState().filters.ledger or "", 195, -127, 270)
+    A.SearchHint(f.ledgerQuery,"Item or transaction")
+    local function filterLedger() A.FeatureState().filters.ledger = f.ledgerQuery:GetText(); f.selected, f.offset = nil, 0; A.RefreshSuite() end
+    f.ledgerQuery:SetScript("OnEnterPressed", function(self) self:ClearFocus(); filterLedger() end)
+    button(p, "Filter entries", 485, -127, 140, filterLedger)
+    button(p, "Sales report", 650, -127, 180, function() A.OpenSuite("Performance") end)
+    button(p, "Profit / Loss", 845, -127, 200, function() A.OpenSuite("ProfitLoss") end)
+    label(p, "Total cost basis (g)", 20, -535, 180); f.ledgerCost = input(p, "", 25, -557, 150)
+    f.ledgerSaveCost = button(p, "Set cost basis", 195, -557, 145, function()
+        if f.selected and A.SetLedgerCost(f.selected.entry, coins(f.ledgerCost)) then A.RefreshSuite() else M:Status("Select a sale and enter its total acquisition cost.") end
+    end)
+    f.ledgerSummary = label(p, "", 365, -535, 680, 105)
+    end)
+    A.RegisterSuiteBuilder(f,"Settings",function() A.BuildSettingsUI(f) end)
+end
+function A.BuildSettingsUI(f)
+    local p = f.panels.Settings
+    A.TextRole(label(p, "Preferences", 25, -70, 1000, 28),"title")
+    A.TextRole(label(p, "Pricing and inventory",25,-105,490,20),"heading")
+    A.TextRole(label(p, "Alerts and appearance",555,-105,490,20),"heading")
+    f.optionButtons, f.optionFields = {}, {}
+    local toggles = {{"tooltips", "AH / DE item tooltips"}, {"learnDE", "Record disenchant results"}, {"useLearned", "Use observed DE yields"},
+        {"conservative", "Cap unusual valuation spikes"}, {"includeAlts", "Count remembered alt inventory"},
+        {"alerts", "Saved-search deal alerts"}, {"alertSound", "Alert sound"}, {"glow", "Rainbow tabs / progress bars"}}
+    for i, option in ipairs(toggles) do
+        local key, title = option[1], option[2]
+        local x, y = i <= 5 and 25 or 555, -130 - ((i - 1) % 5) * 44
+        f.optionButtons[key] = button(p, title, x, y, 490, function()
+            A.options[key] = not A.options[key]; A.priceStatsCache = {}; A.RefreshSettings()
+            if key == "useLearned" or key == "conservative" then A.deValuationDirty = true end
+            if key == "glow" then A.RefreshSuite() end
+        end)
+        f.optionButtons[key].optionTitle = title
+    end
+    local fields = {{"uiScale", "UI scale (%)", 100,"70-100%. Resize the pop-out window for more space."},
+        {"glowSpeed", "Glow speed (%)", 100,"25-300%. Controls the tab and progress-bar animation speed."},
+        {"glowBrightness", "Glow brightness (%)", 100,"10-100%. Controls the satin RGB on tabs and progress bars."},
+        {"minDESamples", "Minimum DE samples", 1,"5-1000 recorded results before observed yields are used."},
+        {"budget", "Buying budget (g)", .0001,"Session limit in gold. 0 means unlimited; reset session spending to start again."}}
+    for i, option in ipairs(fields) do
+        local x = 25 + (i - 1) * 208
+        A.TextRole(label(p, option[2], x, -380, 200, 43),"heading")
+        local field = input(p, tostring(A.Option(option[1]) * option[3]), x + 5, -425, 170)
+        field.title=option[2];A.HelpTip(field,option[2],option[4])
+        field.key, field.factor = option[1], option[3]; f.optionFields[#f.optionFields + 1] = field
+    end
+    button(p, "Apply settings", 25, -478, 170, function()
+        local values, bounds = {}, {uiScale = {.7, 1}, glowSpeed = {.25, 3}, glowBrightness = {.1, 1}, minDESamples = {5, 1000}, budget = {0, 1e12}}
+        for _, field in ipairs(f.optionFields) do
+            local n = tonumber(field:GetText()); n = n and n / field.factor
+            if not n or n ~= n or n < bounds[field.key][1] or n > bounds[field.key][2] then f.settingsStatus:SetText("Check "..field.title..". Hover the field for its allowed range."); return end
+            values[field.key] = field.key == "budget" and math.floor(n + .5) or field.key == "minDESamples" and math.floor(n) or n
+        end
+        for key, value in pairs(values) do A.options[key] = value end
+        A.RelayoutWindows(); A.priceStatsCache = {}; A.deValuationDirty = true
+        f.settingsStatus:SetText("Settings saved. DE data uses the last 90 days; learned yields are estimates, not guarantees.")
+    end)
+    button(p, "Reset session spending", 215, -478, 220, function() A.budgetSpent = 0; A.RefreshSettings() end)
+    f.settingsBudget = label(p, "", 465, -483, 580, 35)
+    f.settingsStatus = A.TextRole(label(p, "Hover a field for its allowed range. DE yields are estimates.\nVisit banks and alts to update remembered inventory.", 25, -540, 1020, 72),"muted")
+end
+function A.RefreshSettings()
+    local f = A.suite; if not f or not f.optionButtons then return end
+    for key, btn in pairs(f.optionButtons) do btn:SetText((A.Option(key) and "ON  " or "OFF  ") .. btn.optionTitle) end
+    f.settingsBudget:SetText("Spent this session: " .. A.MoneyText(A.budgetSpent or 0,"cost") .. " | Budget: " .. (A.Option("budget") == 0 and "Unlimited" or A.MoneyText(A.Option("budget"),"cost")))
+end

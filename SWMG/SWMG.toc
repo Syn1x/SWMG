@@ -1,0 +1,75 @@
+## Interface: 16001
+## Title: Shadow Wizard Money Gang
+## Notes: Auction and profession suite: saved prices, trading, crafting, disenchant estimates, history and Merchant's Favor.
+## Author: Syn1x
+## X-License: GPL-3.0-or-later
+## Version: 0.9.116-beta2
+## OptionalDeps: EllesmereUI, EllesmereUIBlizzardSkin, Auctionator
+## SavedVariables: ForeverDisenchantDB
+
+# Core data and valuation
+DisenchantData.lua
+Overrides.lua
+Engine.lua
+Metadata.lua
+# Auction transport, archives and saved prices
+Scanner.lua
+Market.lua
+Performance.lua
+ArchiveStorage.lua
+Snapshot.lua
+DECache.lua
+DEPreview.lua
+SharedMarket.lua
+HistoryIndex.lua
+Economy.lua
+SavedMarket.lua
+# Inventory, DE observations and account records
+Inventory.lua
+DEBatch.lua
+Quality.lua
+Ledger.lua
+Accounts.lua
+Mailbox.lua
+Operations.lua
+# Profession models, catalogues and purchasing
+Crafting.lua
+CraftShopping.lua
+Professions.lua
+BuiltinRecipes.lua
+FavorData.lua
+WritData.lua
+CrateData.lua
+RecipeCatalogue.lua
+CraftCatalogue.lua
+RecipeDiscovery.lua
+FavorRecipes.lua
+Writs.lua
+Crates.lua
+FirstAid.lua
+CraftDE.lua
+ProfessionPlanning.lua
+VendorTrade.lua
+ProfessionActions.lua
+# Shared workflows, derived views and trading
+SellingQueue.lua
+Reposting.lua
+Tooltips.lua
+Workflow.lua
+Profiles.lua
+Home.lua
+Preload.lua
+Trading.lua
+ListRefresh.lua
+# Integration and presentation; initialization loads last
+Integration.lua
+Windowing.lua
+DisenchantUI.lua
+SuiteUI.lua
+EnhancedUI.lua
+MarketInsights.lua
+WorkflowUI.lua
+ProfessionUI.lua
+HomeUI.lua
+AccountUI.lua
+Main.lua

@@ -1,0 +1,61 @@
+# Shadow Wizard Money Gang (SWMG)
+
+Shadow Wizard Money Gang is an auction house and professions addon built for WoW Forever. Scan the market once, compare opportunities using saved prices, and check live listings when you are ready to trade.
+
+## Features
+
+- Market scans, offline item searches, three months of price history and auction supply charts.
+- Buying, selling, configurable undercuts, undercut checks and auction cancellation.
+- Disenchant opportunities with material probabilities, expected returns and profit chances for batches of 5, 10 and 20.
+- Crafting and Craft -> DE comparisons for known recipes, alts and the built-in recipe catalogue.
+- Material purchasing with inventory reservations, per-material price limits and partial-fill handling.
+- Unlearned recipe discovery, Merchant's Favor recipe vendors and First Aid vendor-profit comparisons.
+- Writ and crate comparisons by total cost, reputation or Favor, with daily writ tracking.
+- Vendor bargains, mailbox collection, transaction records and profit/loss tracking.
+- Item tooltips with saved auction values and applicable disenchant values.
+- A shared auction-house interface with a home dashboard, detachable window, resizing and consistent colors.
+
+## Install
+
+1. Fully exit WoW for a new installation.
+2. Extract the release ZIP into your WoW Forever `Interface/AddOns` directory.
+3. Check that the manifest is at `Interface/AddOns/SWMG/SWMG.toc`, with no extra enclosing folder.
+4. Enable **Shadow Wizard Money Gang** in the character-selection AddOns list.
+
+This build targets WoW Forever interface **16001**. It does not claim compatibility with Retail or other Classic clients. OneForAll is not required. EllesmereUI and Auctionator integration is optional.
+
+## Get started
+
+Open the auction house and select SWMG, or type `/sw` to open its window anywhere. Use **Update market** for a market scan and **Refresh list** for prices relevant to the current list. Saved-price searches and comparisons work away from the auction house; live quotes and transactions require it.
+
+Open your normal profession window once to import known recipes. SWMG saves them per character and updates them when profession data changes. Choose **All recipes** to explore professions or recipes your character does not know. Check search, profession, level, skill and profit filters if a list appears empty.
+
+Use **Pop out** and drag the bottom-right corner to make the window taller. Crafting, Craft -> DE, Recipes and First Aid show more rows as space becomes available; docking restores the standard auction-house layout.
+
+Select a row for details, history and its available actions. Material purchasing compares your available inventory with recipe requirements and respects the configured price limits. The game can require a separate click for each protected purchase, posting or cancellation.
+
+## Understand the numbers
+
+Saved prices describe the latest observations, not a promise that stock remains available. Summary scans can supply starting prices; purchase checks use live listings. Missing or unsupported prices stay unknown instead of being treated as zero.
+
+Disenchant values are probability-weighted estimates. Fees, the price buffer and settings affect the displayed return; a positive expected return does not guarantee a profitable individual disenchant. Batch chances are estimates based on the available yield model.
+
+History is retained for a rolling three months. Supply charts show observed auction availability, not confirmed sales volume. Realized profit depends on recorded proceeds and known costs; untracked costs cannot establish a reliable realized margin.
+
+## Updating and saved data
+
+Replace the `SWMG` addon folder with the new release while WoW is closed. Keep your `WTF` saved data. Back up any manual edits to `Overrides.lua` before replacing addon files.
+
+The internal saved-data variable remains `ForeverDisenchantDB` for compatibility. The game saves it in the account's `SavedVariables/SWMG.lua`; these personal files are never included in releases.
+
+For an old installation still named `ForeverDisenchant`: close WoW, back up its addon and saved files, and copy each account's `ForeverDisenchant.lua` save to `SWMG.lua` only if an SWMG save does not already exist. Install the new SWMG folder and disable the old addon. Restart the client.
+
+## License, feedback and credits
+
+When reporting a problem, include the SWMG version, the page/action involved, any Lua error, and whether the issue occurs at the auction house or offline. Please do not post your full saved data publicly.
+
+SWMG's original code is Copyright (C) 2026 Syn1x and licensed under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). See `LICENSE.txt`. It is provided without warranty.
+
+Bundled recipe data is adapted from OneForAll by Smoergi and retains its upstream license and attribution. See `THIRD-PARTY-NOTICES.txt` and `COPYING-RECIPES.txt` in the addon folder. Catalogue snapshots may lag server changes.
+
+For source contributors, build and test instructions are in `docs/DEVELOPMENT.md`; release preparation is in `docs/RELEASE.md`.

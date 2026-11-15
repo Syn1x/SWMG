@@ -1,0 +1,266 @@
+local T = ...
+local A, M, test, eq, check = T.A, T.A.Mailbox, T.test, T.eq, T.check
+local function mail(kind, money, attachments)
+    return {kind = kind, money = money or 0, attachments = attachments or {}, name = 'Item 101', quantity = 2,
+        bid = 1000, fee = 50, deposit = 20, expires = time() + 30 * 86400}
+end
+local function item(id, count) return {link = 'item:' .. id, id = id, count = count or 1} end
+local function fixture(inbox, run)
+    local globals = {'GetInboxNumItems', 'GetInboxHeaderInfo', 'GetInboxInvoiceInfo', 'GetInboxItem', 'GetInboxItemLink',
+        'TakeInboxMoney', 'TakeInboxItem', 'CheckInbox', 'C_Mail', 'MailFrame', 'InboxFrame', 'InCombatLockdown',
+        'AutoLootMailItem', 'DeleteInboxItem', 'ReturnInboxItem', 'SendMail', 'AUCTION_SOLD_MAIL_SUBJECT',
+        'AUCTION_WON_MAIL_SUBJECT', 'AUCTION_EXPIRED_MAIL_SUBJECT', 'AUCTION_REMOVED_MAIL_SUBJECT'}
+    local old = {}; for _, name in ipairs(globals) do old[name] = _G[name] end
+    T.reset(); T.setupItem(101, 2, 4, 10); T.setupItem(2447, 1, 7, 1)
+    M.job, M.summary, M.view, M.status, M.lastCheck, M.hooks = nil, nil, nil, nil, nil, {}
+    A.mailboxPanel = nil
+    local c = {requests = {}, inbox = inbox, extra = 0, refreshes = 0, allowed = true, busy = false, combat = false}
+    AUCTION_SOLD_MAIL_SUBJECT, AUCTION_WON_MAIL_SUBJECT = 'Auction successful: %s', 'Auction won: %s'
+    AUCTION_EXPIRED_MAIL_SUBJECT, AUCTION_REMOVED_MAIL_SUBJECT = 'Auction expired: %s', 'Auction cancelled: %s'
+    local function subject(m)
+        return m.subject or (m.kind == 'seller' and 'Auction successful: Item 101'
+            or m.kind == 'buyer' and 'Auction won: Item 101' or 'Hello')
+    end
+    GetInboxNumItems = function() return #inbox, #inbox + c.extra end
+    GetInboxHeaderInfo = function(index)
+        local m = inbox[index]; if not m or m.headerMissing then return end
+        local n = 0; for _ in pairs(m.attachments) do n = n + 1 end
+        return nil, nil, 'Auction House', subject(m), m.money, m.cod or 0, (m.expires - time()) / 86400, n > 0 and n or nil
+    end
+    GetInboxInvoiceInfo = function(index)
+        local m = inbox[index]; if not m or m.invoiceMissing then return end
+        return m.kind, m.name, 'Buyer', m.bid, m.bid, m.deposit, m.fee, nil, nil, nil, m.quantity
+    end
+    GetInboxItem = function(index, slot)
+        local i = inbox[index] and inbox[index].attachments[slot]
+        if i and not i.missing then return 'Item ' .. i.id, i.id, 1, i.count end
+    end
+    GetInboxItemLink = function(index, slot)
+        local i = inbox[index] and inbox[index].attachments[slot]; return i and not i.missing and i.link
+    end
+    local function request(kind, index, slot)
+        check(not c.pending, 'overlapping collection requests')
+        local m = inbox[index]; check(m and (m.cod or 0) == 0, 'must never collect COD')
+        local r = {kind = kind, index = index, slot = slot, mail = m, ledgerCount = #A.FeatureState().ledger}
+        c.requests[#c.requests + 1], c.pending, c.busy = r, r, true
+        if c.fail then error('simulated API rejection') end
+        if c.sync then c.ack(false) end
+    end
+    TakeInboxMoney = function(index) request('money', index) end
+    TakeInboxItem = function(index, slot) request('item', index, slot) end
+    for _, name in ipairs({'AutoLootMailItem', 'DeleteInboxItem', 'ReturnInboxItem', 'SendMail'}) do _G[name] = function() c.external = true end end
+    CheckInbox = function()
+        c.refreshes = c.refreshes + 1
+        if c.page then
+            for _, m in ipairs(c.page) do inbox[#inbox + 1] = m end
+            c.extra, c.page = 0, nil
+            T.event('MAIL_INBOX_UPDATE')
+        end
+    end
+    C_Mail = {IsCommandPending = function() return c.busy end, CanCheckInbox = function() return c.allowed, 2 end}
+    InCombatLockdown = function() return c.combat end
+    MailFrame, InboxFrame = T.widget(), T.widget(); InboxFrame:Show()
+    function c.tick(seconds) T.advance(seconds or .5); M:Tick(); A.RefreshMailbox() end
+    function c.ack(tick)
+        local p = c.pending; check(p, 'no pending collection')
+        if p.kind == 'money' then p.mail.money = 0 else p.mail.attachments[p.slot] = nil end
+        if p.mail.money == 0 and not next(p.mail.attachments) and not p.mail.keep then
+            for i, m in ipairs(inbox) do if m == p.mail then table.remove(inbox, i); break end end
+        end
+        c.pending, c.busy = nil, false
+        T.event('MAIL_SUCCESS'); T.event('MAIL_INBOX_UPDATE')
+        if tick ~= false then c.tick() end
+    end
+    function c.finish()
+        for _ = 1, 100 do
+            if not M.job then return end
+            if c.pending then c.ack() else c.tick() end
+        end
+        error('collection did not finish')
+    end
+    local ok, err = pcall(function() T.event('MAIL_SHOW'); run(c) end)
+    M.job, M.summary, M.view, M.status, M.hooks = nil, nil, nil, nil, {}
+    A.mailOpen, A.mailboxPanel = false, nil
+    for _, name in ipairs(globals) do _G[name] = old[name] end
+    if not ok then error(err) end
+end
+
+test('mail returns advance repost entries only after the attachment was actually collected', function()
+    local returned = mail(nil, 0, {item(101)})
+    returned.subject = 'Auction cancelled: Item 101'
+    fixture({returned}, function(c)
+        local q=A.RepostQueue();q[1]={id=1,auctionID=77,key=T.key(101),name='Vest',quantity=1,remaining=1,collected=0,stage='Collect return',at=time()}
+        check(M:Start('returns'));eq(q[1].stage,'Collect return');eq(q[1].collected,0)
+        T.event('MAIL_SUCCESS');c.tick();eq(q[1].collected,0)
+        c.ack();eq(q[1].stage,'Ready to repost');eq(q[1].collected,1)
+        c.tick();eq(q[1].collected,1)
+    end)
+end)
+test('opening mail builds the collection bar without taking any money or items', function()
+    fixture({mail('seller', 970)}, function(c)
+        eq(#c.requests, 0); check(A.mailboxPanel:IsShown()); check(A.mailboxPanel.buttons.all.enabled)
+        check(not A.mailboxPanel.buttons.stop.enabled); A.OpenMailbox(); eq(#c.requests, 0)
+        eq(#T.calls(), 0)
+    end)
+end)
+test('collect all drains money and sparse attachment slots while leaving COD, letters and pending proceeds', function()
+    local gift = mail(nil, 500, {[2] = item(2447, 20), [5] = item(101)})
+    local cod, pending, letter = mail(nil, 0, {item(101)}), mail('seller_temp_invoice', 0), mail(nil, 0)
+    cod.cod = 200
+    fixture({gift, cod, pending, letter}, function(c)
+        check(M:Start('all')); check(not A.mailboxPanel.buttons.all.enabled); check(A.mailboxPanel.buttons.stop.enabled)
+        c.finish(); eq(#c.requests, 3); eq(#c.inbox, 3); eq(M.summary.money, 500); eq(M.summary.items, 2)
+        eq(M.summary.done, 3); check(M.complete); check(M.status:find('COD', 1, true)); check(not c.external)
+    end)
+end)
+test('proceeds collection takes only settled auction money and keeps other mail', function()
+    local sale = mail('seller', 970, {item(101)})
+    fixture({mail(nil, 500), mail('buyer', 0, {item(2447, 20)}), sale}, function(c)
+        M:Start('sales'); c.finish(); eq(#c.requests, 1); eq(c.requests[1].mail, sale); eq(c.requests[1].kind, 'money')
+        eq(#c.inbox, 3); eq(M.summary.money, 970); eq(M.summary.items, 0)
+    end)
+end)
+test('purchases and returns use separate filters without taking gifts or sale proceeds', function()
+    local purchase, expired, cancelled = mail('buyer', 0, {item(101)}), mail(nil, 0, {item(101)}), mail(nil, 0, {item(2447)})
+    expired.subject, cancelled.subject = 'Auction expired: Item 101', 'Auction cancelled: Item 2447'
+    fixture({mail(nil, 100), purchase, expired, cancelled, mail('seller', 970)}, function(c)
+        M:Start('purchases'); c.finish(); eq(#c.requests, 1); eq(c.requests[1].mail, purchase)
+        M:Start('returns'); c.finish(); eq(#c.requests, 3); eq(#c.inbox, 2); eq(M.summary.items, 2)
+    end)
+end)
+test('collector re-reads shifted inbox indexes and identical sales import once each', function()
+    fixture({mail('seller', 970), mail('seller', 970)}, function(c)
+        eq(#A.features.ledger, 2); M:Start('sales'); eq(c.requests[1].index, 2)
+        table.insert(c.inbox, 1, mail('seller', 970))
+        T.event('MAIL_INBOX_UPDATE'); eq(#A.features.ledger, 3)
+        c.finish(); eq(#c.requests, 3); eq(M.summary.money, 2910); eq(#A.features.ledger, 3)
+        T.event('MAIL_INBOX_UPDATE'); eq(#A.features.ledger, 3)
+    end)
+end)
+test('collection preserves tracked sale profit and never adds a second cash transaction', function()
+    fixture({}, function(c)
+        A.RecordTrade({kind = 'commodity', key = T.key(101), name = 'Item 101', quantity = 2, total = 600})
+        A.RecordTrade({kind = 'post', row = {key = T.key(101), name = 'Item 101'}, quantity = 2, price = 500, deposit = 20}, 88)
+        c.inbox[1] = mail('seller', 970)
+        M:Start('sales'); eq(c.requests[1].ledgerCount, 3)
+        eq(A.features.ledger[3].profit, 350); c.finish(); eq(#A.features.ledger, 3)
+        eq(A.features.ledger[3].cash, 970); eq(M.summary.money, 970)
+    end)
+end)
+test('mail success events cannot advance the collector before contents change', function()
+    fixture({mail(nil, 100), mail(nil, 200)}, function(c)
+        M:Start('all'); c.busy = false
+        T.event('MAIL_SUCCESS'); T.event('MAIL_SUCCESS'); c.tick(1)
+        eq(#c.requests, 1); eq(M.job.done, 0)
+        c.finish(); eq(#c.requests, 2); eq(M.summary.done, 2)
+    end)
+end)
+test('missing mail responses time out without repeating a collection request', function()
+    fixture({mail(nil, 100)}, function(c)
+        M:Start('all'); c.busy = false; c.tick(13)
+        check(not M.job); eq(#c.requests, 1); eq(M.summary.done, 0); check(not M.complete)
+    end)
+end)
+test('full bags and mail failures stop the queue without crediting uncollected attachments', function()
+    fixture({mail('buyer', 0, {item(101), item(2447, 20)})}, function(c)
+        M:Start('purchases'); T.event('UI_ERROR_MESSAGE', 1, 'Inventory is full')
+        check(not M.job); eq(M.summary.items, 0); check(M.status:find('Inventory is full', 1, true))
+        c.pending, c.busy = nil, false; M:Start('purchases'); T.event('MAIL_FAILED')
+        check(not M.job); eq(#c.requests, 2); eq(M.summary.items, 0)
+    end)
+end)
+test('closing mail, combat and the stop button prevent further collections', function()
+    for _, stop in ipairs({'close', 'combat', 'button'}) do
+        fixture({mail(nil, 100), mail(nil, 200)}, function(c)
+            M:Start('all')
+            if stop == 'close' then T.event('MAIL_CLOSED')
+            elseif stop == 'combat' then c.combat = true; T.event('PLAYER_REGEN_DISABLED')
+            else A.mailboxPanel.buttons.stop.scripts.OnClick() end
+            check(not M.job); c.ack(); c.tick(1); eq(#c.requests, 1)
+        end)
+    end
+end)
+test('an external mail action stops the collector but its own secure hooks do not', function()
+    fixture({mail(nil, 100), mail(nil, 200)}, function(c)
+        M:Start('all'); check(M.job); AutoLootMailItem(1)
+        check(not M.job); check(M.status:find('Another mail action', 1, true)); c.ack(); eq(#c.requests, 1)
+    end)
+end)
+test('uncached auction invoice details are imported before proceeds can be collected', function()
+    local sale = mail('seller', 970); sale.invoiceMissing = true
+    fixture({sale}, function(c)
+        eq(#A.features.ledger, 0); M:Start('all'); eq(#c.requests, 0)
+        sale.invoiceMissing = false; c.tick(1)
+        eq(c.requests[1].ledgerCount, 1); c.finish(); eq(#A.features.ledger, 1)
+    end)
+end)
+test('expired auctions wait for item metadata before collection and ledger import', function()
+    local expired = mail(nil, 0, {item(9999)}); expired.subject = 'Auction expired: Item 9999'
+    fixture({expired}, function(c)
+        M:Start('returns'); eq(#c.requests, 0)
+        T.setupItem(9999, 2, 4, 10); c.tick(1)
+        eq(c.requests[1].ledgerCount, 1); eq(A.features.ledger[1].kind, 'Expiration'); c.finish()
+    end)
+end)
+test('uncached headers and disappearing attachment metadata cannot falsely confirm collection', function()
+    local purchase = mail('buyer', 0, {item(101)}); purchase.headerMissing = true
+    fixture({purchase}, function(c)
+        M:Start('all'); eq(#c.requests, 0)
+        purchase.headerMissing = false; c.tick(1); eq(#c.requests, 1)
+        c.busy = false; purchase.attachments[1].missing = true; c.tick(1); eq(M.job.done, 0)
+        purchase.attachments[1].missing = false; c.tick(1); eq(M.job.done, 0)
+        c.finish(); eq(M.summary.items, 1)
+    end)
+end)
+test('overflow mail loads in a later page and joins the same collection', function()
+    fixture({mail(nil, 100)}, function(c)
+        c.extra, c.page = 2, {mail(nil, 200), mail('buyer', 0, {item(2447, 20)})}
+        M:Start('all'); c.finish()
+        eq(c.refreshes, 1); eq(#c.requests, 3); eq(M.summary.money, 300); eq(M.summary.items, 1); check(M.complete)
+    end)
+end)
+test('overflow refresh honors the server cooldown and can be stopped while waiting', function()
+    fixture({}, function(c)
+        c.extra, c.allowed, c.page = 1, false, {mail(nil, 100)}
+        M:Start('all'); c.tick(1); eq(c.refreshes, 0)
+        c.allowed = true; c.tick(2); c.finish(); eq(c.refreshes, 1); eq(M.summary.money, 100)
+    end)
+end)
+test('an unchanged overflow inbox stops with a partial result instead of a false completion', function()
+    fixture({mail(nil, 0)}, function(c)
+        c.extra = 2; M:Start('all'); eq(c.refreshes, 1)
+        c.tick(13); check(not M.job); check(not M.complete); eq(c.refreshes, 1); eq(#c.requests, 0)
+        check(M.status:find('server', 1, true))
+    end)
+end)
+test('collection refuses closed mail, combat, overlapping commands and unsupported modes', function()
+    fixture({mail(nil, 100)}, function(c)
+        A.mailOpen = false; check(not M:Start('all')); A.mailOpen = true
+        c.combat = true; check(not M:Start('all')); c.combat = false
+        c.busy = true; check(not M:Start('all')); c.busy = false
+        check(not M:Start('unknown')); eq(#c.requests, 0)
+    end)
+end)
+test('synchronous mail completion and API failures leave a consistent collection state', function()
+    fixture({mail(nil, 100), mail('buyer', 0, {item(101)})}, function(c)
+        c.sync = true; M:Start('all'); c.finish(); eq(M.summary.done, 2); eq(M.summary.money, 100)
+    end)
+    fixture({mail(nil, 100)}, function(c)
+        c.fail = true; M:Start('all'); check(not M.job); eq(M.summary.done, 0); eq(#c.requests, 1)
+    end)
+end)
+test('classic mail collection works without optional C_Mail pending or cooldown APIs', function()
+    fixture({mail(nil, 100), mail('buyer', 0, {item(2447, 20)})}, function(c)
+        C_Mail = nil; M:Start('all'); c.finish(); eq(M.summary.done, 2); check(M.complete)
+    end)
+end)
+test('a changed mail or COD amount is rechecked after ledger import before any collection call', function()
+    local gift = mail(nil, 100)
+    fixture({gift}, function(c)
+        local scan = A.ScanMailbox
+        A.ScanMailbox = function() scan(); gift.cod = 500 end
+        local ok, err = pcall(function() M:Start('all'); eq(#c.requests, 0); c.tick(); check(not M.job); eq(#c.requests, 0) end)
+        A.ScanMailbox = scan
+        if not ok then error(err) end
+    end)
+end)

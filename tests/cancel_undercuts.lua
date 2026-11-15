@@ -1,0 +1,323 @@
+local T=...
+local A,M,AH,test,eq,check=T.A,T.M,C_AuctionHouse,T.test,T.eq,T.check
+local clicking=false
+local function click(fn)
+    clicking=true;local ok,err=pcall(fn);clicking=false;check(ok,err)
+end
+local function fixture(n,fn)
+    T.reset();T.bag(nil);M.pumpingSequence=nil;M.history={};A.db.history={[M.scope]=M.history}
+    local w={live={},fees={},money=1000000,full=true,sent={}}
+    local originals={}
+    for _,k in ipairs({'GetNumOwnedAuctions','GetOwnedAuctionInfo','HasFullOwnedAuctionResults','CanCancelAuction','GetCancelCost','CancelAuction'})do originals[k]=AH[k]end
+    local money=GetMoney
+    GetMoney=function()return w.money end
+    AH.GetNumOwnedAuctions=function()return #w.live end
+    AH.GetOwnedAuctionInfo=function(i)return w.live[i]end
+    AH.HasFullOwnedAuctionResults=function()return w.full end
+    AH.CanCancelAuction=function(id)for _,r in ipairs(w.live)do if r.auctionID==id then return not r.blocked and r.status~=1 end end;return false end
+    AH.GetCancelCost=function(id)return w.fees[id]end
+    AH.CancelAuction=function(id)check(clicking,'Cancellation sent without a physical click');w.sent[#w.sent+1]=id;originals.CancelAuction(id)end
+    for i=1,n do
+        local id=100+i;T.setupItem(id,2,4,10)
+        local r={auctionID=i,key=T.key(id),name='Checked item '..i,quantity=2,total=2000,
+            price=1000,competitor=900,checked=time(),check='Undercut',undercut=true}
+        M.owned[#M.owned+1]=r
+        w.live[#w.live+1]={auctionID=i,itemKey=T.key(id),quantity=2,buyoutAmount=2000,status=0}
+        w.fees[i]=50
+    end
+    w.ack=function(id,payload)
+        for i=#w.live,1,-1 do if w.live[i].auctionID==id then table.remove(w.live,i)end end
+        T.event('AUCTION_CANCELED',payload~=nil and payload or id)
+    end
+    A.OpenSuite('My Auctions')
+    local ok,err=xpcall(function()fn(w)end,debug.traceback)
+    for k,v in pairs(originals)do AH[k]=v end
+    GetMoney=money;A.StopUndercutCancellation();M.pending=nil;A.HideReview()
+    check(ok,err)
+end
+local function prepare()click(A.CancelNextUndercut);check(M.pending and M.pending.kind=='cancelUndercuts',M.status)end
+local function start()prepare();click(function()M:Confirm()end)end
+
+test('zero-ID cancellation receipts unlock each next auction without automatic submissions',function()
+    fixture(3,function(w)
+        start();local q=A.cancelUndercutBatch;eq(#w.sent,1)
+        for id=1,3 do
+            w.ack(id,0);check(not M.pending,'Zero-ID receipt left cancellation waiting')
+            eq(q.confirmed,id);eq(q.index,id+1);eq(#M.owned,3-id)
+            T.event('AUCTION_CANCELED',0);eq(q.confirmed,id)
+            T.tick(1);eq(#w.sent,id)
+            if id<3 then
+                check(A.suite.cancelUndercuts.enabled);eq(A.suite.cancelUndercuts:GetText(),'Cancel next ('..(3-id)..')')
+                click(A.suite.cancelUndercuts.scripts.OnClick);eq(#w.sent,id+1);eq(w.sent[id+1],id+1)
+            end
+        end
+        check(not A.cancelUndercutBatch);eq(#A.FeatureState().ledger,3)
+        check(M.status:find('Cancelled all 3',1,true))
+    end)
+end)
+
+test('synchronous zero-ID cancellation replies preserve completed state and leave the next click ready',function()
+    fixture(2,function(w)
+        local old=AH.CancelAuction
+        AH.CancelAuction=function(id)old(id);w.ack(id,0)end
+        start();check(not M.pending);eq(A.cancelUndercutBatch.confirmed,1)
+        check(A.suite.cancelUndercuts.enabled);check(not A.suite.review:IsShown())
+        check(M.status:find('Cancelled 1 / 2',1,true));eq(M.lastTradeCall.state,'Confirmed')
+        T.tick(1);eq(#w.sent,1);click(A.suite.cancelUndercuts.scripts.OnClick)
+        check(not M.pending and not A.cancelUndercutBatch);eq(#w.sent,2);eq(#A.FeatureState().ledger,2)
+    end)
+end)
+
+test('zero-ID cancellation cannot confirm an unsent review or a different transaction',function()
+    fixture(2,function(w)
+        prepare();local review=M.pending;T.event('AUCTION_CANCELED',0);eq(M.pending,review);eq(#w.sent,0)
+        A.suite.review.cancel.scripts.OnClick()
+        M:PrepareCancel(M.owned[1]);local pending=M.pending
+        T.event('AUCTION_CANCELED',0);eq(M.pending,pending)
+        pending.state='waiting';T.event('AUCTION_CANCELED',0);eq(M.pending,pending);eq(#A.FeatureState().ledger,0)
+        pending.state='review';click(A.suite.review.confirm.scripts.OnClick);eq(#w.sent,1)
+        T.event('AUCTION_CANCELED',999);eq(M.pending,pending)
+        w.ack(1,0);check(not M.pending);eq(#A.FeatureState().ledger,1)
+        M.job=nil;M.pending={kind='item',state='waiting',row={auctionID=2,key=T.key(102)},total=2000,at=GetTime()}
+        pending=M.pending;T.event('AUCTION_CANCELED',0);eq(M.pending,pending);eq(#A.FeatureState().ledger,1)
+    end)
+end)
+
+test('zero-ID cancellation still records a sent request after Stop closure or combat without continuing',function()
+    for _,action in ipairs({'Stop','AUCTION_HOUSE_CLOSED','PLAYER_REGEN_DISABLED'})do
+        fixture(2,function(w)
+            start();if action=='Stop' then A.suite.stop.scripts.OnClick()else T.event(action)end
+            check(M.pending);check(not A.cancelUndercutBatch)
+            w.ack(1,0);check(not M.pending);eq(#A.FeatureState().ledger,1)
+            T.tick(2);eq(#w.sent,1);T.event('AUCTION_CANCELED',0);eq(#A.FeatureState().ledger,1)
+        end)
+    end
+end)
+
+test('late zero-ID cancellation responses cannot revive a rejected batch',function()
+    fixture(2,function(w)
+        start();T.event('UI_ERROR_MESSAGE',1,ERR_AUCTION_DATABASE_ERROR)
+        check(not M.pending and not A.cancelUndercutBatch)
+        T.event('AUCTION_CANCELED',0);T.tick(1)
+        eq(#A.FeatureState().ledger,0);eq(#w.sent,1);eq(#M.owned,2)
+    end)
+end)
+
+test('batch start submits before hiding the clicked cancellation confirmation',function()
+    fixture(2,function(w)
+        prepare()
+        local old=AH.CancelAuction
+        AH.CancelAuction=function(id)
+            local f=A.suite
+            check(f.review:IsShown() and f.reviewShade:IsShown(),'Batch review hidden before submission')
+            check(f.review.confirm:IsShown() and f.review.confirm.enabled,'Start cancelling button changed before submission')
+            eq(f.review.confirm:GetText(),'Start cancelling');return old(id)
+        end
+        click(A.suite.review.confirm.scripts.OnClick);eq(#w.sent,1)
+        check(not A.suite.review:IsShown());check(not A.suite.reviewShade:IsShown())
+        eq(A.cancelUndercutBatch.confirmed,0);w.ack(1);eq(A.cancelUndercutBatch.confirmed,1)
+    end)
+end)
+
+test('cancel all undercut reviews one exact batch and sends each cancellation only on a click',function()
+    fixture(3,function(w)
+        prepare();local q=A.cancelUndercutBatch
+        eq(#q.entries,3);eq(q.quantity,6);eq(q.cost,150);eq(#w.sent,0)
+        eq(A.suite.review.confirm:GetText(),'Start cancelling');check(A.suite.review:IsShown())
+        click(function()M:Confirm()end);eq(#w.sent,1);eq(w.sent[1],1);check(not A.suite.review:IsShown())
+        M:TradeEvent('AUCTION_CANCELED',99);eq(q.confirmed,0);check(M.pending)
+        w.ack(1);eq(q.confirmed,1);eq(#M.owned,2);eq(A.suite.cancelUndercuts:GetText(),'Cancel next (2)')
+        for _=1,100 do T.tick(.01)end;eq(#w.sent,1);check(not M.pending)
+        click(A.CancelNextUndercut);eq(#w.sent,2);w.ack(2);T.advance(1)
+        click(A.CancelNextUndercut);eq(#w.sent,3);w.ack(3)
+        check(not A.cancelUndercutBatch);eq(#M.owned,0);check(M.status:find('Cancelled all 3',1,true))
+        eq(#T.calls(),3);check(not A.suite.cancelUndercuts.enabled)
+        local cancels=0;for _,e in ipairs(A.FeatureState().ledger)do if e.kind=='Cancellation' then cancels=cancels+1 end end;eq(cancels,3)
+    end)
+end)
+test('undercut batch excludes tied sold protected stale unresolved and noncancellable auctions',function()
+    fixture(8,function(w)
+        M.owned[2].competitor=1000;M.owned[2].check='Tied lowest'
+        M.owned[3].sold=true;w.live[3].status=1
+        A.FeatureState().protected[A.Key(M.owned[4].key)]=true
+        M.owned[5].checked=time()-121
+        M.owned[6].price=nil;M.owned[6].check='Price unclear'
+        w.live[7].blocked=true;w.fees[8]=nil
+        M.owned[#M.owned+1]=M.owned[1]
+        prepare();eq(#A.cancelUndercutBatch.entries,1);eq(A.cancelUndercutBatch.entries[1].auctionID,1);eq(#w.sent,0)
+    end)
+end)
+test('undercut batch refuses unchecked and incomplete owned data without new searches',function()
+    fixture(2,function(w)
+        w.full=false;click(A.CancelNextUndercut);check(not M.pending)
+        w.full=true;for _,r in ipairs(M.owned)do r.checked=nil end
+        click(A.CancelNextUndercut);check(not M.pending);check(M.status:find('Check undercuts',1,true));eq(#T.calls(),0)
+    end)
+end)
+test('undercut batch checks total fees and changed money before approval',function()
+    fixture(2,function(w)
+        w.money=99;click(A.CancelNextUndercut);check(not M.pending)
+        w.money=100;prepare();w.money=99;click(function()M:Confirm()end)
+        check(not M.pending and not A.cancelUndercutBatch);eq(#w.sent,0)
+    end)
+end)
+test('undercut batch rejects changed price quantity variant fees and protection after review',function()
+    for _,change in ipairs({function(w)w.live[2].buyoutAmount=1999 end,function(w)w.live[2].quantity=1 end,
+        function(w)w.live[2].itemKey=T.key(999)end,function(w)w.fees[2]=51 end,
+        function()A.FeatureState().protected[A.Key(M.owned[2].key)]=true end})do
+        fixture(2,function(w)prepare();change(w);click(function()M:Confirm()end);eq(#w.sent,0);check(not M.pending and not A.cancelUndercutBatch)end)
+    end
+end)
+test('undercut batch keeps throttled approval open and never retries automatically',function()
+    fixture(2,function(w)
+        prepare();T.scan.ready(false);click(function()M:Confirm()end)
+        check(A.suite.review:IsShown());check(A.suite.review.notice:GetText():find('Server busy',1,true));eq(#w.sent,0)
+        T.scan.ready(true);T.tick(1);eq(#w.sent,0)
+        click(function()M:Confirm()end);eq(#w.sent,1)
+    end)
+end)
+test('undercut batch serializes requests and preserves next position while throttled',function()
+    fixture(2,function(w)
+        start();click(A.CancelNextUndercut);eq(#w.sent,1)
+        w.ack(1);click(A.CancelNextUndercut);eq(#w.sent,1)
+        T.advance(1);T.scan.ready(false);click(A.CancelNextUndercut);eq(#w.sent,1)
+        T.scan.ready(true);T.tick(1);eq(#w.sent,1);click(A.CancelNextUndercut);eq(#w.sent,2)
+    end)
+end)
+test('undercut batch stops if a remaining auction changes or its check expires',function()
+    for _,change in ipairs({function(w)w.live[1].quantity=1 end,function()M.owned[1].checked=time()-121 end,
+        function()M.owned[1].undercut=false end,function()M.owned={}end})do
+        fixture(2,function(w)start();w.ack(1);T.advance(1);change(w);click(A.CancelNextUndercut)
+            eq(#w.sent,1);check(not M.pending and not A.cancelUndercutBatch)
+        end)
+    end
+end)
+test('stopping an in-flight undercut batch still records its matching acknowledgement once',function()
+    fixture(2,function(w)
+        start();A.suite.stop.scripts.OnClick();check(not A.cancelUndercutBatch);check(M.pending)
+        w.ack(1);eq(#w.sent,1);check(not M.pending);eq(#M.owned,1)
+        M:TradeEvent('AUCTION_CANCELED',1);eq(#M.owned,1);T.tick(2);eq(#w.sent,1)
+    end)
+end)
+test('undercut batch clears on dismissal tab changes closing AH and combat',function()
+    fixture(2,function()prepare();A.suite.review.cancel.scripts.OnClick();check(not M.pending and not A.cancelUndercutBatch)end)
+    fixture(2,function(w)start();w.ack(1);A.OpenSuite('Scan');check(not A.cancelUndercutBatch);eq(#w.sent,1)end)
+    for _,event in ipairs({'AUCTION_HOUSE_CLOSED','PLAYER_REGEN_DISABLED'})do
+        fixture(2,function(w)start();T.event(event);check(not A.cancelUndercutBatch);w.ack(1);T.tick(1);eq(#w.sent,1)end)
+    end
+end)
+test('undercut batch stops on rejection timeout and API failure without retrying',function()
+    for _,fail in ipairs({function()M:TradeEvent('UI_ERROR_MESSAGE',1,ERR_AUCTION_DATABASE_ERROR)end,
+        function()M:TradeEvent('AUCTION_HOUSE_SHOW_ERROR',1)end,function()T.tick(46)end})do
+        fixture(2,function(w)start();fail();check(not M.pending and not A.cancelUndercutBatch);T.tick(1);eq(#w.sent,1)end)
+    end
+    fixture(2,function(w)AH.CancelAuction=nil;start();check(not M.pending and not A.cancelUndercutBatch);eq(#w.sent,0)end)
+end)
+test('undercut batch rejects an expired review before sending any requests',function()
+    fixture(2,function(w)prepare();T.advance(31);click(function()M:Confirm()end);eq(#w.sent,0);check(not M.pending and not A.cancelUndercutBatch)end)
+end)
+test('undercut batch updates an existing repost entry only after server confirmation',function()
+    fixture(2,function(w)
+        eq(A.QueueUndercuts(),2);local entry=A.RepostQueue()[1];start();eq(entry.stage,'Cancel sent')
+        w.ack(1);eq(entry.stage,'Collect return');eq(A.RepostQueue()[2].stage,'Review cancellation')
+    end)
+end)
+test('undercut batch blocks competing refreshes and unchanged UI does no owned-data walks',function()
+    fixture(2,function(w)
+        start();w.ack(1);local requests=#T.calls();M:LoadOwned(true);eq(#T.calls(),requests);check(not M:Busy())
+        local old=AH.GetOwnedAuctionInfo;local reads=0
+        AH.GetOwnedAuctionInfo=function(...)reads=reads+1;return old(...)end
+        for _=1,50 do A.RefreshSuite()end
+        eq(reads,0);eq(#T.calls(),requests);eq(A.suite.cancelUndercuts:GetText(),'Cancel next (1)')
+        check(A.suite.cancelUndercuts.enabled);check(not A.suite.cancel.enabled);check(not A.suite.updateMarket.enabled)
+    end)
+end)
+
+test('cancel all opens a confirmation when Auctions is the first lazily built trading page',function()
+    fixture(3,function(w)
+        local fields={'suite','suiteHost','auctionButton','auctionTabHost','auctionFloat','dockProxy','window','priceWindow','tabLibrary','sectionGlow','professionPanel','professionHost','suiteDetached'}
+        local previous={};for _,field in ipairs(fields)do previous[field]=A[field]end
+        local detached=A.WindowState('auction').detached
+        A.suite:Hide()
+        A.suite,A.suiteHost,A.auctionButton,A.auctionTabHost,A.auctionFloat,A.dockProxy,A.window,A.priceWindow,A.tabLibrary,A.sectionGlow=nil,nil,nil,nil,nil,nil,nil,nil,nil,nil
+        A.professionPanel,A.professionHost=nil,nil
+        A.suiteDetached=false;A.WindowState('auction').detached=false
+        local ok,err=pcall(function()
+            A.OpenSuite('My Auctions');A.suite.selected=M.owned[1]
+            check(not A.suite.sellPrice and not A.suite.buy)
+            click(A.suite.cancelUndercuts.scripts.OnClick)
+            check(A.suite.review:IsShown() and A.suite.reviewShade:IsShown());eq(#w.sent,0)
+            click(A.suite.review.confirm.scripts.OnClick);eq(#w.sent,1);w.ack(1)
+            check(not A.suite.review:IsShown() and not A.suite.reviewShade:IsShown())
+        end)
+        if A.suite then A.suite:Hide()end
+        for _,field in ipairs(fields)do A[field]=previous[field]end
+        A.WindowState('auction').detached=detached
+        check(ok,err)
+    end)
+end)
+
+test('cancellation confirmation opens before fallible page redraws and leaves the review usable',function()
+    fixture(2,function(w)
+        local refresh=A.RefreshSuite
+        A.RefreshSuite=function()error('Injected page rendering failure')end
+        local ok,err=pcall(A.CancelNextUndercut)
+        A.RefreshSuite=refresh
+        check(ok,err);check(M.pending and M.pending.kind=='cancelUndercuts')
+        check(M.reviewError:find('Injected page rendering failure',1,true))
+        check(A.suite.review:IsShown() and A.suite.reviewShade:IsShown());eq(#w.sent,0)
+        click(A.suite.review.confirm.scripts.OnClick);eq(#w.sent,1);w.ack(1)
+    end)
+end)
+
+test('an open cancellation modal skips page data and skin refreshes until dismissed',function()
+    fixture(2,function(w)
+        local ensure,reads=A.EnsureSuitePage,0
+        A.EnsureSuitePage=function(...)reads=reads+1;return ensure(...)end
+        local ok,err=pcall(function()
+            prepare()
+            for _=1,100 do A.RefreshSuite()end
+            eq(reads,0);check(A.suite.review:IsShown());eq(#w.sent,0)
+            A.suite.review.cancel.scripts.OnClick()
+            check(reads>0);check(not M.pending and not A.cancelUndercutBatch)
+            check(not A.suite.reviewShade:IsShown());check(A.suite.cancelUndercuts.enabled)
+        end)
+        A.EnsureSuitePage=ensure;check(ok,err)
+    end)
+end)
+
+test('failed cancellation dialog creation releases the batch lock and every modal blocker',function()
+    for _,fails in ipairs({true,false})do fixture(2,function(w)
+        local show=A.ShowReview
+        A.ShowReview=function()
+            A.suite.reviewShade:Show()
+            if fails then error('Injected dialog failure')end
+        end
+        local ok,err=pcall(A.CancelNextUndercut);A.ShowReview=show
+        check(ok,err);check(not M.pending and not A.cancelUndercutBatch)
+        check(not A.suite.review:IsShown() and not A.suite.reviewShade:IsShown())
+        check(M.status:find('No request sent',1,true));check(M.reviewError);eq(#w.sent,0)
+        check(A.suite.cancelUndercuts.enabled)
+        prepare();check(not M.reviewError);A.suite.review.cancel.scripts.OnClick()
+    end)end
+end)
+
+test('blocked cancellation requests stop immediately without waiting or auto retrying',function()
+    for _,event in ipairs({'ADDON_ACTION_BLOCKED','ADDON_ACTION_FORBIDDEN'})do fixture(2,function(w)
+        AH.CancelAuction=function()T.event(event,'SWMG','C_AuctionHouse.CancelAuction()')end
+        start();check(not M.pending and not A.cancelUndercutBatch);eq(#w.sent,0)
+        check(M.status:find('Cancellation not confirmed',1,true));check(not A.suite.reviewShade:IsShown())
+        T.tick(60);eq(#w.sent,0);eq(#A.FeatureState().ledger,0)
+    end)end
+end)
+
+test('cancellation confirmation restores its frame strata above a reskinned host',function()
+    fixture(2,function(w)
+        local f=A.suite
+        for _,frame in ipairs({f.reviewShade,f.review,f.review.confirm,f.review.cancel})do frame:SetFrameStrata('BACKGROUND')end
+        prepare()
+        for _,frame in ipairs({f.reviewShade,f.review,f.review.confirm,f.review.cancel})do eq(frame:GetFrameStrata(),'FULLSCREEN_DIALOG')end
+        check(f.review:GetFrameLevel()>f.reviewShade:GetFrameLevel());eq(#w.sent,0)
+        A.suite.review.cancel.scripts.OnClick()
+    end)
+end)

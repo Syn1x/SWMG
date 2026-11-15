@@ -1,0 +1,233 @@
+local _, A = ...
+local BASE_W, BASE_H, PAD, TITLE, FOOT = 1080, 660, 8, 38, 18
+local function finite(n) return type(n) == "number" and n == n and n > -math.huge and n < math.huge end
+local function clamp(n, lo, hi) return math.max(lo, math.min(hi, n)) end
+function A.WindowState(id)
+    A.db.windows = type(A.db.windows) == "table" and A.db.windows or {}
+    if type(A.db.windows[id]) ~= "table" then A.db.windows[id] = {} end
+    return A.db.windows[id]
+end
+function A.WindowScreen()
+    local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+    return finite(w) and w > 0 and w or 1920, finite(h) and h > 0 and h or 1080
+end
+function A.WindowGeometry(state, screenW, screenH)
+    local maxW, maxH = math.max(1, screenW - 16), math.max(1, screenH - 16)
+    local minW, minH = math.min(660, maxW), math.min(430, maxH)
+    local width = clamp(finite(state.width) and state.width or BASE_W + PAD * 2, minW, maxW)
+    local height = clamp(finite(state.height) and state.height or BASE_H + TITLE + FOOT, minH, maxH)
+    -- Normalized center coordinates survive changes in resolution / UI scale.
+    local x = clamp(finite(state.x) and state.x or .5, width / screenW / 2, 1 - width / screenW / 2)
+    local y = clamp(finite(state.y) and state.y or .5, height / screenH / 2, 1 - height / screenH / 2)
+    return width, height, x, y, minW, minH, maxW, maxH
+end
+function A.SaveWindowGeometry(host)
+    if not host or not host.faWindowID or host.faRestoring then return end
+    local state, screenW, screenH = A.WindowState(host.faWindowID), A.WindowScreen()
+    local w, h = host:GetWidth(), host:GetHeight()
+    if finite(w) and finite(h) and w > 0 and h > 0 then state.width, state.height = w, h end
+    local x, y = host:GetCenter()
+    local parentScale, hostScale = UIParent:GetEffectiveScale(), host:GetEffectiveScale()
+    local ratio = finite(parentScale) and parentScale > 0 and finite(hostScale) and hostScale / parentScale or 1
+    if finite(x) and finite(y) then state.x, state.y = x * ratio / screenW, y * ratio / screenH end
+end
+function A.RestoreWindowGeometry(host, reset)
+    if not host or host.faRestoring then return end
+    local state = A.WindowState(host.faWindowID)
+    if reset then state.width, state.height, state.x, state.y = nil, nil, nil, nil end
+    local sw, sh = A.WindowScreen()
+    local w, h, x, y, minW, minH, maxW, maxH = A.WindowGeometry(state, sw, sh)
+    host.faRestoring = true
+    host:SetScale(1)
+    if host.SetResizeBounds then host:SetResizeBounds(minW, minH, maxW, maxH)
+    elseif host.SetMinResize then host:SetMinResize(minW, minH); if host.SetMaxResize then host:SetMaxResize(maxW, maxH) end end
+    host:SetSize(w, h); host:ClearAllPoints(); host:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x * sw, y * sh)
+    host.faRestoring = nil
+    state.width, state.height, state.x, state.y = w, h, x, y
+    A.LayoutFloatingWindow(host)
+end
+-- Floating windows gain logical height after reaching normal text size.
+-- Docked AH pages keep their established size and skin integration.
+function A.CanvasExtraHeight(canvas)
+    return math.max(0, (canvas and canvas.faCanvasHeight or BASE_H) - BASE_H)
+end
+function A.SetCanvasHeight(canvas, height)
+    if canvas.faCanvasHeight == height then return end
+    canvas.faCanvasHeight = height; canvas:SetHeight(height)
+    A.ResizeRecipeLists(canvas)
+end
+function A.ResizeRecipeLists(canvas)
+    if canvas.faResizingList then return end
+    canvas.faResizingList = true
+    if canvas == A.suite then
+        local v = A.professionPanel
+        if v and canvas.panels and v:GetParent() == canvas.panels.Profession then
+            A.SetCanvasHeight(v, canvas.faCanvasHeight or BASE_H)
+        end
+        if canvas.tab == "Crafting" and canvas.rows and A.LayoutCraftingList then
+            local previous = canvas.visibleRows
+            local count = A.LayoutCraftingList(canvas)
+            if previous ~= count and A.FrameVisible(canvas) then A.RefreshSuite() end
+        end
+    elseif canvas == A.professionPanel and canvas.fields and canvas.EnsureRows then
+        local previous = canvas.visibleRows
+        local count = A.Profession:LayoutView(canvas)
+        if previous ~= count and A.FrameVisible(canvas) then A.RefreshProfessions()
+        elseif canvas.page=="First Aid" and canvas.firstAid then A.Profession:FirstAidLayout(canvas,true) end
+    end
+    canvas.faResizingList = nil
+end
+function A.FitCanvas(canvas, parent, width, height, optionScale)
+    if not canvas or not parent then return end
+    width, height = width or parent:GetWidth(), height or parent:GetHeight()
+    if not finite(width) or not finite(height) or width <= 0 or height <= 0 then return end
+    local factor = finite(optionScale) and clamp(optionScale, .1, 1) or A.Option("uiScale")
+    local expandable = parent.faExpandableCanvas == true
+    local scale = math.max(.01, math.min(expandable and 1 or math.huge, width / BASE_W, height / BASE_H) * factor)
+    if canvas.faLayoutScale ~= scale then canvas.faLayoutScale = scale; canvas:SetScale(scale) end
+    if canvas.faLayoutHost ~= parent then
+        canvas.faLayoutHost = parent; canvas:ClearAllPoints(); canvas:SetPoint("TOP", parent, "TOP", 0, 0)
+    end
+    A.SetCanvasHeight(canvas, expandable and math.max(BASE_H, math.floor(height / scale + .001)) or BASE_H)
+    return scale
+end
+function A.LayoutFloatingWindow(host)
+    if not host or host.faRestoring or host.faLayoutBusy then return end
+    host.faLayoutBusy = true
+    local width, height = math.max(1, host:GetWidth() - PAD * 2), math.max(1, host:GetHeight() - TITLE - FOOT)
+    -- Explicit body size also keeps the scale calculation deterministic while
+    -- the engine is still resolving anchor updates during a resize callback.
+    host.body:SetSize(width, height)
+    if host.canvas and host.canvas:GetParent() == host.body then
+        local scale = A.FitCanvas(host.canvas, host.body, width, height)
+        host.zoom:SetText(scale and (math.floor(scale * 100 + .5) .. "%  |  Drag corner to resize") or "")
+    end
+    if host.dock then host.dock:SetEnabled(A.ahOpen == true) end
+    host.faLayoutBusy = nil
+end
+local function chromeButton(host, text, right, width, callback)
+    local b = CreateFrame("Button", nil, host, "UIPanelButtonTemplate")
+    b:SetPoint("TOPRIGHT", right, -6); b:SetSize(width, 25); b:SetText(text); b:SetScript("OnClick", callback)
+    return A.Style(b, "Button")
+end
+function A.CreateFloatingWindow(id, name, title, close, dock)
+    local host = CreateFrame("Frame", name, UIParent, "BackdropTemplate")
+    host.faWindowID = id; host:SetFrameStrata("DIALOG"); host:EnableMouse(true); host:SetMovable(true); host:SetResizable(true); host:SetClampedToScreen(true)
+    host:SetToplevel(true); host:SetDontSavePosition(true)
+    host:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1})
+    host:SetBackdropColor(.045, .055, .06, .98); host:SetBackdropBorderColor(.18, .25, .27, 1)
+    host.body = CreateFrame("Frame", nil, host); host.body.faExpandableCanvas = true; host.body:SetPoint("TOP", host, "TOP", 0, -TITLE)
+    local drag = CreateFrame("Frame", nil, host); host.drag = drag
+    drag:SetPoint("TOPLEFT", 4, -3); drag:SetPoint("TOPRIGHT", -246, -3); drag:SetHeight(30); drag:EnableMouse(true); drag:RegisterForDrag("LeftButton")
+    local caption = drag:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); caption:SetPoint("LEFT", 12, 0); caption:SetPoint("RIGHT", -8, 0); caption:SetJustifyH("LEFT"); caption:SetWordWrap(false)
+    caption:SetText(title); A.Style(caption, "Font")
+    local function finish()
+        host:StopMovingOrSizing(); host.faResizing = nil; A.SaveWindowGeometry(host); A.RestoreWindowGeometry(host)
+    end
+    drag:SetScript("OnDragStart", function() if not InCombatLockdown() then host:Raise(); host:StartMoving() end end)
+    drag:SetScript("OnDragStop", finish)
+    host.close = chromeButton(host, "X", -8, 28, close)
+    host.reset = chromeButton(host, "Reset", -44, 68, function() host:StopMovingOrSizing(); host.faResizing = nil; A.RestoreWindowGeometry(host, true) end)
+    if dock then host.dock = chromeButton(host, "Dock", -120, 68, dock) end
+    local grip = CreateFrame("Button", nil, host); host.grip = grip
+    grip:SetPoint("BOTTOMRIGHT", -2, 2); grip:SetSize(20, 20)
+    grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    grip:SetScript("OnMouseDown", function(_, mouse)
+        if mouse == "LeftButton" and not InCombatLockdown() then host.faResizing = true; host:StartSizing("BOTTOMRIGHT") end
+    end)
+    grip:SetScript("OnMouseUp", finish)
+    host.zoom = host:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    host.zoom:SetPoint("BOTTOMLEFT", 12, 3); host.zoom:SetTextColor(.65, .75, .75)
+    host:SetScript("OnSizeChanged", function() A.LayoutFloatingWindow(host) end)
+    host:SetScript("OnHide", function()
+        A.CloseActionMenu()
+        host:StopMovingOrSizing(); host.faResizing = nil; A.SaveWindowGeometry(host)
+        if id == "auction" and not A.movingSuite and A.suiteDetached and A.suite then A.suite:Hide() end
+    end)
+    tinsert(UISpecialFrames, name)
+    A.RestoreWindowGeometry(host); host:Hide()
+    return host
+end
+function A.ParentCanvas(canvas, parent)
+    if canvas:GetParent() ~= parent then canvas:SetParent(parent); canvas.faLayoutHost = nil end
+    local strata, level = parent:GetFrameStrata(), parent:GetFrameLevel()
+    if type(strata) == "string" then canvas:SetFrameStrata(strata) end
+    if type(level) == "number" then canvas:SetFrameLevel(level + 1) end
+end
+function A.BindFloatingCanvas(host, canvas)
+    host.canvas = canvas
+    A.ParentCanvas(canvas, host.body)
+    A.LayoutFloatingWindow(host)
+end
+function A.ShowFloatingSuite()
+    A.CloseActionMenu()
+    if not A.suite then A.BuildSuite() end
+    if not A.auctionFloat then
+        A.auctionFloat = A.CreateFloatingWindow("auction", "ForeverAuctionFloatingWindow", "Shadow Wizard Money Gang", function()
+            A.auctionFloat:Hide()
+        end, function() A.SetSuiteDetached(false) end)
+        A.RefreshSurface()
+    end
+    A.suiteDetached = true
+    A.BindFloatingCanvas(A.auctionFloat, A.suite)
+    A.auctionFloat:Show(); A.auctionFloat:Raise(); A.suite:Show()
+    if A.suite.floatToggle then A.suite.floatToggle:Hide() end
+end
+function A.SetSuiteDetached(detached)
+    A.CloseActionMenu()
+    detached = detached == true
+    if A.Market.pending then A.Market:Status("Finish the transaction review before moving the window."); return false end
+    if not detached and not A.ahOpen then A.Print("Open the auction house before docking the window."); return false end
+    if not detached and not AuctionHouseFrame then return false end
+    A.movingSuite = true
+    A.suiteDetached = detached; A.WindowState("auction").detached = detached
+    if detached then
+        A.ShowFloatingSuite()
+        if A.suiteHost then A.suiteHost:Hide() end
+        if A.dockProxy then A.dockProxy:Hide() end
+        if A.ahOpen then A.NativeBuy() end
+        if A.auctionButton then
+            PanelTemplates_DeselectTab(A.auctionButton)
+            if A.skin and A.skin.SetTabSelection then A.skin.SetTabSelection(A.auctionButton, false) end
+        end
+    else
+        A.AttachAuctionButton()
+        A.ParentCanvas(A.suite, A.suiteHost); A.suite.faLayoutHost = nil
+        if A.auctionFloat then A.auctionFloat:Hide() end
+        A.suite:Hide(); A.ActivateSuite()
+        if A.suite.floatToggle then A.suite.floatToggle:SetText("Pop out") end
+    end
+    A.movingSuite = nil
+    A.LayoutSuite()
+    if A.suite and not A.suite.tab then A.SelectSuiteTab("Home") end
+    if A.suite then A.RefreshSuite() end
+    return true
+end
+function A.LayoutProfessions()
+    local v = A.professionPanel; if not v then return end
+    if A.professionHost and v:GetParent() == A.professionHost.body then
+        A.LayoutFloatingWindow(A.professionHost)
+    else
+        if v.faLayoutScale ~= 1 then v.faLayoutScale = 1; v:SetScale(1) end
+        v.faLayoutHost = nil
+        if A.suite and A.suite.panels and v:GetParent() == A.suite.panels.Profession then
+            A.SetCanvasHeight(v, A.suite.faCanvasHeight or BASE_H)
+        end
+    end
+end
+function A.RelayoutWindows()
+    for _, host in pairs({A.auctionFloat, A.professionHost}) do
+        if host and host.faWindowID then
+            host:StopMovingOrSizing(); host.faResizing = nil; A.RestoreWindowGeometry(host)
+        end
+    end
+    A.LayoutSuite(); A.LayoutProfessions()
+end
+function A.ResetWindows()
+    for _, id in ipairs({"auction", "professions"}) do
+        local s = A.WindowState(id); s.width, s.height, s.x, s.y = nil, nil, nil, nil
+    end
+    A.RelayoutWindows()
+end

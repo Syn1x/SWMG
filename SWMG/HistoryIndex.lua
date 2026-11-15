@@ -1,0 +1,213 @@
+local _, A = ...
+local function addKey(keys, key)
+    local k = key.itemID .. ":" .. (key.itemSuffix or 0); local old = keys[k]
+    if old == nil then keys[k] = key elseif old ~= false and A.Key(old) ~= A.Key(key) then keys[k] = false end
+end
+local function point(row, record)
+    return {at = row.seen or record.meta.completedAt or record.meta.startedAt or 0,
+        price = row.checked and row.price or (not row.checked and row.browsePrice or nil),
+        quantity = row.quantity, basis = row.checked and "unit" or "starting",
+        source = row.bulk and "Bulk snapshot" or (row.checked and "Detailed scan" or "Catalogue"),
+        scanID = record.id, ownerScope = record.ownerScope, complete = record.meta.complete, fullMarket = record.meta.fullMarket, status = record.meta.status, method = record.meta.method, interface = record.interface}
+end
+local function accumulate(h, p, record)
+    if not h.last or p.at >= h.last.at then h.last,h.lastRecord = p,record end
+    local basis = p.basis or "unit"
+    if basis == "unit" then
+        if not h.latestUnit or p.at >= h.latestUnit.at then h.latestUnit = p end
+        local recent = h.recent; local index = #recent + 1
+        while index > 1 and recent[index - 1].at > p.at do index = index - 1 end
+        if #recent < 6 or index > 1 then
+            table.insert(recent, index, p); if #recent > 6 then table.remove(recent, 1) end
+        end
+        if type(p.price) == "number" and p.price > 0 then
+            h.low, h.high = math.min(h.low or p.price, p.price), math.max(h.high or p.price, p.price)
+        end
+    end
+    if type(p.price) == "number" and p.price > 0 and (not h[basis] or p.at >= h[basis].at) then h[basis] = p end
+end
+local function ensure()
+    local archive = A.SharedArchive(); if not archive then return end
+    local cache = A.archiveIndex
+    if not cache or cache.archive ~= archive or cache.scans ~= archive.scans or cache.expires and cache.expires <= time() then
+        cache = {archive = archive, scans = archive.scans, rows = {}, keys = {}, record = 1, row = 1, indexed = 0, total = 0, done = 0}
+        A.archiveIndex = cache
+    end
+    if cache.target == nil or cache.revision ~= A.archiveRevision then
+        cache.revision, cache.target, cache.total = A.archiveRevision, 0, 0
+        for i, record in ipairs(archive.scans) do
+            if record.meta.status == "Running" then break end
+            cache.target = i; cache.total = cache.total + A.ArchiveCount(record, "market")
+        end
+        cache.ready = cache.record > cache.target
+    end
+    local sources = A.LiveHistorySources()
+    if cache.liveSources ~= sources then
+        cache.liveSources, cache.liveSource, cache.liveCursor = sources, 1, nil
+        cache.liveDone, cache.liveKeys, cache.liveRows, cache.ready = false, {}, {}, false
+    end
+    cache.ready = cache.record > cache.target and cache.liveDone
+    return cache
+end
+function A.HistoryWork(budget)
+    local cache = ensure(); if not cache or cache.ready then return end
+    local cutoff, interface = time() - A.HISTORY_SECONDS, select(4, GetBuildInfo())
+    while budget() do
+        A.backgroundWorked = true
+        local record = cache.scans[cache.record]
+        if cache.record > cache.target or not record then
+            local source = cache.liveSources[cache.liveSource]
+            if source then
+                local k,h = next(source.history, cache.liveCursor); cache.liveCursor = k
+                if h then
+                    for _,p in ipairs(h.points or {}) do if p.at >= cutoff then
+                        addKey(cache.liveKeys,h.key); cache.liveRows[k] = true
+                        cache.expires = math.min(cache.expires or math.huge,p.at+A.HISTORY_SECONDS+1); break
+                    end end
+                else cache.liveSource,cache.liveCursor = cache.liveSource+1,nil end
+            else
+                cache.liveDone, cache.ready = true, true
+                A.historyRevision = (A.historyRevision or 0) + 1
+                -- Scan/name filters prepared before this index finished must
+                -- get one chance to use its recovered labels.
+                A.itemNameRevision = (A.itemNameRevision or 0) + 1
+                if A.suite then A.suite.historyRows = nil end
+                A.deValuationDirty = true
+                return
+            end
+        else
+        local row = A.ArchiveRow(record, "market", cache.row)
+        if not row then cache.indexed, cache.record, cache.row = cache.record, cache.record + 1, 1
+        else
+            local at = row.seen or record.meta.completedAt or record.meta.startedAt or 0
+            if record.interface == interface and at >= cutoff then
+                local k = A.Key(row.key); local h = cache.rows[k]
+                if not h then h = {key = row.key, name = row.name, points = {}, recent = {}}; cache.rows[k] = h end
+                h.name = A.SavedItemName(row.link,row.name) or h.name
+                h.points[#h.points + 1] = {record, cache.row}
+                accumulate(h, point(row, record),record); addKey(cache.keys, row.key)
+                cache.expires = math.min(cache.expires or math.huge, at + A.HISTORY_SECONDS + 1)
+            end
+            cache.row, cache.done = cache.row + 1, cache.done + 1
+        end
+        end
+    end
+end
+local function index()
+    local cache = ensure()
+    -- Tiny datasets stay synchronous; a tooltip never builds a large market index.
+    if cache and not cache.ready and cache.total - cache.done <= 256 then A.HistoryWork(A.WorkBudget(768, 2)) end
+    return cache
+end
+function A.HistoryPending()
+    local cache = index(); return cache and not cache.ready or false
+end
+function A.HistoricalItemKey(itemID, suffix)
+    local cache = index(); if not cache or not cache.ready then return nil, true end
+    local k = itemID .. ":" .. (suffix or 0); local a, b = cache.keys[k], cache.liveKeys[k]
+    if a == false or b == false or a and b and A.Key(a) ~= A.Key(b) then return nil, true end
+    return (a or b) and A.Market.CopyKey(a or b) or nil, false
+end
+function A.PriceHistory(key, seconds, basis, includePartial)
+    local cache = index(); if not cache or not cache.ready then return {}, true end
+    local k, points = A.Key(key), {}
+    local cutoff = time() - math.min(seconds or A.HISTORY_SECONDS, A.HISTORY_SECONDS)
+    local function add(p)
+        if p.at < cutoff or (p.basis or "unit") ~= (basis or "unit") or includePartial == false and p.complete == false then return end
+        p.order = #points + 1; points[#points + 1] = p
+    end
+    local h = cache.rows[k]
+    if h then for _, entry in ipairs(h.points) do add(point(A.ArchiveRow(entry[1], "market", entry[2]), entry[1])) end end
+    for _,source in ipairs(cache.liveSources) do
+        local live = source.history[k]
+        if live then for _, p in ipairs(live.points or {}) do add({at = p.at, price = p.price, quantity = p.quantity, basis = p.basis or "unit", commodity=p.commodity, ownerScope = source.scope, source = p.source or "Legacy history"}) end end
+    end
+    table.sort(points, function(a, b) if a.at ~= b.at then return a.at < b.at end; return a.order < b.order end)
+    return points, false
+end
+local function summary(cache, k)
+    local base = cache.rows[k]
+    local h = {recent = {}}
+    if base then
+        for field, value in pairs(base) do if field ~= "points" and field ~= "recent" then h[field] = value end end
+        for i, p in ipairs(base.recent) do h.recent[i] = p end
+    end
+    for _,source in ipairs(cache.liveSources) do
+    local live = source.history[k]
+    if live then
+        h.key, h.name = live.key, A.SavedItemName(live.link,live.name) or h.name
+        for _, p in ipairs(live.points or {}) do
+            if p.at >= time() - A.HISTORY_SECONDS then accumulate(h, {at = p.at, price = p.price, quantity = p.quantity, basis = p.basis or "unit", commodity=p.commodity, ownerScope = source.scope, source = p.source or "Live query"}) end
+        end
+    end
+    end
+    return h
+end
+function A.HistorySummary(key)
+    local cache = index(); if not cache or not cache.ready then return {pending = true} end
+    return summary(cache, A.Key(key))
+end
+function A.HistorySummaryToken(token)
+    local cache=index();if not cache or not cache.ready then return {pending=true}end
+    return summary(cache,token)
+end
+function A.ArchivedHistoryRows(defer)
+    local cache = index(); if not cache or not cache.ready then return {}, true end
+    local revision = A.historyRevision or 0
+    if cache.overview and cache.overviewRevision == revision then return cache.overview end
+    local job = A.historyOverviewJob
+    if not job or job.cache ~= cache or job.revision ~= revision then
+        job = {cache=cache,revision=revision,phase="archive",rows={},empty={}}
+        A.historyOverviewJob = job
+        if not defer then A.HistoryOverviewWork(A.WorkBudget(32,.5),true) end
+    end
+    return cache.overview or job.empty, A.historyOverviewJob ~= nil
+end
+function A.HistoryOverviewWork(budget, quiet)
+    local job=A.historyOverviewJob; if not job then return end
+    if job.cache~=A.archiveIndex or job.revision~=(A.historyRevision or 0) or not job.cache.ready then
+        A.historyOverviewJob=nil;return
+    end
+    if not quiet and not (A.FrameVisible(A.suite) and A.suite.tab=="History") then return end
+    local slice=A.WorkBudget(768,1.5)
+    while slice() and budget() do
+        A.backgroundWorked=true
+        if job.phase~="sort" then
+            local source=job.phase=="archive" and job.cache.rows or job.cache.liveRows
+            local k=next(source,job.cursor);job.cursor=k
+            if not k then
+                if job.phase=="archive" then job.phase="live"
+                else job.phase,job.width,job.left,job.buffer="sort",1,1,{} end
+            elseif job.phase=="archive" or not job.cache.rows[k] then
+                local h=summary(job.cache,k)
+                if h.last then job.rows[#job.rows+1]={key=h.key,name=h.name,points=h.recent,price=h.last.price,
+                    starting=h.last.basis=="starting",quantity=h.last.quantity or 0,seen=h.last.at,low=h.low,high=h.high} end
+            end
+        else
+            local n=#job.rows
+            if job.width>=n then
+                job.cache.overview,job.cache.overviewRevision=job.rows,job.revision
+                A.historyOverviewJob=nil
+                if A.suite then A.suite.historyRows=nil end
+                if not quiet and A.FrameVisible(A.suite) and A.suite.tab=="History" then A.RefreshSuite() end
+                return
+            end
+            -- Merge incrementally; opening History never sorts the entire
+            -- market in a single click handler. Keep six quotes per variant.
+            for _=1,8 do
+                if job.left>n then
+                    job.rows,job.buffer=job.buffer,job.rows;job.width,job.left=job.width*2,1;break
+                end
+                if not job.write then
+                    job.mid=math.min(n,job.left+job.width-1);job.finish=math.min(n,job.left+2*job.width-1)
+                    job.a,job.b,job.write=job.left,job.mid+1,job.left
+                end
+                if job.b>job.finish or job.a<=job.mid and job.rows[job.a].seen>=job.rows[job.b].seen then
+                    job.buffer[job.write]=job.rows[job.a];job.a=job.a+1
+                else job.buffer[job.write]=job.rows[job.b];job.b=job.b+1 end
+                job.write=job.write+1
+                if job.write>job.finish then job.left,job.write=job.left+2*job.width,nil end
+            end
+        end
+    end
+end

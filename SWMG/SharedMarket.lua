@@ -1,0 +1,94 @@
+local _, A = ...
+local M=A.Market
+function A.MarketGroup(scope)
+    if type(scope)~="string" or scope:find("?",1,true) then return end
+    local region,realm,faction,guid=scope:match("^([^/]+)/([^/]+)/([^/]+)/([^/]+)$")
+    if not region or not guid then return end
+    return region.."/"..realm.."/"..faction
+end
+function A.SameMarketScope(scope)
+    local group=A.MarketGroup(M.scope)
+    return scope==M.scope or group and group==A.MarketGroup(scope) or false
+end
+function A.CharacterLabel(scope)
+    local state=A.db.features and A.db.features[scope]
+    return state and state.characterName or scope and scope:match("([^/]+)$") or "Unknown character"
+end
+function A.ScanIdentity(record)
+    -- Keep local numeric selections compatible with existing saved UI state.
+    if not record.ownerScope or record.ownerScope==M.scope then return record.id end
+    return record.ownerScope.."#"..record.id
+end
+function A.SharedArchive()
+    local own=A.InitScanArchive();if not own then return end
+    local scopes={[M.scope]=true}
+    for scope in pairs(A.db.scanArchive or {}) do if A.SameMarketScope(scope) then scopes[scope]=true end end
+    for scope in pairs(A.db.scans or {}) do if A.SameMarketScope(scope) then scopes[scope]=true end end
+    local names={};for scope in pairs(scopes)do names[#names+1]=scope end;table.sort(names)
+    if #names==1 then return own end
+    local sources,signature={},{}
+    for _,scope in ipairs(names)do
+        local archive=scope==M.scope and own or A.InitScanArchive(scope)
+        sources[#sources+1]=archive
+        signature[#signature+1]=scope..":"..tostring(archive.scans)..":"..#archive.scans
+    end
+    local sig=table.concat(signature,"|")..":"..(A.archiveRevision or 0)..":"..select(4,GetBuildInfo())
+    local old=A.sharedArchive
+    if old and old.signature==sig and old.scope==M.scope then return old end
+    local view={scans={},signature=sig,scope=M.scope}
+    local seen,interface={},select(4,GetBuildInfo())
+    for _,source in ipairs(sources)do for _,record in ipairs(source.scans)do
+        if not seen[record] and record.interface==interface and record.meta.status~="Running" then
+            seen[record]=true;view.scans[#view.scans+1]=record
+        end
+    end end
+    table.sort(view.scans,function(a,b)
+        local x,y=a.meta.completedAt or a.meta.startedAt or 0,b.meta.completedAt or b.meta.startedAt or 0
+        if x~=y then return x<y end
+        if a.ownerScope~=b.ownerScope then return (a.ownerScope or "")<(b.ownerScope or "") end
+        return a.id<b.id
+    end)
+    A.sharedArchive=view;return view
+end
+function A.LiveHistorySources()
+    local interface=select(4,GetBuildInfo())
+    local cache=A.liveHistorySourceCache
+    local valid=cache and cache.scope==M.scope and cache.own==M.history and cache.interface==interface
+    local count=0
+    -- Validate membership without allocating per-character tables every frame.
+    -- Quotes remain live references; replacing a history or changing client/
+    -- realm/faction eligibility immediately rebuilds the source list.
+    for scope,h in pairs(A.db.history or {})do
+        local state=A.db.features and A.db.features[scope]
+        local version=A.db.historyInterfaces and A.db.historyInterfaces[scope] or state and state.interface
+        if scope~=M.scope and A.SameMarketScope(scope) and version==interface then
+            count=count+1
+            if not cache or cache.members[scope]~=h then valid=false end
+        end
+    end
+    if valid and cache.count==count then return cache.rows end
+    local result,seen={},{}
+    local members={}
+    local function add(scope,h)
+        if h and not seen[h] then result[#result+1]={scope=scope,history=h};seen[h]=true end
+    end
+    for scope,h in pairs(A.db.history or {})do
+        local state=A.db.features and A.db.features[scope]
+        local version=A.db.historyInterfaces and A.db.historyInterfaces[scope] or state and state.interface
+        if scope~=M.scope and A.SameMarketScope(scope) and version==interface then members[scope]=h;add(scope,h) end
+    end
+    table.sort(result,function(a,b)return a.scope<b.scope end)
+    -- At equal timestamps the current character's live check wins ties.
+    add(M.scope,M.history)
+    A.liveHistorySourceCache={scope=M.scope,own=M.history,interface=interface,count=count,members=members,rows=result}
+    return result
+end
+function A.OnLiveQuote(key)
+    local c=A.archiveIndex;if not c then return end
+    c.liveRows=c.liveRows or {};c.liveKeys=c.liveKeys or {}
+    c.liveRows[A.Key(key)]=true
+    c.expires=math.min(c.expires or math.huge,time()+A.HISTORY_SECONDS+1)
+    local k=key.itemID..":"..(key.itemSuffix or 0);local old=c.liveKeys[k]
+    if old==nil then c.liveKeys[k]=M.CopyKey(key)
+    elseif old~=false and A.Key(old)~=A.Key(key)then c.liveKeys[k]=false end
+end

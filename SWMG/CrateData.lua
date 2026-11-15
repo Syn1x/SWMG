@@ -1,0 +1,36 @@
+-- Factual catalogue checked 2026-11-14; see THIRD-PARTY-NOTICES.txt.
+-- Favor is the repeatable base reward. Unknown rewards remain nil.
+local _,A=...
+A.CrateDataVersion="2026-11-14"
+A.Crates={
+    {id=248682,name="Apprentice Herbs",tier="Apprentice",quality=1,minLevel=10,favor=5,fills={{id=2447,name="Peacebloom",quantity=20},{id=765,name="Silverleaf",quantity=20},{id=2449,name="Earthroot",quantity=10},{id=785,name="Mageroyal",quantity=10},{id=2450,name="Briarthorn",quantity=10}}},
+    {id=248683,name="Apprentice Ore",tier="Apprentice",quality=1,minLevel=10,favor=5,fills={{id=2770,name="Copper Ore",quantity=20},{id=2771,name="Tin Ore",quantity=20}}},
+    {id=248684,name="Apprentice Textiles",tier="Apprentice",quality=1,minLevel=10,favor=5,fills={{id=2589,name="Linen Cloth",quantity=40},{id=2318,name="Light Leather",quantity=20}}},
+    {id=248685,name="Apprentice Curiosities",tier="Apprentice",quality=1,minLevel=10,favor=5,fills={{id=10940,name="Strange Dust",quantity=20},{id=10939,name="Greater Magic Essence",quantity=4},{id=10978,name="Small Glimmering Shard",quantity=6},{id=11084,name="Large Glimmering Shard",quantity=2}}},
+    {id=248686,name="Journeyman Herbs",tier="Journeyman",quality=1,minLevel=10,favor=10,fills={{id=3820,name="Stranglekelp",quantity=10},{id=2453,name="Bruiseweed",quantity=10},{id=3355,name="Wild Steelbloom",quantity=10},{id=3369,name="Grave Moss",quantity=10},{id=3356,name="Kingsblood",quantity=10}}},
+    {id=248687,name="Journeyman Ore",tier="Journeyman",quality=1,minLevel=10,favor=10,fills={{id=2775,name="Silver Ore",quantity=10},{id=2772,name="Iron Ore",quantity=20}}},
+    {id=248688,name="Journeyman Textiles",tier="Journeyman",quality=1,minLevel=10,favor=10,fills={{id=2592,name="Wool Cloth",quantity=20},{id=4306,name="Silk Cloth",quantity=40},{id=2319,name="Medium Leather",quantity=20}}},
+    {id=248689,name="Journeyman Curiosities",tier="Journeyman",quality=1,minLevel=10,favor=10,fills={{id=11083,name="Soul Dust",quantity=20},{id=11082,name="Greater Astral Essence",quantity=4},{id=11138,name="Small Glowing Shard",quantity=6},{id=11139,name="Large Glowing Shard",quantity=2}}},
+    {id=248690,name="Earthly Expert Herbs",tier="Expert",quality=1,minLevel=20,favor=15,fills={{id=3357,name="Liferoot",quantity=20},{id=3818,name="Fadeleaf",quantity=10},{id=3821,name="Goldthorn",quantity=10},{id=3358,name="Khadgar's Whisker",quantity=10}}},
+    {id=248691,name="Flowering Expert Herbs",tier="Expert",quality=1,minLevel=20,favor=15,fills={{id=3819,name="Wintersbite",quantity=10},{id=4625,name="Firebloom",quantity=10},{id=8831,name="Purple Lotus",quantity=20},{id=8836,name="Arthas' Tears",quantity=10}}},
+    {id=248692,name="Expert Ore",tier="Expert",quality=1,minLevel=20,favor=15,fills={{id=2776,name="Gold Ore",quantity=10},{id=3858,name="Mithril Ore",quantity=20}}},
+    {id=248693,name="Expert Textiles",tier="Expert",quality=1,minLevel=20,favor=15,fills={{id=4338,name="Mageweave Cloth",quantity=40},{id=4234,name="Heavy Leather",quantity=20}}},
+    {id=248694,name="Expert Curiosities",tier="Expert",quality=1,minLevel=20,favor=15,fills={{id=11137,name="Vision Dust",quantity=20},{id=11135,name="Greater Mystic Essence",quantity=4},{id=11177,name="Small Radiant Shard",quantity=6},{id=11178,name="Large Radiant Shard",quantity=2}}},
+    {id=248695,name="Earthly Artisan Herbs",tier="Artisan",quality=1,minLevel=35,favor=nil,fills={{id=13464,name="Golden Sansam",quantity=10},{id=8838,name="Sungrass",quantity=20},{id=8839,name="Blindweed",quantity=10},{id=8845,name="Ghost Mushroom",quantity=10},{id=8846,name="Gromsblood",quantity=10}}},
+    {id=248696,name="Flowering Artisan Herbs",tier="Artisan",quality=1,minLevel=35,favor=nil,fills={{id=13463,name="Dreamfoil",quantity=20},{id=13465,name="Mountain Silversage",quantity=20},{id=13466,name="Plaguebloom",quantity=20},{id=13467,name="Icecap",quantity=20}}},
+    {id=248697,name="Artisan Ore",tier="Artisan",quality=1,minLevel=35,favor=nil,fills={{id=7911,name="Truesilver Ore",quantity=10},{id=10620,name="Thorium Ore",quantity=20},{id=11370,name="Dark Iron Ore",quantity=20}}},
+    {id=248698,name="Artisan Textiles",tier="Artisan",quality=1,minLevel=35,favor=nil,fills={{id=14047,name="Runecloth",quantity=40},{id=4304,name="Thick Leather",quantity=20},{id=8170,name="Rugged Leather",quantity=20}}},
+    {id=248699,name="Artisan Curiosities",tier="Artisan",quality=1,minLevel=35,favor=nil,fills={{id=11176,name="Dream Dust",quantity=20},{id=11175,name="Greater Nether Essence",quantity=4},{id=14343,name="Small Brilliant Shard",quantity=6},{id=14344,name="Large Brilliant Shard",quantity=2}}},
+    {id=248702,name="Apprentice Fabrics",tier="Apprentice",quality=2,minLevel=10,favor=10,fills={{id=4231,name="Cured Light Hide",quantity=2},{id=2996,name="Bolt of Linen Cloth",quantity=20}}},
+    {id=248703,name="Apprentice Ingots",tier="Apprentice",quality=2,minLevel=10,favor=10,fills={{id=2840,name="Copper Bar",quantity=20},{id=3576,name="Tin Bar",quantity=20},{id=2841,name="Bronze Bar",quantity=10}}},
+    {id=248704,name="Apprentice Parts",tier="Apprentice",quality=2,minLevel=10,favor=10,fills={{id=4359,name="Handful of Copper Bolts",quantity=16},{id=4361,name="Copper Tube",quantity=16},{id=4363,name="Copper Modulator",quantity=4}}},
+    {id=248705,name="Journeyman Fabrics",tier="Journeyman",quality=2,minLevel=10,favor=20,fills={{id=2997,name="Bolt of Woolen Cloth",quantity=6},{id=4305,name="Bolt of Silk Cloth",quantity=10},{id=4233,name="Cured Medium Hide",quantity=2}}},
+    {id=248706,name="Journeyman Ingots",tier="Journeyman",quality=2,minLevel=10,favor=20,fills={{id=2842,name="Silver Bar",quantity=10},{id=3575,name="Iron Bar",quantity=20}}},
+    {id=248707,name="Journeyman Parts",tier="Journeyman",quality=2,minLevel=10,favor=20,fills={{id=4371,name="Bronze Tube",quantity=8},{id=4375,name="Whirring Bronze Gizmo",quantity=7},{id=4382,name="Bronze Framework",quantity=4},{id=10558,name="Gold Power Core",quantity=45}}},
+    {id=248708,name="Expert Fabrics",tier="Expert",quality=2,minLevel=20,favor=30,fills={{id=4339,name="Bolt of Mageweave",quantity=8},{id=4236,name="Cured Heavy Hide",quantity=2}}},
+    {id=248709,name="Expert Ingots",tier="Expert",quality=2,minLevel=20,favor=30,fills={{id=3860,name="Mithril Bar",quantity=20},{id=3859,name="Steel Bar",quantity=15},{id=3577,name="Gold Bar",quantity=10}}},
+    {id=248710,name="Expert Parts",tier="Expert",quality=2,minLevel=20,favor=30,fills={{id=4387,name="Iron Strut",quantity=8},{id=10559,name="Mithril Tube",quantity=5},{id=10560,name="Unstable Trigger",quantity=12},{id=10561,name="Mithril Casing",quantity=5}}},
+    {id=248711,name="Artisan Fabrics",tier="Artisan",quality=2,minLevel=35,favor=nil,fills={{id=14048,name="Bolt of Runecloth",quantity=8},{id=8172,name="Cured Thick Hide",quantity=2}}},
+    {id=248712,name="Artisan Ingots",tier="Artisan",quality=2,minLevel=35,favor=nil,fills={{id=11371,name="Dark Iron Bar",quantity=2},{id=6037,name="Truesilver Bar",quantity=10},{id=12359,name="Thorium Bar",quantity=20}}},
+    {id=248713,name="Artisan Parts",tier="Artisan",quality=2,minLevel=35,favor=nil,fills={{id=15994,name="Thorium Widget",quantity=5},{id=18631,name="Truesilver Transformer",quantity=5},{id=16000,name="Thorium Tube",quantity=2}}},
+}

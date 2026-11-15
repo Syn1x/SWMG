@@ -1,0 +1,83 @@
+# Development
+
+## Layout
+
+- `SWMG/`: runtime Lua, the manifest and third-party notices. This is the folder installed in the game.
+- `tests/`: offline Lua 5.1 regression suite and Python packaging checks.
+- `tools/`: optional catalogue regeneration tools; never loaded by the addon.
+- `docs/`: contributor and release guidance.
+- `branding/`: project artwork.
+- `build.py`: release manifest validation and deterministic ZIP packaging.
+- `work/`, `backups/`, `dist/`: local scratch data, backups and build outputs; ignored by Git and excluded from the addon ZIP.
+
+The local workspace's historical directory name has no effect on the installed addon name. Public packages always contain a single `SWMG/` root. Do not publish local saved-data replays or development history.
+
+## Module map
+
+The TOC is the authoritative load order. All runtime modules receive the same addon namespace as their second vararg. Initialization belongs in `Main.lua`, which loads last.
+
+| Responsibility | Main modules |
+| --- | --- |
+| DE data and valuation | DisenchantData, Overrides, Engine, Inventory, DEBatch |
+| Auction transport and scans | Scanner, Market, SharedMarket, ListRefresh |
+| Saved observations and prices | ArchiveStorage, Snapshot, DECache, DEPreview, SavedMarket, HistoryIndex |
+| Quotes, orders and trade confirmation | Trading, CraftShopping, SellingQueue, Reposting |
+| Crafting models and catalogue | Crafting, Professions, RecipeCatalogue, CraftCatalogue, CraftDE |
+| Recipe/Favor/writ/crate comparisons | RecipeDiscovery, FavorRecipes, Writs, Crates, FirstAid |
+| Inventory, accounts and accounting | Inventory, Ledger, Accounts, Mailbox, VendorTrade |
+| Scheduling and derived views | Performance, Preload, Workflow, Home, MarketInsights |
+| Integration and presentation | Integration, Windowing, DisenchantUI, SuiteUI, EnhancedUI, ProfessionUI, WorkflowUI, HomeUI, AccountUI |
+| Bundled factual datasets | BuiltinRecipes, FavorData, WritData, CrateData |
+
+The flat runtime directory keeps WoW packaging and TOC references simple. Domain boundaries matter more than adding folders. Some UI builders are large; extract a cohesive component when changing it, rather than splitting files mechanically.
+
+## Contracts to preserve
+
+- `A.GetBaseYields` owns baseline/custom yield data. `A.GetYields` applies learned-sample policy and falls back to the base provider.
+- Money values are integer copper where transactions require exact amounts; starting-price estimates must not be mislabeled as verified unit quotes.
+- Unknown prices are not zero. Do not turn missing inputs into profit.
+- Saved-price analysis must not silently start live auction searches.
+- Price changes invalidate derived views through existing revision keys. Reuse cached results and the bounded background scheduler.
+- Trading records success only after the relevant native confirmation. Preserve protected-click requirements, quote limits and stale-result guards.
+- `ForeverDisenchantDB`, historical frame names, skin registrations and profile identifiers remain compatibility keys. Visible branding is SWMG.
+- Never include account saves, captured auction snapshots, credentials, temporary mocks or local install paths in a release.
+
+## Test
+
+Python 3.9+ and Lua 5.1 or LuaJIT are required. No third-party Python packages are needed.
+
+```text
+python -B tests/run.py --lua lua5.1
+python -B tests/test_build.py
+```
+
+On Windows, a compatible Lua 5.1 DLL can be used instead:
+
+```text
+python -B tests/run.py --lua-dll "path/to/lua51.dll"
+```
+
+The local runner also detects the existing OBS Lua DLL when no runtime argument is supplied. Tests emulate client APIs; they do not replace in-game checks.
+
+An optional `--saved-variables PATH` performs a read-only replay of an existing save. Keep the input and generated fixtures private. Very large saves may exceed Lua 5.1's single-function constant limit; local replay utilities can normalize them before use.
+
+## Build
+
+```text
+python -B build.py
+```
+
+The TOC version determines `dist/SWMG-VERSION.zip`. The builder rejects missing/unlisted Lua modules, duplicate manifest entries, unsafe paths, BOMs and a missing changelog entry. It includes only TOC modules, the manifest and explicit documentation/license files. Archive order and timestamps are stable; hashes are written beside the ZIP.
+
+## Catalogue maintenance
+
+Normal builds use checked-in Lua datasets, with no network access or external-addon dependency. Regeneration is separate:
+
+- `tools/bundle-recipes.py --source PATH --lua-dll PATH`: pinned OneForAll 6.2.1 profession snapshot.
+- `tools/build-favor-data.py --source PATH --data-dir PATH --lua-dll PATH`: pinned recipe source plus captured commerce catalogue. A previously captured recipe JSON can replace `--source`/`--lua-dll` with `--recipe-json PATH`.
+- `tools/build-writ-data.py --source PATH`: directory containing factual writ JSON, levels JSON and the original source hash input.
+- `tools/build-crate-data.py --source PATH`: captured favor.js containing the factual crate records.
+
+Use `--output` to generate a review copy where supported. Review dataset diffs, provenance and tests before replacing bundled data. Never erase unrelated notices when refreshing one dataset. Public source attribution is maintained in `SWMG/THIRD-PARTY-NOTICES.txt`.
+
+The recipe tools deliberately reject other OneForAll versions. Regeneration requires the pinned 6.2.1 source snapshot or the documented captured input; installing a newer OneForAll does not update SWMG's bundled data.
