@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.130-alpha
+
+- Restore saved character professions and learned recipes without reopening the profession window. Partial legacy profession lists can no longer hide previously imported professions; explicit unlearned data still applies.
+- Detect available profession names and skill ranks at login. Check known recipe spells and recipe data in small background slices, using exact client ingredients, saved imports or the built-in catalogue.
+- Recheck after spellbook changes and once after delayed login data. Only client-confirmed recipes are marked learned; unavailable data never erases saved ownership, and linked/NPC profession data is excluded.
+- Reuse saved market prices and refresh crafting views when learned recipes are found. No profession windows or market scans are opened automatically.
+
 ## 0.9.129-alpha
 
 - Fix cancellation waits shared by single-auction and undercut-batch actions. Handle cancellation receipts without an ID and formatted removal notifications, while checking IDs when supplied.

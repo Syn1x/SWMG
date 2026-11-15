@@ -27,15 +27,19 @@ local function currentProfession()
     return professionName(call(GetTradeSkillLine))
 end
 A.CurrentCraftingProfession=currentProfession
+function A.CanReadOwnRecipes()
+    return not foreignProfession() and not call(C_TradeSkillUI and C_TradeSkillUI.IsDataSourceChanging)
+end
 local function ownProfessions()
     local names, ids, ranks, rankIDs, readable = {}, {}, {}, {}, false
-    local absentNames,absentIDs,liveRanks,complete={},{},{},false
+    local absentNames,absentIDs,liveRanks,details,complete={},{},{},{},false
     local function remember(name,id,rank)
         name=professionName(name)
         if name and type(rank)=="number" and rank>=0 and rank<1e8 then
             readable=true
             if rank>0 then
                 names[name],ranks[name],liveRanks[name]=true,rank,rank
+                details[name]={name=name,id=id or details[name] and details[name].id,rank=rank}
                 if id then ids[id],rankIDs[id]=true,rank end
             else absentNames[name]=true;if id then absentIDs[id]=true end end
             return true
@@ -90,14 +94,14 @@ local function ownProfessions()
     for name,info in pairs(state and state.professionInfo or {}) do
         local rank,id=info.rank,info.id
         if type(rank)=="number" and rank>0 and rank<1e8
-            and not absentNames[name] and not absentIDs[id] and (not complete or names[name] or ids[id]) then
+            and not absentNames[name] and not absentIDs[id] then
             local known=ranks[name] or rankIDs[id] or rank
             names[name],ranks[name],readable=true,known,true
             if id then ids[id],rankIDs[id]=true,known end
         end
     end
     return readable and {names=names,ids=ids,ranks=ranks,rankIDs=rankIDs,
-        absentNames=absentNames,absentIDs=absentIDs,liveRanks=liveRanks,complete=complete} or nil
+        absentNames=absentNames,absentIDs=absentIDs,liveRanks=liveRanks,details=details,complete=complete} or nil
 end
 local function activeRecipe(recipe, professions)
     if recipe.ownerVerified ~= true then return false end
@@ -129,6 +133,18 @@ function A.RefreshCraftingSkills()
     local professions = ownProfessions()
     if professions then
         local state=A.FeatureState()
+        state.professionInfo=state.professionInfo or {}
+        for name,detail in pairs(professions.details or {})do
+            if detail.id or name=="Enchanting" or A.BuiltinRecipes and A.BuiltinRecipes[name] then
+                local info=state.professionInfo[name]
+                if not info then
+                    state.professionInfo[name]={name=name,id=detail.id,rank=detail.rank,at=time()}
+                else
+                    if info.rank~=detail.rank or detail.id and info.id~=detail.id then info.at=time() end
+                    info.rank,info.id=detail.rank,detail.id or info.id
+                end
+            end
+        end
         for _,field in ipairs({"recipes","recipeBook"}) do for _,recipe in pairs(state[field] or {}) do
             if recipe.ownerVerified and not activeRecipe(recipe, professions) then recipe.ownerVerified,recipe.learned=false,false end
         end end

@@ -164,6 +164,7 @@ local function armor(id, level, quality)
         subclassID = 1, equipLoc = 'INVTYPE_CHEST', bindType = 2, expansionID = 0, name = 'Armor', link = 'item:101'}
 end
 local function reset()
+    A.Profession.knownRecipeSync=nil
     A.Market.cancelReceiptGuard=nil
     A.Market.cancelledStock,A.Market.craftAuctionStock=nil,nil
     A.purchaseRevision=0
@@ -1244,6 +1245,7 @@ assert(loadfile('tests/profit_receipts.lua'))(featureHarness)
 assert(loadfile('tests/sale_alerts.lua'))(featureHarness)
 assert(loadfile('tests/list_refresh.lua'))(featureHarness)
 assert(loadfile('tests/recipe_persistence.lua'))(featureHarness)
+assert(loadfile('tests/profession_autoload.lua'))(featureHarness)
 assert(loadfile('tests/price_refresh.lua'))(featureHarness)
 assert(loadfile('tests/trade_progress.lua'))(featureHarness)
 assert(loadfile('tests/trade_updates.lua'))(featureHarness)

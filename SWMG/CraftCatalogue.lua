@@ -17,7 +17,7 @@ function A.CraftCatalogueVisible()
     return A.suite and A.suite.tab == "Crafting" and A.FrameVisible(A.suite)
 end
 function A.CraftNeedsImport(summary,preparing)
-    return not preparing and not A.RecipeDiscovery() and A.FeatureState().filters.craftAccess=="This character"
+    return not preparing and not P.knownRecipeSync and not A.RecipeDiscovery() and A.FeatureState().filters.craftAccess=="This character"
         and summary~=nil and summary.learned==0
 end
 function A.CraftResultFiltersHideRows(summary,preparing)
@@ -40,6 +40,9 @@ function A.ClearCraftResultFilters()
     return true
 end
 function A.CraftingEmptyText(summary,preparing)
+    if P.knownRecipeSync and summary and summary.learned==0 and A.FeatureState().filters.craftAccess=="This character" then
+        return "Checking this character's learned recipes in the background..."
+    end
     local text=P:RecipeEmptyText(summary,preparing,"Crafting")
     if preparing or not summary or summary.recipes==0 then return text end
     local filters=A.FeatureState().filters

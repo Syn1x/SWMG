@@ -159,6 +159,7 @@ for _, event in ipairs({"TRADE_SKILL_CRAFT_BEGIN", "TRADE_SKILL_ITEM_CRAFTED_RES
 for _, event in ipairs({"UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED"}) do pcall(frame.RegisterEvent, frame, event) end
 for _, event in ipairs({"AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "AUCTION_HOUSE_BROWSE_FAILURE"}) do pcall(frame.RegisterEvent, frame, event) end
 for _, event in ipairs({"ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN"}) do pcall(frame.RegisterEvent, frame, event) end
+pcall(frame.RegisterEvent, frame, "SPELLS_CHANGED")
 pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_POST_ERROR")
 pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_SHOW_NOTIFICATION")
 pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION")
@@ -225,6 +226,7 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
         A.Profession:State()
         A.UseLatestMarketScan()
         A.RefreshCraftingSkills()
+        A.Profession:QueueKnownRecipes()
         A.CaptureInventory(false)
         A.InstallTooltips()
         A.RegisterSkin()
@@ -247,6 +249,7 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
         or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then A.QueueRecipeImport(event)
     elseif event == "NEW_RECIPE_LEARNED" then A.Profession:LearnRecipe(arg); A.QueueRecipeImport(event)
     elseif event == "SKILL_LINES_CHANGED" then A.RefreshCraftingSkills()
+    elseif event == "SPELLS_CHANGED" then A.Profession:QueueKnownRecipes(true)
     elseif event == "AUCTION_HOUSE_SHOW" then
         A.ahOpen = true
         A.Market.ownedDirty={db=A.db,scope=A.Market.scope}
@@ -303,7 +306,7 @@ frame:SetScript("OnUpdate", function(_, delta)
             if names and names.head<=names.tail then A.WarmItemNames() end
             if A.metadataRefreshPending then A.FlushMetadataRefresh() end
             local p=A.Profession
-            local professionWork=p.importJob or p.recipeSync and p.recipeSync.due or p.learnedRecipeJob or p.catalogue or p.metadata or p.craftRun or p.resale and not p.resale.done or p.TransferTick
+            local professionWork=p.knownRecipeSync or p.importJob or p.recipeSync and p.recipeSync.due or p.learnedRecipeJob or p.catalogue or p.metadata or p.craftRun or p.resale and not p.resale.done or p.TransferTick
             if professionWork or time()>=(p.nextReminder or 0) then
                 p:Tick()
                 if professionWork then A.uiRevision=(A.uiRevision or 0)+1 end

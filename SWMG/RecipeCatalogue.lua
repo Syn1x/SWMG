@@ -2,7 +2,8 @@ local _, A = ...
 local P = A.Profession
 
 -- The bundled snapshot is independent of other addons. Packed records are
--- decoded by bounded page/preload workers, never at login or into saved data.
+-- decoded by bounded page/preload workers. Login checks decode only recipes
+-- positively confirmed as learned by this character.
 function P:DERecipeSource()
     return type(A.BuiltinRecipes) == "table" and A.BuiltinRecipes or nil
 end

@@ -269,6 +269,7 @@ function P:Tick()
     if self.importJob then self.importJob.tick()
     elseif self.recipeSync and self.recipeSync.due then A.AutoRecipeImportTick() end
     self:LearnedRecipeTick()
+    self:KnownRecipesTick()
     self:MetadataTick()
     self:ResaleTick()
     if self.TransactionTick then self:TransactionTick() end
