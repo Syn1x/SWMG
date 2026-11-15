@@ -167,6 +167,7 @@ for _,event in ipairs({"QUEST_TURNED_IN","QUEST_ACCEPTED","QUEST_REMOVED","DAILY
 local tradeReceipts={COMMODITY_PURCHASE_SUCCEEDED=true,AUCTION_HOUSE_AUCTION_CREATED=true,
     AUCTION_CANCELED=true,AUCTION_HOUSE_PURCHASE_COMPLETED=true,ITEM_PURCHASED=true,CHAT_MSG_SYSTEM=true}
 frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
+    if A.persistenceBlocked then return end
     if event == "AUCTION_HOUSE_SHOW_NOTIFICATION" or event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then
         if A.db then
             A.Market:TradeEvent(event,arg,arg2,arg3)
@@ -195,8 +196,7 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
     if A.db and A.LearningEvent then A.LearningEvent(event, arg, arg2, arg3) end
     if event=="QUEST_TURNED_IN" or event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="DAILY_QUESTS_RESET" or event=="PLAYER_LEVEL_UP"then A.WritQuestChanged(event,arg)end
     if event == "ADDON_LOADED" and arg == addonName then
-        ForeverDisenchantDB = ForeverDisenchantDB or {}
-        A.db = ForeverDisenchantDB
+        if not A.RestoreSavedData() then return end
         A.db.settings, A.db.priceCaps = A.db.settings or {}, A.db.priceCaps or {}
         for key, value in pairs(A.Defaults) do
             local saved = A.db.settings[key]
@@ -233,6 +233,7 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
     elseif event == "PLAYER_LOGOUT" then
         A.SaveWindowGeometry(A.auctionFloat); A.SaveWindowGeometry(A.professionHost)
         A.Scanner:Stop("Logout / reload"); A.CaptureInventory(false); A.PrunePriceHistory(true)
+        A.PersistSavedData()
     elseif event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then A.RelayoutWindows()
     elseif event == "BAG_UPDATE_DELAYED" then
         A.CaptureInventory(false); if A.bankOpen then A.CaptureInventory(true) end
@@ -285,6 +286,7 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
 end)
 local elapsed, refresh = 0, 0
 frame:SetScript("OnUpdate", function(_, delta)
+    if A.persistenceBlocked then return end
     -- Receipt timeouts must run even if optional saved-data work fails.
     if A.db and A.Market.pending then A.Market:TradeTick() end
     A.BackgroundTick()

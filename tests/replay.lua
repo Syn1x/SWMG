@@ -5,7 +5,7 @@ setfenv(loader, sandbox); loader()
 local A, M = T.A, T.M
 T.reset(); time = os.time
 A.BuiltinRecipes = T.builtinRecipes
-A.db = assert(sandbox.ForeverDisenchantDB, 'SavedVariables table not found')
+A.db = A.DecodeSavedData(assert(sandbox.ForeverDisenchantDB, 'SavedVariables table not found'))
 local chosen, stamp
 for scope, archive in pairs(A.db.scanArchive or {}) do
     for _, record in ipairs(archive.scans or {}) do

@@ -60,6 +60,8 @@ Replace the `SWMG` addon folder with the new release while WoW is closed. Keep y
 
 The internal saved-data variable remains `ForeverDisenchantDB` for compatibility. The game saves it in the account's `SavedVariables/SWMG.lua`; these personal files are never included in releases.
 
+Large saves use versioned data chunks so scan history cannot exceed Lua's limit on constants in a saved file. This preserves exact values and the existing 90-day retention window. Readable older saves migrate on logout. Keep backups before downgrading: versions before 0.9.131 cannot read the new format.
+
 For an old installation still named `ForeverDisenchant`: close WoW, back up its addon and saved files, and copy each account's `ForeverDisenchant.lua` save to `SWMG.lua` only if an SWMG save does not already exist. Install the new SWMG folder and disable the old addon. Restart the client.
 
 ## License, feedback and credits

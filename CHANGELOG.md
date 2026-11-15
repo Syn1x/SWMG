@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.131-alpha
+
+- Prevent large saved databases from exceeding the Lua compiler constant limit and appearing to reset market prices, history and character data after a restart. Save the database as versioned typed-data chunks instead of one large literal table.
+- Preserve full scan history, exact prices, character recipes and settings. Existing readable saves migrate automatically on logout; the 90-day retention policy is unchanged.
+- Validate stored data before initialization and preserve the previous snapshot if decoding or encoding fails. Stored text is never evaluated as Lua code.
+
 ## 0.9.130-alpha
 
 - Restore saved character professions and learned recipes without reopening the profession window. Partial legacy profession lists can no longer hide previously imported professions; explicit unlearned data still applies.
