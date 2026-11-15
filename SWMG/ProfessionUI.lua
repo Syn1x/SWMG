@@ -356,7 +356,7 @@ function P:Detail(row, v)
                 "Output: "..q.quantity.." | Required level: "..(q.item.requiredLevel or "unknown"),
                 (row.recipe.profession or "Profession").." | Skill "..(skill or "unknown"),
                 A.ValueText(self:DECrafterText(row),access and access.currentRecipe and "positive" or access and next(access.alts) and "value" or "warning",true),
-                "Profit chance 5 / 10 / 20: "..self:CraftDEBatchCell(row,true),
+                "Profit chance 1 / 5 / 10: "..self:CraftDEBatchCell(row,true),
                 tostring(q.deSource).." | "..A.PriceAge(q.priceAt),
                 q.deSource=="Classic estimate" and "Drop chances unverified on Forever." or "Expected results; individual drops vary.",
             }
@@ -385,7 +385,7 @@ function P:Detail(row, v)
             lines[#lines+1] = material.quantity .. " x " .. A.ItemLabel(material, material.name or A.ResolveName(material.key))
                 .. " | " .. A.ValueText(money(material.cost), "cost", material.cost)
         end
-        lines[#lines + 1] = v.detailsExpanded and self:CraftDEBatchText(row) or ("Profit chance 5 / 10 / 20: "..self:CraftDEBatchCell(row,true))
+        lines[#lines + 1] = v.detailsExpanded and self:CraftDEBatchText(row) or ("Profit chance 1 / 5 / 10: "..self:CraftDEBatchCell(row,true))
         for _, part in ipairs(q.breakdown or {}) do
             lines[#lines + 1] = A.ItemLabel({itemID = part.id, name = A.Materials[part.id]})
                 .. ": " .. A.ValueText(part.chance and string.format("%.1f%% per DE", part.chance * 100) or "chance unknown", "value", part.chance)
@@ -819,11 +819,11 @@ function A.BuildProfessionPanel(parent)
     v.amountHeading = label(v, "Amount / value", 340, -152, 150)
     v.statusHeading = label(v, "Status", 505, -152, 165)
     v.profitHeading = label(v, A.ValueText("Profit / craft", "positive", true), 470, -152, 100); v.profitHeading:Hide()
-    v.batchHeading = label(v, "Odds 5/10/20", 580, -152, 90); v.batchHeading:Hide()
+    v.batchHeading = label(v, "Odds 1/5/10", 580, -152, 90); v.batchHeading:Hide()
     v.batchHelp = CreateFrame("Frame", nil, v); v.batchHelp:SetPoint("TOPLEFT", 580, -150); v.batchHelp:SetSize(90, 24); v.batchHelp:EnableMouse(true); v.batchHelp:Hide()
     v.batchHelp:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:ClearLines(); GameTooltip:AddLine("Profit chance by craft batch", .4, 1, .7)
-        GameTooltip:AddLine("Profit chance for 5, 10 and 20 crafts, rounded down. Counts all output items using the recipe minimum. Hover a row for batch costs, expected profit and probability ranges. These are batch choices, not minimum craft counts. ? means unavailable or imprecise odds.", 1, 1, 1, true)
+        GameTooltip:AddLine("Profit chance for 1, 5 and 10 crafts, rounded down. Counts all output items using the recipe minimum. Hover a row for batch costs, expected profit and probability ranges. These are batch choices, not minimum craft counts. ? means unavailable or imprecise odds.", 1, 1, 1, true)
         GameTooltip:AddLine("... = calculating; -- = insufficient drop or recipe data. Classic drop chances are unverified on Forever.", .7, .7, .7, true)
         GameTooltip:Show()
     end)
@@ -1027,7 +1027,7 @@ function A.RefreshProfessions()
     v.amountHeading:SetText(crates and A.ValueText("Crate cost","cost",true) or writs and A.ValueText("Total cost","cost",true) or comparison and A.ValueText("Cost / craft", "cost", true) or titles[1])
     v.statusHeading:SetText(forged and A.ValueText("Favor value*","cost",true) or crates and A.ValueText("Fill cost","cost",true) or firstAid and A.ValueText("Vendor / craft","value",true) or writs and A.ValueText("Rep","positive",true) or craftDE and A.ValueText("Net DE / craft", "value", true) or titles[2])
     v.profitHeading:SetText(forged and A.ValueText("Rep","positive",true) or crates and A.ValueText("Favor","positive",true) or writs and A.ValueText("Cost / rep","cost",true) or A.ValueText("Profit / craft","positive",true))
-    v.batchHeading:SetText(forged and A.ValueText("Est. cost/rep","cost",true) or crates and A.ValueText("Cost / favor","cost",true) or firstAid and "Skill" or writs and "Status" or "Odds 5/10/20")
+    v.batchHeading:SetText(forged and A.ValueText("Est. cost/rep","cost",true) or crates and A.ValueText("Cost / favor","cost",true) or firstAid and "Skill" or writs and "Status" or "Odds 1/5/10")
     if writs and not crates and not P:WritSettings().available then v.batchHeading:SetText("Available in")end
     local selectedIndex
     if v.selected then

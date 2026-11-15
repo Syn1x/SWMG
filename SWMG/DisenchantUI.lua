@@ -81,11 +81,11 @@ function A.RefreshDEBatchUI(row, model)
     if model.pending or model.oddsPending then view.plan:SetText("Calculating batch profit chances locally...")
     elseif model.margin<=0 then view.plan:SetText("No profitable average at this price. Buying more cannot make the average positive.")
     else view.plan:SetText("Positive expected profit starts with one item; individual drops can still lose money.\nCompare the chance of finishing each batch above its total cost.") end
-    for i,quantity in ipairs({5,10,20})do
+    for i,quantity in ipairs(A.DEBatchSizes)do
         local q=A.DEBatchQuote(model,quantity)
         local odds="Chance of profit: "..((model.pending or model.oddsPending) and "calculating..." or A.DEBatchChanceText(q))
-        view.cards[i]:SetText(q and string.format("%d items  |  Buy cost %s\nAverage profit: %s\n%s",
-            q.quantity,A.MoneyText(q.cost,"cost"),A.MoneyText(q.profit,"profit"),
+        view.cards[i]:SetText(q and string.format("%d %s  |  Buy cost %s\nAverage profit: %s\n%s",
+            q.quantity,q.quantity==1 and "item" or "items",A.MoneyText(q.cost,"cost"),A.MoneyText(q.profit,"profit"),
             A.ValueText(odds,(model.pending or model.oddsPending) and "muted" or "value",(model.pending or model.oddsPending) or q.chance)) or A.WarningText("Batch exceeds planning limit"))
     end
     view.note:SetText((model.samples and ("Observed model: "..model.samples.." DEs; rare outcomes may be missing. ")
@@ -112,7 +112,7 @@ local function buildBatchPanel(panel)
         if A.selected then A.ShowDetails(A.selected,panel.offset) end
     end)
     A.HelpTip(panel.batchButton,"How many should I buy?",
-        "Profit already weights each material by its drop chance and quantity. Compare modeled profit chances for 5, 10 and 20 items; these are choices, not minimum purchases. Details include numerical probability ranges. No purchases or auction searches are sent.")
+        "Profit already weights each material by its drop chance and quantity. Compare modeled profit chances for 1, 5 and 10 items; these are choices, not minimum purchases. Details include numerical probability ranges. No purchases or auction searches are sent.")
 end
 
 function A.ShowDetails(row, offset)
@@ -250,7 +250,7 @@ function A.BuildUI()
     f.progress = A.suite and A.suite.progress or A.CreateProgress(f, 20, -188, 995)
     local columns = {{"Item", 24, 178}, {"iLvl", 205, 32}, {"Qty", 240, 30},
         {"Buyout", 273, 88}, {"Net DE", 365, 88}, {"Profit", 457, 88}, {"Return", 550, 78},
-        {"Odds 5/10/20",638,118}}
+        {"Odds 1/5/10",638,118}}
     f.columns = {}
     for i,c in ipairs(columns) do
         local role = i == 4 and "cost" or i == 5 and "value" or (i == 6 or i == 7) and "positive"
@@ -259,8 +259,8 @@ function A.BuildUI()
     end
     f.batchHelp=CreateFrame("Frame",nil,f)
     f.batchHelp:SetPoint("TOPLEFT",638,-208);f.batchHelp:SetSize(118,20);f.batchHelp:EnableMouse(true)
-    A.HelpTip(f.batchHelp,"Profit chance: 5 / 10 / 20 items",
-        "Percent chance of positive total profit for batches of 5, 10 and 20 items, rounded down. Whole auction stacks round up. These are batch choices, not required purchases. Hover a row or open Batch plan for actual quantities and probability ranges. ... means calculating; -- means unknown drops; ? means odds unavailable or too imprecise. Classic drop chances are unverified on Forever.")
+    A.HelpTip(f.batchHelp,"Profit chance: 1 / 5 / 10 items",
+        "Percent chance of positive total profit for batches of 1, 5 and 10 items, rounded down. Whole auction stacks round up. These are batch choices, not required purchases. Hover a row or open Batch plan for actual quantities and probability ranges. ... means calculating; -- means unknown drops; ? means odds unavailable or too imprecise. Classic drop chances are unverified on Forever.")
     f.rows = {}
     for i = 1, ROWS do
         local row = CreateFrame("Button", nil, f)
@@ -285,9 +285,10 @@ function A.BuildUI()
                 GameTooltip:AddLine(A.ProfitText("Estimated profit: " .. A.Money(self.data.profit),self.data.profit), 1,1,1)
                 local model=self.data.deBatchModel
                 GameTooltip:AddLine("Profit chance by batch (not a minimum buy):",.9,.8,.45)
-                for _,n in ipairs({5,10,20}) do
+                for _,n in ipairs(A.DEBatchSizes) do
                     local q=model and A.DEBatchQuote(model,n)
-                    GameTooltip:AddLine((q and q.quantity or n).." items: "..((not model or model.pending or model.oddsPending)
+                    local count=q and q.quantity or n
+                    GameTooltip:AddLine(count..(count==1 and " item: " or " items: ")..((not model or model.pending or model.oddsPending)
                         and "calculating..." or A.DEBatchChanceText(q)),.7,.9,.8,true)
                 end
                 if self.data.savedEstimate then GameTooltip:AddLine("Saved starting ask; may be a bid. Verify current listings before buying.", 1, .75, .25, true) end

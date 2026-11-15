@@ -6,7 +6,7 @@ Shadow Wizard Money Gang is an auction house and professions addon built for WoW
 
 - Market scans, offline item searches, three months of price history and auction supply charts.
 - Buying, selling, configurable undercuts, undercut checks, auction cancellation and sale chat alerts.
-- Disenchant opportunities with material probabilities, expected returns and profit chances for batches of 5, 10 and 20.
+- Disenchant opportunities with material probabilities, expected returns and profit chances for batches of 1, 5 and 10.
 - Crafting and Craft -> DE comparisons for known recipes, alts and the built-in recipe catalogue.
 - Material purchasing with inventory reservations, per-material price limits and partial-fill handling.
 - Unlearned recipe discovery, Merchant's Favor recipe vendors and First Aid vendor-profit comparisons.

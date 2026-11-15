@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.127-alpha
+
+- Change Disenchant and Craft -> DE profit-chance choices from 5/10/20 to 1/5/10 across the lists, batch plans, details and tooltips.
+- Use shared batch sizes for the probability calculations and displays. Keep whole-stack rounding, recipe minimum outputs, fees, price buffers and unknown-drop handling.
+
 ## 0.9.126-alpha
 
 - Remove the permanent Enchanting tab beside Crafting. Professions keeps Crafting and Merchant\'s Favor as its main sections.

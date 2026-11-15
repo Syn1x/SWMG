@@ -47,18 +47,18 @@ end
 local function ready(q)
     local restore=mount({q});drain();restore();return P:CraftDEBatch(q,false)
 end
-test('craft batch column shows profit odds for five ten and twenty casts',function()
+test('craft batch column shows profit odds for one five and ten casts',function()
     reset();local q=row(1,1);local b=ready(q)
-    for i,count in ipairs({5,10,20})do
+    for i,count in ipairs({1,5,10})do
         local plan=b.quotes[i];eq(plan.crafts,count);eq(plan.quantity,count)
-        eq(plan.cost,1000*count);eq(plan.profit,1052*count);check(plan.chance>.8)
+        eq(plan.cost,1000*count);eq(plan.profit,1052*count);if count==1 then T.near(plan.chance,.6) else check(plan.chance>.8) end
     end
     eq(P:CraftDEBatchCell(q,false),A.DEBatchOddsCell(b.model))
     check(P:CraftDEBatchText(q):find('5 crafts / 5 DE items',1,true));eq(#T.calls(),0)
 end)
 test('craft odds include every item from fixed multiple outputs',function()
     reset();local q=row(3,3,3000);local b=ready(q)
-    for i,count in ipairs({5,10,20})do
+    for i,count in ipairs({1,5,10})do
         local plan=b.quotes[i];eq(plan.crafts,count);eq(plan.quantity,count*3)
         eq(plan.cost,3000*count);eq(plan.profit,3156*count);check(plan.chance>.8)
     end
@@ -66,8 +66,8 @@ test('craft odds include every item from fixed multiple outputs',function()
 end)
 test('variable recipe output uses the minimum without inventing a craft distribution',function()
     reset();local q=row(2.5,1);local b=ready(q)
-    check(b.variableOutput);eq(b.minimumOutput,1);eq(b.quotes[1].quantity,5)
-    eq(b.quotes[1].cost,5000);eq(b.quotes[1].profit,5260)
+    check(b.variableOutput);eq(b.minimumOutput,1);eq(b.quotes[1].quantity,1)
+    eq(b.quotes[1].cost,1000);eq(b.quotes[1].profit,1052)
     check(P:CraftDEBatchText(q):find('minimum 1 items',1,true));check(q.deProfit>1052)
 end)
 test('profitable average recipes still show negative batch projections at minimum output',function()
@@ -77,7 +77,7 @@ test('profitable average recipes still show negative batch projections at minimu
 end)
 test('loss-making crafts retain honest batch odds and negative expected batch profits',function()
     reset();local q=row(1,1,3000);check(q.deProfit<0);local b=ready(q)
-    for i,count in ipairs({5,10,20})do
+    for i,count in ipairs({1,5,10})do
         eq(b.quotes[i].profit,-948*count);check(b.quotes[i].chance>=0 and b.quotes[i].chance<.5)
     end
     check(b.quotes[3].chance<b.quotes[1].chance);check(P:CraftDEBatchCell(q,false):find('%%'))
@@ -96,12 +96,12 @@ test('unknown craft drop models withhold odds while tiny margins retain finite b
     reset();local original=A.ItemYields[101];A.ItemYields[101]={{id=10940,expected=2}}
     local q=row(1,1);eq(P:CraftDEBatchCell(q,true),'--')
     check(P:CraftDEBatchText(q):find('unknown',1,true));A.ItemYields[101]=original
-    q=row(1,1,2051);local b=ready(q);check(b.quotes[1].chance);eq(b.quotes[3].profit,20)
+    q=row(1,1,2051);local b=ready(q);check(b.quotes[1].chance);eq(b.quotes[3].profit,10)
 end)
 test('only visible craft rows build odds and repeated redraws reuse completed results',function()
     reset();local rows=copies(row(1,1),1000)
     local restore=mount(rows);local v=A.professionPanel;local requests=#T.calls();drain()
-    eq(v.batchHeading:GetText(),'Odds 5/10/20')
+    eq(v.batchHeading:GetText(),'Odds 1/5/10')
     local pageSize=v.visibleRows
     for i=1,pageSize do check(v.rows[i].batch:GetText():find('%%'))end
     check(not rows[pageSize+1].craftBatchRow);check(not rows[1000].craftBatchRow)
@@ -150,7 +150,7 @@ test('craft and gear learned batches share one scheduler without losing paused p
 end)
 test('changed prices and learned outcomes cannot reuse an old craft batch target',function()
     reset();local q=row(1,1);local initial=ready(q)
-    local updated=row(1,1,1500);local changed=ready(updated)
+    local updated=row(1,1,1800);local changed=ready(updated)
     check(changed.quotes[1].chance<initial.quotes[1].chance);check(updated.craftBatchRow~=q.craftBatchRow)
     local item=learned(20);local observed=row(1,1)
     local rows={observed};local restore=mount(rows);drain()
@@ -165,7 +165,7 @@ test('craft batch details and tooltips update locally and non-DE profession page
     reset();learned(200);local q=row(1,1);local restore=mount({q})
     local v=A.professionPanel;local requests=#T.calls()
     v.detailsExpanded=false;v.rows[1].scripts.OnClick(v.rows[1]);check(v.detail:GetText():find('...',1,true))
-    drain();check(v.detail:GetText():find('Profit chance 5 / 10 / 20',1,true))
+    drain();check(v.detail:GetText():find('Profit chance 1 / 5 / 10',1,true))
     v.detailsExpanded=true;A.RefreshProfessions();check(v.detail:GetText():find('Profit chance by batch',1,true));v.detailsExpanded=false
     v.rows[1].scripts.OnEnter(v.rows[1]);v.batchHelp.scripts.OnEnter(v.batchHelp)
     eq(#T.calls(),requests);P:SelectPage('Recipes')

@@ -1,6 +1,7 @@
 local _, A = ...
 local LIMIT = 100000
 A.DEBatchLimit = LIMIT
+A.DEBatchSizes = {1,5,10}
 local prepareOdds, oddsStep
 
 local function finite(n) return type(n)=="number" and n==n and math.abs(n)<1e18 end
@@ -200,7 +201,7 @@ function A.DEBatchQuote(model,requested)
     return q
 end
 
--- Convolve whole drop outcomes for the requested 5/10/20 batches. Quantize
+-- Convolve whole drop outcomes for the requested 1/5/10 batches. Quantize
 -- DOWN on a bounded grid and track the maximum rounding loss separately;
 -- the resulting interval encloses the modeled probability. Unlike the old
 -- variance-only bound this preserves rare drops and multi-material events.
@@ -208,7 +209,7 @@ end
 prepareOdds=function(model)
     model.odds,model.targets={},{}
     local horizon,needed,ceiling=0,false,0
-    for _,count in ipairs({5,10,20}) do
+    for _,count in ipairs(A.DEBatchSizes) do
         local n=math.ceil(count*model.unit/model.block)*model.block
         model.targets[n]=true;horizon=math.max(horizon,n)
         ceiling=math.max(ceiling,math.floor(model.purchaseCost*n/model.block)+1-model.minimum*n)
@@ -310,7 +311,7 @@ function A.DEBatchOddsCell(model)
     if not model.available then return "--" end
     if model.oddsCell then return model.oddsCell end
     local cells={}
-    for _,count in ipairs({5,10,20}) do
+    for _,count in ipairs(A.DEBatchSizes) do
         local q=A.DEBatchQuote(model,count*model.unit)
         if not q or q.chance==nil then cells[#cells+1]="?"
         elseif (q.upper or q.chance)-q.chance>.02 then cells[#cells+1]="?"

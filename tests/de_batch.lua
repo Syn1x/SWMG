@@ -20,8 +20,8 @@ test('DE batch model uses chance times quantity and includes quantity variance w
     -- Four whole outcomes: 855(.4), 1710(.4), 3420(.1), 6840(.1).
     near(m.variance,3099546);near(m.singleChance,.6);eq(#T.calls(),0)
     ready(r)
-    for _,n in ipairs({5,10,20})do
-        local q=A.DEBatchQuote(m,n);check(q.chance and q.chance>.8);check(q.upper>=q.chance)
+    for _,n in ipairs({1,5,10})do
+        local q=A.DEBatchQuote(m,n);if n==1 then near(q.chance,.6) else check(q.chance and q.chance>.8) end;check(q.upper>=q.chance)
         eq(q.cost,n*1000);eq(q.profit,n*1052)
     end
     eq(A.RequestDEBatch(r),m)
@@ -76,7 +76,7 @@ end)
 
 test('tiny margins show finite batch odds instead of enormous required purchases',function()
     reset();local m=ready(row(2051))
-    for _,n in ipairs({5,10,20})do local q=A.DEBatchQuote(m,n);check(q.chance and q.chance<.95);eq(q.profit,n)end
+    for _,n in ipairs({1,5,10})do local q=A.DEBatchQuote(m,n);check(q.chance and q.chance<.95);eq(q.profit,n)end
     check(not A.DEBatchQuote(m,0));check(not A.DEBatchQuote(m,0/0));check(not A.DEBatchQuote(m,100001))
 end)
 
@@ -107,7 +107,7 @@ test('batch probabilities enclose exact binomial results including losses ties a
         local outcomes={{1,1-p},{101,p}}
         for _,cost in ipairs({20,41,51,80})do
             local m=ready(synthetic(outcomes,cost))
-            for _,n in ipairs({5,10,20})do
+            for _,n in ipairs({1,5,10})do
                 local q=A.DEBatchQuote(m,n);local expected=exact(outcomes,n,cost*n)
                 check(q.chance<=expected+1e-9,'lower exceeds exact');check(q.upper>=expected-1e-9,'upper below exact')
                 near(q.upper,q.chance) -- discrete ties remain exact on a common spacing
@@ -117,13 +117,13 @@ test('batch probabilities enclose exact binomial results including losses ties a
 end)
 test('fractional values with profitable minimums still require a whole copper of batch profit',function()
     reset();local outcomes={{10.03,.6},{11.03,.4}};local m=ready(synthetic(outcomes,10))
-    for _,n in ipairs({5,10,20})do
+    for _,n in ipairs({1,5,10})do
         local q=A.DEBatchQuote(m,n);local expected=exact(outcomes,n,10*n)
         check(q.chance<=expected+1e-9);check(q.upper>=expected-1e-9)
     end
 end)
 test('large craft-output batches keep expected totals while withholding unavailable odds',function()
-    reset();local r=synthetic({{1,.5},{101,.5}},50,30);r.batchUnit=30
+    reset();local r=synthetic({{1,.5},{101,.5}},50,60);r.batchUnit=60
     local m=ready(r);check(not m.oddsPending);check(m.oddsReason:find('too large',1,true))
     eq(A.DEBatchQuote(m,600).profit,600);check(not A.DEBatchQuote(m,600).chance)
 end)
@@ -133,7 +133,7 @@ test('screenshot Hillman shoulders odds use actual drop outcomes instead of the 
     local m=ready(synthetic(outcomes,800))
     near(m.expectedNet,1009.819125)
     local values={}
-    for _,n in ipairs({5,10,20})do
+    for _,n in ipairs({1,5,10})do
         local q=A.DEBatchQuote(m,n);local expected=exact(outcomes,n,800*n)
         check(q.chance<=expected+1e-9);check(q.upper>=expected-1e-9);check(q.upper-q.chance<.02)
         values[#values+1]=n..'='..string.format('%.2f%%',expected*100)..' ('..A.DEBatchChanceText(q)..')'
@@ -142,7 +142,7 @@ test('screenshot Hillman shoulders odds use actual drop outcomes instead of the 
 end)
 test('saturated jackpot states preserve probability mass without inventing wins',function()
     reset();local outcomes={{1,.999},{1e8,.001}};local m=ready(synthetic(outcomes,100))
-    for _,n in ipairs({5,10,20})do local q=A.DEBatchQuote(m,n);near(q.chance,1-.999^n);near(q.upper,q.chance)end
+    for _,n in ipairs({1,5,10})do local q=A.DEBatchQuote(m,n);near(q.chance,1-.999^n);near(q.upper,q.chance)end
 end)
 test('probability convolution is bounded paused offscreen and cached after completion',function()
     reset();A.OpenSuite('Disenchant');local r=row();A.rows={r};A.Refresh()
@@ -193,7 +193,7 @@ test('DE batch view toggles without rescanning or losing the selected buyout',fu
     local calls=#T.calls();panel.batchButton.scripts.OnClick();drain()
     check(panel.batch:IsShown());check(not panel.rows[1]:IsShown());check(not panel.summary:IsShown())
     check(panel.batch.plan:GetText():find('one item',1,true));check(panel.batch.average:GetText():find('10s 52c',1,true))
-    check(panel.batch.cards[1]:GetText():find('52s 60c',1,true));check(A.window.reviewBuy.enabled)
+    check(panel.batch.cards[1]:GetText():find('10s 52c',1,true));check(A.window.reviewBuy.enabled)
     eq(A.selected,r);eq(#T.calls(),calls)
     panel.batchButton.scripts.OnClick();check(panel.rows[1]:IsShown());check(panel.summary:IsShown());check(not panel.batch:IsShown())
     panel.batchButton.scripts.OnClick();check(panel.batch:IsShown());eq(A.window.itemPane.details:GetText(),'DE materials')
@@ -217,7 +217,7 @@ test('DE list shows the same suggested batch without selection and caches only v
     reset();A.OpenSuite('Disenchant')
     local rows={};for i=1,5000 do rows[i]=row()end;A.rows=rows
     local requests=#T.calls();A.Refresh();drain()
-    eq(A.window.columns[8]:GetText(),'Odds 5/10/20');check(not A.selected)
+    eq(A.window.columns[8]:GetText(),'Odds 1/5/10');check(not A.selected)
     for i=1,5 do eq(A.window.rows[i].fields[8]:GetText(),A.DEBatchOddsCell(rows[i].deBatchModel))end
     check(not rows[6].deBatchModel);check(not rows[5000].deBatchModel)
     local model=rows[1].deBatchModel;local odds=model.odds

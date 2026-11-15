@@ -235,14 +235,14 @@ function P:CraftDEBatch(row, request)
     end
     if row.craftBatchUnavailable then return nil, "output", row.craftBatchUnavailable end
     if not adapter then return nil, "pending" end
-    -- Each 5/10/20 batch counts recipe casts, including every output item.
+    -- Each 1/5/10 batch counts recipe casts, including every output item.
     A.DEBatchCell(adapter, request)
     local model = adapter.deBatchModel
     if not model or model.pending or model.oddsPending or model.revision ~= (A.learningRevision or 0) then return nil, "pending" end
     if not model.available then return nil, "unknown", model.reason end
     if not model.craftBatches then
         model.craftBatches = {minimumOutput = adapter.quantity, variableOutput = adapter.quantity < row.quantity, model = model, quotes = {}}
-        for _,count in ipairs({5,10,20}) do
+        for _,count in ipairs(A.DEBatchSizes) do
             local q = A.DEBatchQuote(model,count * adapter.quantity)
             if q then q.crafts=count;model.craftBatches.quotes[#model.craftBatches.quotes+1]=q end
         end
@@ -259,7 +259,7 @@ function P:CraftDEBatchText(row)
     if batch then
         local lines={"Profit chance by batch (not a minimum craft count):"}
         for _,q in ipairs(batch.quotes) do
-            lines[#lines+1]=q.crafts.." crafts / "..q.quantity.." DE items: "..A.ValueText(A.DEBatchChanceText(q),"value",q.chance)
+            lines[#lines+1]=q.crafts..(q.crafts==1 and " craft / " or " crafts / ")..q.quantity..(q.quantity==1 and " DE item: " or " DE items: ")..A.ValueText(A.DEBatchChanceText(q),"value",q.chance)
                 .." | "..A.ValueText("Cost "..A.Money(q.cost),"cost",q.cost)
                 .." | "..A.ProfitText("Expected profit "..A.Money(q.profit),q.profit)
         end

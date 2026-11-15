@@ -128,7 +128,7 @@ test('writ list and details show costs reputation materials and locations withou
     check(v.profitHeading:IsShown() and v.batchHeading:IsShown());check(not v.batchHelp:IsShown())
     A.ahOpen=false;A.RefreshProfessions();for i=1,3 do check(not v.actions[i].enabled)end;eq(#T.calls(),0)
     A.ahOpen=true;A.OpenProfessions('Craft -> DE');eq(v.profitHeading:GetText(),A.ValueText('Profit / craft','positive',true))
-    eq(v.batchHeading:GetText(),'Odds 5/10/20')
+    eq(v.batchHeading:GetText(),'Odds 1/5/10')
 end)
 test('writ live refresh is explicit limited to selected IDs and cannot place a transaction',function()
     reset();recipe(101,1,{{id=201,quantity=1},{id=201,quantity=1}});view();eq(#T.calls(),0)
