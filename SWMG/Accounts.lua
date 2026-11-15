@@ -37,12 +37,16 @@ function A.AccountWork(budget)
         local source=job.result.characters[job.source]
         if not source then
             A.FinishProfitReport(job.result.totals)
+            table.sort(job.result.ledgerRows or {},function(a,b)return a.seen>b.seen end)
+            table.sort(job.result.salesRows or {},function(a,b)return a.profit>b.profit or a.profit==b.profit and a.groupKey<b.groupKey end)
+            job.result.salesGroups=nil
             A.accountCache,A.accountJob=job.result,nil;return
         end
         local e=(source.state.ledger or {})[job.index]
         if e then
             job.index=job.index+1
             A.AccumulateProfit(source.result,e);A.AccumulateProfit(job.result.totals,e)
+            A.AddAccountingEntry(job.result,source.scope,e)
             if e.at>=job.result.totals.from and e.at<=job.result.totals.to then
                 local saved={};for k,value in pairs(e)do saved[k]=value end
                 if e.key then saved.key=M.CopyKey(e.key)end

@@ -168,11 +168,11 @@ end)
 
 test('recipe refresh UI starts a scoped refresh disables repeats and never performs an auction transaction',function()
     reset();recipe(1,101);seed({row(101,1000),row(201,100)});A.OpenSuite('Crafting')
-    eq(A.suite.craftPriceAll:GetText(),'Refresh list');check(A.suite.craftPriceAll:IsShown());A.suite.craftPriceAll.scripts.OnClick();A.RefreshSuite()
-    check(not A.suite.craftPriceAll.enabled);check(not A.suite.craftApply.enabled)
+    check(not A.suite.craftPriceAll:IsShown());A.suite.refreshList.scripts.OnClick();A.RefreshSuite()
+    check(not A.suite.refreshList.enabled);check(not A.suite.craftApply.enabled)
     check(M.sequence.listRefresh);check(not A.Scanner:Busy());A.UpdateProgress(A.suite.progress)
     check(A.suite.progress.text:GetText():find('Crafting: preparing',1,true));M:Stop('Test stop');A.RefreshSuite()
-    check(A.suite.craftPriceAll.enabled);check(not M.pending);eq(#A.FeatureState().ledger,0)
+    check(A.suite.refreshList.enabled);check(not M.pending);eq(#A.FeatureState().ledger,0)
     for _,c in ipairs(T.calls())do eq(c.name,'browse')end
 end)
 

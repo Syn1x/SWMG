@@ -165,6 +165,7 @@ local function armor(id, level, quality)
 end
 local function reset()
     A.purchaseRevision=0
+    A.pageMemory=nil;A.Market.shoppingOrigin=nil
     A.Market.shoppingBack=nil
     A.Market.purchasedAuctions,A.Market.postedBagCaps,A.Market.bagRefreshAt,A.Market.ownedDirty=nil,nil,nil,nil
     A.tradeProgress=nil
@@ -673,7 +674,7 @@ test('auction-house buttons open all main tabs without slash-command registratio
     check(not SlashCmdList.FOREVERAUCTION); check(not SLASH_FOREVERAUCTION1); check(not SLASH_FOREVERAUCTION2)
     A.OpenSuite('Home')
     for _, tab in ipairs({'Home', 'Shopping', 'Selling', 'My Auctions', 'Disenchant', 'Materials', 'Deals', 'Crafting', 'Ledger', 'Settings', 'History'}) do
-        A.suite.tabs[tab].scripts.OnClick(); eq(A.suite.tab, tab=='Crafting' and 'Profession' or tab); check(A.suite:IsShown()); A.RefreshSuite()
+        A.suite.tabs[tab].scripts.OnClick(); eq(A.suite.tab, tab=='Crafting' and 'Disenchant' or tab); check(A.suite:IsShown()); A.RefreshSuite()
     end
     eq(A.suite.tab, 'History'); SlashCmdList.FOREVERDISENCHANT(''); eq(A.suite.tab, 'Disenchant')
 end)
@@ -1245,4 +1246,5 @@ assert(loadfile('tests/trade_progress.lua'))(featureHarness)
 assert(loadfile('tests/trade_updates.lua'))(featureHarness)
 assert(loadfile('tests/current_refresh.lua'))(featureHarness)
 assert(loadfile('tests/shopping_navigation.lua'))(featureHarness)
+assert(loadfile('tests/navigation_cleanup.lua'))(featureHarness)
 print(string.format('\n%d tests passed under %s. Live WoW validation is still required.', passed, _VERSION))

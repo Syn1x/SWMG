@@ -119,7 +119,7 @@ test('empty This character view offers import without changing its access or pro
     check(f.craftImport:IsShown());check(not f.craftPriceAll:IsShown());check(f.craftShowAll:IsShown())
     check(f.empty:GetText():find('Open your Alchemy window',1,true));eq(s.filters.craftAccess,'This character')
     f.craftImport.scripts.OnClick();view();eq(#f.data,1);eq(f.data[1].recipe.id,11)
-    check(not f.craftShowAll:IsShown());check(f.craftPriceAll:IsShown());check(s.filters.craftProfitOnly)
+    check(not f.craftShowAll:IsShown());check(not f.craftPriceAll:IsShown());check(f.refreshList:IsShown());check(s.filters.craftProfitOnly)
     eq(s.filters.craftAccess,'This character');eq(#T.calls(),0)
 end)
 

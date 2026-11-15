@@ -174,7 +174,7 @@ test('ambiguous return links and transfer fields cannot choose a different varia
 end)
 test('account and repost pages render without auction requests and hide the normal item table',function()
     reset();record('Sale',100,150);switch(alt,'Alt');record('Sale',200,250);switch(primary,'Main')
-    local initial=#T.calls()
+    A.SaveViewChoice('accountingScope','all');local initial=#T.calls()
     for _,tab in ipairs({'Accounts','AccountTransfers','AccountExport','Repost'})do A.OpenSuite(tab);drain();A.RefreshSuite();eq(A.suite.tab,tab);check(not A.suite.tablePanel:IsShown())end
     A.OpenSuite('Accounts');drain();A.RefreshSuite();eq(A.suite.accountsUI.report.totals.profit,300)
     A.suite.accountsUI.export.scripts.OnClick();eq(A.suite.tab,'AccountExport');check(A.suite.accountExport.code:GetText():find('character,market',1,true))

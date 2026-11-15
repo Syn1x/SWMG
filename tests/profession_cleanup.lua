@@ -24,12 +24,12 @@ end
 
 test('Crafting has consistent profession navigation and a direct reviewed queue entry without live queries',function()
     reset();recipe(1);A.OpenSuite('Crafting');local f=A.suite
-    check(f.craftNavigation);check(not f.craftFind:IsShown());check(f.craftPriceAll:IsShown());check(not f.craftImport:IsShown())
+    check(f.craftNavigation);check(not f.craftFind:IsShown());check(not f.craftPriceAll:IsShown());check(not f.craftImport:IsShown())
     A.SelectItemRow(f.data[1]);f.craftCount:SetText('3');f.craftOptions.scripts.OnClick();choose('Add to queue')
     check(not f.craftQueueAdd:IsShown() and not f.craftShop:IsShown() and not f.craftPriceCheck:IsShown())
     eq(f.craftMaterials.status:GetText(),M.status)
     eq(P:State().craftQueue[1].count,3);eq(f.tab,'Crafting')
-    for _,page in ipairs({'Recipes','Craft -> DE','Writs'})do
+    for _,page in ipairs({'Craft -> DE','Writs'})do
         A.OpenSuite('Crafting')
         if page=='Craft -> DE' then
             A.enchantingPage=nil;f.craftNavigation.tabs.Enchanting.scripts.OnClick()
@@ -58,14 +58,15 @@ test('recipe settings are progressive and unsaved values survive toggles and bac
     eq(#T.calls(),0)
 end)
 
-test('adaptive profession pagination keeps selected recipes visible when settings expand',function()
+test('profession scrolling retains the selected recipe and does not jump when settings expand',function()
     reset();for id=1,28 do recipe(id)end;A.OpenProfessions('Recipes');local v=A.professionPanel
-    eq(v.visibleRows,15);v.nextPage.scripts.OnClick();eq(v.offset,13)
+    eq(v.visibleRows,15);P:ScrollList(v,13);eq(v.offset,13)
     v.rows[15].scripts.OnClick(v.rows[15]);local selected=v.selected;eq(v.visibleRows,12)
     v.options.scripts.OnClick();choose('Recipe settings');eq(v.visibleRows,10)
-    local visible=false;for _,b in ipairs(v.rows)do if b:IsShown()and b.data.recipe.id==selected.recipe.id then visible=true end end;check(visible)
-    eq(v.selected.recipe.id,selected.recipe.id);check(v.offset+v.visibleRows<=#v.data)
-    v.previousPage.scripts.OnClick();check(not v.selected);eq(v.visibleRows,15);check(not v.fields[1]:IsShown());eq(#T.calls(),0)
+    eq(v.offset,13);eq(v.selected.recipe.id,selected.recipe.id)
+    check(not v.previousPage:IsShown());check(not v.nextPage:IsShown());check(v.writScroll:IsShown())
+    P:ScrollList(v,0);eq(v.selected.recipe.id,selected.recipe.id);eq(v.offset,0)
+    check(v.fields[1]:IsShown());eq(#T.calls(),0)
 end)
 
 test('profession Options retains contextual queue and sourcing actions without a Tools button',function()

@@ -165,7 +165,7 @@ end
 function P:OpenFirstAidMaterial(row)
     if not row or #row.materials~=1 or not M:Ready()then return end
     local mat=row.materials[1]
-    A.OpenSuite("Shopping");A.suite.buyQty:SetText(tostring(mat.quantity));A.suite.maximum:SetText("0")
+    A.VisitShopping();A.suite.buyQty:SetText(tostring(mat.quantity));A.suite.maximum:SetText("0")
     M:OpenListings({key=mat.key,name=mat.name or A.ResolveName(mat.key)})
 end
 

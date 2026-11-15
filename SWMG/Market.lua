@@ -254,6 +254,7 @@ end
 function M:BackToShopping()
     if not self:CanBackToShopping() then return false end
     if self:Busy() then self:Stop("Listing lookup stopped.") end
+    if A.ReturnFromShopping() then return true end
     local f,back=A.suite,self.shoppingBack
     self.shoppingBack,self.result,self.selected,self.savedPriceJob=nil,nil,nil,nil
     f.selected,f.offset=nil,0

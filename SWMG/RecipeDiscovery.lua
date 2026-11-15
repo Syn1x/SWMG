@@ -90,7 +90,7 @@ function P:OpenLearningRecipe(row)
     if not row or not row.learnItemID or not M:Ready() then return end
     local item=A.ReadItem(nil,row.learnItemID)
     if item and (item.bindType==1 or item.bindType==4) then M:Status("This recipe binds on pickup; check its acquisition source.");return end
-    A.OpenSuite("Shopping")
+    A.VisitShopping()
     A.suite.selected,A.suite.offset=nil,0;A.suite.buyQty:SetText("1");A.suite.maximum:SetText("0")
     M:OpenListings({key=A.BasicKey(row.learnItemID),name=row.learnName})
 end

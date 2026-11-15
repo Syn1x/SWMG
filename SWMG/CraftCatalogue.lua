@@ -9,7 +9,7 @@ end
 local function viewKey(query)
     local f = A.FeatureState().filters
     local _,rangeKey=P:RecipeFilters("Crafting")
-    return table.concat({query, tostring(f.craftProfitOnly == true), f.craftMinimum or 0,
+    return table.concat({query,tostring(f.craftFavoritesOnly==true), tostring(f.craftProfitOnly == true), f.craftMinimum or 0,
         (f.craftFavor and f.craftFavorProfession or not f.craftFavor and f.craftProfession) or "", f.craftAccess or "All recipes",rangeKey,tostring(f.craftDiscover==true),tostring(f.craftFavor==true),
         f.craftDiscover and P:DiscoverySkill() or 0,tostring(f.craftLearnAllSkills==true)}, "\t")
 end
@@ -29,7 +29,7 @@ function A.ClearCraftResultFilters()
     local M=A.Market
     if M.pending or M:Busy() or A.Scanner:Busy() then return false end
     local filters=A.FeatureState().filters
-    filters.crafting,filters.craftProfitOnly=nil,false
+    filters.crafting,filters.craftProfitOnly,filters.craftFavoritesOnly=nil,false,nil
     M.status=nil;A.craftCatalogueJob=nil
     local f=A.suite
     if f then
@@ -98,7 +98,7 @@ local function work(job, budget)
                 job.sorting = true
             elseif job.favor then
                 P:AddFavorRecipe(job,entry)
-            elseif P:CraftAccessMatches(entry, job.mode) then
+            elseif P:CraftAccessMatches(entry, job.mode) and (not job.favorites or A.RecipeFavorite(entry)) then
                 local r, s = entry.recipe, job.summary
                 if not r.service and r.itemID and r.key then
                     s.recipes = s.recipes + 1
@@ -159,7 +159,7 @@ function A.CraftingRows(query, defer)
     end
     if not job or job.state ~= state or job.revision ~= rev or job.viewKey ~= key then
         local f = state.filters;local favor=f.craftFavor==true;local learning=f.craftDiscover==true and not favor
-        job = {state=state, revision=rev, viewKey=key, query=query,
+        job = {state=state, revision=rev, viewKey=key, query=query,favorites=f.craftFavoritesOnly==true,
             ranges=learning and {levelMin=0,levelMax=0,skillMin=0,skillMax=0} or P:RecipeFilters("Crafting"),catalogue=P:CraftCatalogue(), rows={}, empty={}, names={}, cursor=1,
             learning=learning,favor=favor,skill=learning and P:DiscoverySkill() or 0,allSkills=f.craftLearnAllSkills==true,
             mode=(learning or favor) and "All recipes" or f.craftAccess,

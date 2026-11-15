@@ -53,6 +53,7 @@ local viewChoices={
     recipeMode={All=true,Learned=true,Missing=true,Favorites=true},workbenchMode={bags=true,results=true},
     salesView={[true]=true,[false]=true},historyBasis={unit=true,starting=true},historyPartial={[true]=true,[false]=true},
     pnlMode={profit=true,cash=true},pnlScope=reportScope,accountScope=reportScope,
+    accountingScope=reportScope,accountingDays={[1]=true,[7]=true,[30]=true,[90]=true},
     savedList=shortName,savedSearch=shortName,savedProfile=shortName,duration={[1]=true,[2]=true,[3]=true},
     dealMode={["Vendor bargains"]=true,["Saved searches"]=true},
     firstAidMode={["All recipes"]=true,["Learned only"]=true,Profitable=true},

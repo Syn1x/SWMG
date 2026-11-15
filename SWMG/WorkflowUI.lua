@@ -44,7 +44,7 @@ function A.WorkflowData(tab)
         return results and A.WorkbenchResults() or A.WorkbenchRows(), {"Bag item / result", "Qty", "Cost", "Est. profit", "Status"},
             results and "Recognized disenchant results appear here. Older entries may not contain output details."
                 or "Bag gear appears here with known purchase costs and DE estimates. Keep / protect marks an exact item variant."
-    elseif tab == "Performance" then return A.PerformanceRows(A.suite.performanceDays), {"Item", "Sold", "Net proceeds", "Known profit", "Cost coverage"}, "No recorded auction outcomes in this range.\nCollect auction mail or choose a longer range; a market scan is not needed."
+    elseif tab == "Performance" then return A.AccountingSalesRows(), {"Item", "Sold", "Net proceeds", "Known profit", "Cost coverage"}, "No recorded auction outcomes in this range.\nCollect auction mail or choose a longer range; a market scan is not needed."
     end
 end
 function A.WorkflowDetails(row, pane)
@@ -128,21 +128,27 @@ end
 function A.BuildWorkflowUI(f)
     A.RegisterSuiteBuilder(f,"Deals",function()
     local p = f.panels.Deals
-    f.vendorFlipsButton=button(p,"Vendor -> AH",575,-127,165,function() A.OpenSuite("VendorFlips") end)
+    f.vendorFlipsButton=button(p,"Vendor -> AH",575,-127,165,function() A.OpenSuite("VendorFlips") end);f.vendorFlipsButton:Hide()
     end)
     A.RegisterSuiteBuilder(f,"VendorFlips",function()
     local p=f.panels.VendorFlips
-    f.vendorQuery=input(p,A.FeatureState().filters.vendorFlips or "",25,-127,230)
+    f.vendorMode=button(p,"Vendor -> AH",20,-127,180,function()
+        A.ChoiceMenu(p,f.vendorMode,{{text="Vendor bargains",value="Vendor bargains"},{text="Saved searches",value="Saved searches"},{text="Vendor -> AH",value="Vendor -> AH"}},"Vendor -> AH",function(value)
+            if value=="Vendor -> AH" then return end
+            A.SaveViewChoice("dealMode",value);A.OpenSuite("Deals")
+        end,"ForeverDealModeMenu")
+    end);A.MarkDropdown(f.vendorMode)
+    f.vendorQuery=input(p,A.FeatureState().filters.vendorFlips or "",215,-127,230)
     A.SearchHint(f.vendorQuery,"Vendor item name or ID")
     local function filterVendors()
         A.FeatureState().filters.vendorFlips=f.vendorQuery:GetText();f.selected,f.offset=nil,0;M.status=nil;A.RefreshSuite()
     end
     f.vendorQuery:SetScript("OnEnterPressed",function(self)self:ClearFocus();filterVendors()end)
-    button(p,A.ActionText.search,270,-127,100,filterVendors)
-    button(p,A.ActionText.recalculate,385,-127,160,function()
+    button(p,A.ActionText.search,455,-127,95,filterVendors)
+    button(p,A.ActionText.recalculate,565,-127,150,function()
         A.vendorFlipCache,A.vendorFlipJob=nil,nil;f.selected,f.offset=nil,0;M.status=nil;A.RefreshSuite()
     end)
-    f.vendorPriceCheck=button(p,A.ActionText.checkPrices,560,-127,200,function()A.CheckVendorAH(f.selected)end)
+    f.vendorPriceCheck=button(p,A.ActionText.checkPrices,730,-127,170,function()A.CheckVendorAH(f.selected)end)
     end)
     A.RegisterSuiteBuilder(f,"Selling",function()
     local p = f.sellAdvanced
@@ -186,7 +192,7 @@ function A.BuildWorkflowUI(f)
     f.performanceDays = 30
     f.performanceRange=button(p,"30 days",20,-127,160,function()
         A.ChoiceMenu(p,f.performanceRange,A.RangeChoices(true),f.performanceDays,function(days)
-            f.performanceDays=days;f.selected,f.offset=nil,0;A.RefreshSuite()
+            f.performanceDays=days;A.SetAccountingFilters(nil,days)
         end,"ForeverSalesRange")
     end);A.MarkDropdown(f.performanceRange)
     f.performanceSummary = label(p, "", 25, -540, 1020, 105)
@@ -225,16 +231,15 @@ function A.BuildProfitLossUI(f)
     local v = {cards = {}, days = A.FeatureState().pnlDays or 30, mode = "profit", lines = {}, dots = {}}
     if v.days ~= 1 and v.days ~= 7 and v.days ~= 30 and v.days ~= 90 then v.days = 30 end
     f.profitLoss = v
-    label(p, "Profit / Loss", 25, -66, 400, 25):SetFontObject("GameFontNormalLarge")
     v.scope = button(p, "Current character", 205, -65, 290, function()
         A.ChoiceMenu(p,v.scope,A.AccountScopeChoices(v.accountSelection),v.accountSelection,function(value)
-            v.accountSelection=value;A.SaveViewChoice("pnlScope",value or "character");A.RefreshProfitLossUI()
+            v.accountSelection=value;A.SaveViewChoice("pnlScope",value or "character");A.SetAccountingFilters(value or "character")
         end,"ForeverProfitChoices")
     end)
     A.MarkDropdown(v.scope)
     v.range=button(p,A.RangeLabel(v.days),510,-65,160,function()
         A.ChoiceMenu(p,v.range,A.RangeChoices(true),v.days,function(days)
-            v.days=days;A.FeatureState().pnlDays=days;A.RefreshProfitLossUI()
+            v.days=days;A.FeatureState().pnlDays=days;A.SetAccountingFilters(nil,days)
         end,"ForeverProfitChoices")
     end);A.MarkDropdown(v.range)
     for i, title in ipairs({"Known realized P/L", "Profits", "Losses", "Recorded cash change"}) do
@@ -268,13 +273,8 @@ function A.BuildProfitLossUI(f)
     v.start = label(p, "", 105, -521, 280, 20)
     v.finish = label(p, "", 765, -521, 280, 20); v.finish:SetJustifyH("RIGHT")
     v.coverage = label(p, "", 25, -553, 1030, 40)
-    button(p, "Transactions", 25, -610, 145, function() A.OpenSuite("Ledger") end)
-    button(p, "Sales by item", 185, -610, 150, function()
-        f.performanceDays = v.days; A.OpenSuite("Performance")
-    end)
     button(p, A.ActionText.recalculate, 350, -610, 150, function() A.profitLossCache, A.accountCache = nil, nil; A.RefreshProfitLossUI() end)
     label(p, "Saved records only; no scan needed. Import settled sales at your mailbox.", 525, -606, 530, 44)
-    button(f.panels.Performance, "Profit / Loss", 365, -127, 170, function() A.OpenSuite("ProfitLoss") end)
 end
 function A.RefreshProfitLossUI()
     local v = A.suite and A.suite.profitLoss; if not v then return end

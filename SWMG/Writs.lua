@@ -606,10 +606,17 @@ function P:WritScrollView(v,summary)
     local maximum=math.max(0,#v.writDisplay-(v.visibleRows or 15))
     v.offset=math.max(0,math.min(v.offset or 0,maximum))
     v.previousPage:Hide();v.nextPage:Hide();v.writWheel:Show()
+    local height=(v.visibleRows or 15)*25
+    local layout="writ:"..height
+    if v.listScrollLayout~=layout then
+        v.listScrollLayout=layout
+        v.writWheel:ClearAllPoints();v.writWheel:SetPoint("TOPLEFT",20,-173);v.writWheel:SetSize(650,height)
+        v.writScroll:ClearAllPoints();v.writScroll:SetPoint("TOPLEFT",678,-173);v.writScroll:SetHeight(height)
+    end
     local scroll=v.writScroll
     scroll.updating=true;scroll:SetMinMaxValues(0,maximum);scroll:SetValue(v.offset);scroll.updating=false
     scroll:SetShown(maximum>0);scroll:SetEnabled(maximum>0)
-    if scroll.thumb then scroll.thumb:SetHeight(math.max(24,375*math.min(1,(v.visibleRows or 15)/math.max(1,#v.writDisplay))))end
+    if scroll.thumb then scroll.thumb:SetHeight(math.max(24,height*math.min(1,(v.visibleRows or 15)/math.max(1,#v.writDisplay))))end
 end
 function P:ScrollWrits(v,offset)
     if v.page~="Writs" and v.page~="Crates" or not v.writDisplay or type(offset)~="number" or offset~=offset then return end

@@ -149,7 +149,7 @@ test('view restoration reloads saved selectors without applying profiles or send
     A.OpenSuite('Profiles');eq(A.suite.profilesUI.name:GetText(),'Saved');check(not A.profilePreview)
     A.OpenSuite('Deals');eq(A.suite.ruleQuery:GetText(),'linen');A.OpenSuite('Workbench');eq(A.suite.workbenchMode,'results')
     A.OpenSuite('ProfitLoss');eq(A.suite.profitLoss.mode,'cash');eq(A.suite.profitLoss.accountSelection,'market')
-    A.OpenSuite('Accounts');eq(A.suite.accountsUI.selection,M.scope);A.OpenSuite('Selling');eq(A.suite.durationIndex,3)
+    A.OpenSuite('Accounts');eq(A.suite.accountsUI.selection,'market');A.OpenSuite('Selling');eq(A.suite.durationIndex,3)
     A.FeatureState().profiles[A.Key(T.key(101))]={floor=0,duration=1};eq(A.SellProfile(T.key(101)).duration,1)
     A.OpenAccountChart('all',7);eq(A.suite.profitLoss.accountSelection,'all');eq(A.suite.profitLoss.days,7);eq(A.ViewChoice('pnlScope'),'market')
     check(not M.pending);eq(#T.calls(),0)

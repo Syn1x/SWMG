@@ -32,6 +32,7 @@ function A.AccountScopeChoices(current)
     return choices
 end
 function A.OpenAccountChart(selection,days)
+    A.SaveViewChoice("accountingScope",selection or "character");if days then A.SaveViewChoice("accountingDays",days)end
     A.EnsureSuitePage("ProfitLoss")
     A.RestoreViewChoices(A.suite,"ProfitLoss")
     local v=A.suite.profitLoss;v.accountSelection=selection;v.days=days or v.days;A.OpenSuite("ProfitLoss")
@@ -44,7 +45,7 @@ local function exportPage(v,page)
 end
 function A.BuildAccountUI(f)
     A.RegisterSuiteBuilder(f,"Ledger",function()
-    button(f.panels.Ledger,"Account reports",820,-65,235,open("Accounts"))
+    -- Accounting view selector replaces the separate reports shortcut.
     end)
     A.RegisterSuiteBuilder(f,"My Auctions",function()
     button(f.panels["My Auctions"],"Cancel / repost queue",820,-65,235,open("Repost"))
@@ -54,17 +55,16 @@ function A.BuildAccountUI(f)
     end)
     A.RegisterSuiteBuilder(f,"Accounts",function()
     local p=f.panels.Accounts;local v={days=30,selection="all",offset=0,rows={}};f.accountsUI=v
-    label(p,"Account reports",24,-69,700,28,gold)
     label(p,"Recorded activity from characters on this WoW account. Unknown costs remain unknown.",24,-106,1032,25,muted)
     v.scope=button(p,"",24,-142,370,function()
         local current=v.selection;if current==M.scope then current=nil end
         A.ChoiceMenu(p,v.scope,A.AccountScopeChoices(current),current,function(value)
-            v.selection=value or M.scope;A.SaveViewChoice("accountScope",value or "character");v.offset=0;v.selected=nil;A.RefreshSuite()
+            v.selection=value or M.scope;A.SaveViewChoice("accountScope",value or "character");v.offset=0;v.selected=nil;A.SetAccountingFilters(value or "character")
         end,"ForeverAccountChoices")
     end)
     A.MarkDropdown(v.scope)
     v.range=button(p,A.RangeLabel(v.days),414,-142,160,function()
-        A.ChoiceMenu(p,v.range,A.RangeChoices(true),v.days,function(days)v.days=days;v.offset=0;v.selected=nil;A.RefreshSuite()end,"ForeverAccountChoices")
+        A.ChoiceMenu(p,v.range,A.RangeChoices(true),v.days,function(days)v.days=days;v.offset=0;v.selected=nil;A.SetAccountingFilters(nil,days)end,"ForeverAccountChoices")
     end);A.MarkDropdown(v.range)
     v.cards={}
     for i,title in ipairs({"Known realized profit","Recorded cash change","Settled sales","Unknown cost outcomes"})do

@@ -32,7 +32,7 @@ end)
 test('every page can be the first destination including standalone professions',function()
     for _,page in ipairs({'Home','Scan','Shopping','Selling','My Auctions','Disenchant','Materials','History','Deals','Crafting','Ledger','Settings',
         'Workbench','Performance','ProfitLoss','Diagnostics','SellQueue','Profiles','Quality','Accounts','AccountExport','AccountTransfers','Repost','VendorFlips','Professions'}) do
-        cold();A.OpenSuite(page);eq(A.suite.tab,page=='Professions' and 'Profession' or page);settle();eq(#T.calls(),0)
+        cold();A.OpenSuite(page);eq(A.suite.tab,page=='Professions' and 'Crafting' or page);settle();eq(#T.calls(),0)
     end
     cold();A.ahOpen=false;A.OpenProfessions('Recipes');check(A.professionHost:IsShown());check(not A.suite)
     A.ahOpen=true;A.OpenProfessions('Queue');eq(A.professionPanel:GetParent(),A.suite.panels.Profession);eq(#T.calls(),0)

@@ -4,21 +4,19 @@ local function reset()
     T.reset();T.bag(nil);A.Mailbox.job=nil
     A.suiteDetached=false;A.WindowState('auction').detached=false;A.enchantingPage=nil
 end
-test('professions parent and nested crafting preserve filters and navigate without auction queries',function()
+test('professions opens Crafting first then remembers the last profession view without queries',function()
     reset();A.OpenSuite('Home')
-    local filters=A.FeatureState().filters
-    filters.craftMinimum=123;filters.craftProfession='Tailoring';filters.craftAll=true
-    A.suite.tabs.Crafting.scripts.OnClick();eq(A.suite.tab,'Profession')
-    local v=A.professionPanel;check(v:GetParent()==A.suite.panels.Profession);check(not A.suite.tablePanel:IsShown())
-    v.tabs.Crafting.scripts.OnClick();eq(A.suite.tab,'Crafting');check(A.suite.tablePanel:IsShown())
-    eq(A.FeatureState().filters,filters);eq(filters.craftMinimum,123);eq(filters.craftProfession,'Tailoring');check(filters.craftAll)
-    A.suite.tabs.Crafting.scripts.OnClick();eq(A.suite.tab,'Profession')
-    v.tabs.Enchanting.scripts.OnClick();eq(A.suite.tab,'Disenchant');check(A.window:IsShown())
-    A.suite.deNavigation.enchantingTabs['Craft -> DE'].scripts.OnClick();eq(v.page,'Craft -> DE')
-    v.enchantingTabs.Disenchant.scripts.OnClick();eq(A.suite.tab,'Disenchant');check(A.window:IsShown())
-    A.suite.deNavigation.enchantingTabs['Craft -> DE'].scripts.OnClick();eq(A.suite.tab,'Profession');eq(v.page,'Craft -> DE')
-    check(not A.window:IsShown());eq(#T.calls(),0)
+    local filters=A.FeatureState().filters;filters.craftMinimum=123;filters.craftProfession='Tailoring'
+    A.suite.tabs.Crafting.scripts.OnClick();eq(A.suite.tab,'Crafting')
+    local f=A.suite;f.craftNavigation.tabs.Enchanting.scripts.OnClick();eq(f.tab,'Disenchant')
+    f.deNavigation.enchantingTabs['Craft -> DE'].scripts.OnClick()
+    local v=A.professionPanel;eq(v.page,'Craft -> DE')
+    A.OpenSuite('Home');f.tabs.Crafting.scripts.OnClick();eq(f.tab,'Profession');eq(v.page,'Craft -> DE')
+    v.enchantingTabs.Disenchant.scripts.OnClick();eq(f.tab,'Disenchant')
+    A.OpenSuite('Shopping');f.tabs.Crafting.scripts.OnClick();eq(f.tab,'Disenchant')
+    eq(filters.craftMinimum,123);eq(filters.craftProfession,'Tailoring');eq(#T.calls(),0)
 end)
+
 test('profession navigation and compatibility routes cannot abandon a transaction review',function()
     reset();A.OpenProfessions('Queue');local page=A.professionPanel.page
     M.pending={state='review'}
@@ -29,12 +27,12 @@ test('profession navigation and compatibility routes cannot abandon a transactio
 end)
 test('profession parent and crafting remain usable in a popped-out suite after AH closure',function()
     reset();A.OpenSuite('Home');check(A.SetSuiteDetached(true));A.ahOpen=false
-    A.OpenSuite('Professions');eq(A.suite.tab,'Profession')
-    eq(A.professionPanel:GetParent(),A.suite.panels.Profession)
-    A.professionPanel.tabs.Crafting.scripts.OnClick();eq(A.suite.tab,'Crafting');check(A.suiteDetached)
-    A.SelectSuiteTab('Professions');eq(A.suite.tab,'Profession');eq(#T.calls(),0)
-    A.ahOpen=true;check(A.SetSuiteDetached(false))
+    A.OpenSuite('Professions');eq(A.suite.tab,'Crafting');check(A.suiteDetached)
+    A.OpenProfessions('Writs');eq(A.professionPanel:GetParent(),A.suite.panels.Profession)
+    A.OpenSuite('Home');A.SelectSuiteTab('Professions');eq(A.suite.tab,'Profession');eq(A.professionPanel.page,'Writs')
+    eq(#T.calls(),0);A.ahOpen=true;check(A.SetSuiteDetached(false))
 end)
+
 test('standalone profession navigation keeps its view when the auction workspace is unavailable',function()
     reset();A.ahOpen=false;A.OpenProfessions('Gathering')
     local host,v=A.professionHost,A.professionPanel;check(host:IsShown())
@@ -58,7 +56,7 @@ test('enchanting navigation groups both views and preserves profession filters',
     eq(f.tab,'Profession');eq(v.page,'Craft -> DE');check(not v.tabs.Enchanting.enabled)
     check(not v.enchantingTabs['Craft -> DE'].enabled);check(v.enchantingTabs.Disenchant.enabled)
     eq(filters.craftProfession,'Alchemy');eq(filters.craftDEProfession,'Tailoring')
-    v.tabs.Recipes.scripts.OnClick();check(not v.enchantingTabs.Disenchant:IsShown())
+    v.tabs.Writs.scripts.OnClick();check(not v.enchantingTabs.Disenchant:IsShown())
     v.tabs.Enchanting.scripts.OnClick();eq(v.page,'Craft -> DE')
     v.enchantingTabs.Disenchant.scripts.OnClick();eq(f.tab,'Disenchant')
     A.OpenProfessions();eq(f.tab,'Disenchant')

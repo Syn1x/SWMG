@@ -32,7 +32,9 @@ Open your normal profession window once to import known recipes. SWMG saves them
 
 Find gear opportunities under **Professions -> Enchanting -> Disenchant**, or compare crafted gear under **Craft -> DE** in the same section. Craft -> DE still includes recipes from every crafting profession.
 
-Use **Pop out** and drag the bottom-right corner to make the window taller. Crafting, Craft -> DE, Recipes and First Aid show more rows as space becomes available; docking restores the standard auction-house layout.
+Use **Pop out** and drag the bottom-right corner to make the window taller. Crafting, Craft -> DE and First Aid show more rows as space becomes available; docking restores the standard auction-house layout.
+
+Crafting **Options** contains recipe favorites, source notes and restock settings. **More > Accounting** combines Overview, Transactions, Sales and Characters with shared date and character filters. Material valuation caps are under Enchanting **Options**; Vendor -> AH is a mode in **Deals**. Profession lists support scrolling, and pages remember your position and selection during the session. **Back** from item listings returns to the page that opened them.
 
 Select a row for details, history and its available actions. Material panels show saved cost estimates marked with `~`; **Check prices** obtains live prices and stock. Material purchasing compares your available inventory with recipe requirements and respects the configured price limits. The game can require a separate click for each protected purchase, posting or cancellation. Purchase and cancellation feedback shows server-confirmed progress, waiting states and the next action. Last results remain visible during the session, including after switching tabs; a sent request is not counted as completed until confirmed.
 

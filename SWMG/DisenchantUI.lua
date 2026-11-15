@@ -177,6 +177,7 @@ function A.BuildUI()
     f.options=button(f,"Options",370,-66,165,function()
         local function idle()return not A.Scanner:Busy() and not A.Market:Busy() and not A.Market.pending and not A.loadJob and not A.dePreviewJob end
         A.ToggleActionMenu(f,f.options,{
+            {text="Material prices / caps",action=function()A.OpenSuite("Materials")end},
             {text=f.advancedFilters and "Hide advanced filters" or "Advanced filters",action=function()f.advancedFilters=not f.advancedFilters;A.Refresh()end},
             {text="Use latest scan",disabled=not idle(),action=function()if idle()then A.UseLatestDEScan(true);A.Refresh()end end},
             {text="Verify candidates",disabled=not idle() or not A.ahOpen,action=function()if idle() and A.ahOpen and A.ApplySettings()~=false then A.Scanner:Start("candidates")end end},
@@ -329,7 +330,7 @@ function A.BuildUI()
     f.openListings = button(f, A.ActionText.listings, 515, -571, 110, function()
         if not A.selected then return end
         local row = A.selected
-        A.OpenSuite("Shopping")
+        A.VisitShopping()
         A.Market:OpenListings({key = row.key, name = row.item.name})
     end)
     A.HelpTip(f.openListings,A.ActionText.listings,"Opens Shopping to compare the selected gear's live listings and choose an auction yourself.")
@@ -427,6 +428,7 @@ function A.ApplySettings(deferUI)
 end
 
 function A.Refresh()
+    A.RestoreDEPlace()
     local f = A.window
     if not f then return end
     local busy = A.Scanner:Busy()

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.123-alpha
+
+- Use the shared header for list refreshes, removing duplicate Crafting, embedded First Aid, and Auctions refresh buttons.
+- Return from item listings to the page that opened them with Back. Remember each page's scroll position, selected item and drafts during the session, including after background results finish loading.
+- Merge recipe favorites, source notes and restock settings into Crafting Options; remove the duplicate Recipes tab.
+- Use gold/silver/copper fields for Shopping ceilings, saved deal ceilings, material caps, transaction costs and the buying budget.
+- Replace profession-page pagination with mouse-wheel and scrollbar navigation; keep selections while scrolling and adapt the scrollbar to window height.
+- Group Overview, Transactions, Sales and Characters under Accounting, sharing date and character filters. Preserve original transaction references for cost corrections and distinguish matching IDs from different characters.
+- Move material valuation caps into Enchanting Options and Vendor -> AH into the Deals dropdown. Remember the last profession, Accounting and Deals view.
+- Avoid repeated search-control and scrollbar repositioning during background redraws; preserve protected trading clicks and existing price-limit checks.
+
 ## 0.9.122-alpha
 
 - Open current Shopping listings directly when clicking a search result or saved-list item at the auction house.

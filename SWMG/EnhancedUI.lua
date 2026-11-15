@@ -18,6 +18,7 @@ local function input(parent, text, x, y, w)
     return A.Style(f, "EditBox")
 end
 local function coins(field)
+    if field.fields and field.GetCopper then return field:GetCopper()end
     local n = tonumber(field:GetText())
     return n and n == n and n >= 0 and n < 1e8 and math.floor(n * 10000 + .5) or nil
 end
@@ -31,7 +32,7 @@ function A.SameRow(a, b)
     if not a or not b or A.Key(a.key) ~= A.Key(b.key) then return false end
     if a.vendorOffer or b.vendorOffer then return a.vendorOffer==b.vendorOffer end
     if a.groupKey or b.groupKey then return a.groupKey == b.groupKey end
-    if a.entry or b.entry then return a.entry and b.entry and a.entry.id == b.entry.id end
+    if a.entry or b.entry then return a.entry and b.entry and a.entry.id == b.entry.id and a.accountScope == b.accountScope end
     if a.recipe or b.recipe then return a.recipe and b.recipe and a.recipe.id == b.recipe.id end
     if a.bag or b.bag then return a.bag == b.bag and a.slot == b.slot end
     if a.auctionID or b.auctionID then return a.auctionID == b.auctionID end
@@ -87,7 +88,7 @@ end
 function A.RefreshItemPane(row)
     local f = A.suite
     if not f or not f.itemPane then return end
-    if f.tab=="Crafting" and f.craftRangeOpen then return end
+    if f.tab=="Crafting" and (f.craftRangeOpen or f.craftRecipeSettings and f.craftRecipeSettings:IsShown()) then return end
     local pane = f.itemPane
     A.SetItemIcon(pane.icon,row)
     if A.RefreshLearningPane(row,pane) then return end
@@ -219,7 +220,7 @@ function A.FeatureTabData(tab)
         return rows, {discovery and "Recipe to learn" or "Recipe / crafter", "Yield", "Mat. cost", "Est. profit", discovery and "Recipe cost" or "Return"}, empty
     elseif tab == "Ledger" then
         local rows, query = {}, (state.filters.ledger or ""):lower()
-        for _, row in ipairs(A.LedgerRows()) do if query == "" or row.name:lower():find(query, 1, true) then rows[#rows + 1] = row end end
+        for _, row in ipairs(A.AccountingLedgerRows()) do if query == "" or row.name:lower():find(query, 1, true) then rows[#rows + 1] = row end end
         return rows, {"Transaction", "Qty", "Cash change", "Profit / loss", "Recorded"}, "Visit your mailbox to import sales. Unknown purchase costs stay unknown."
     end
 end
@@ -268,7 +269,13 @@ function A.RefreshFeatureControls(busy)
     f.craftPriceCheck:SetEnabled(not busy and A.ahOpen and selected and f.selected.recipe ~= nil)
     f.craftPriceAll:SetEnabled(not busy and A.ahOpen and not A.Profession.importJob)
     local needsImport=A.CraftNeedsImport(f.craftStats,f.craftPreparing)
-    f.craftPriceAll:SetShown(not discovery and not needsImport);f.craftPriceCheck:Hide();f.craftImport:SetShown(discovery or needsImport)
+    f.craftPriceAll:Hide();f.craftPriceCheck:Hide();f.craftImport:SetShown(discovery or needsImport)
+    local importShown=discovery or needsImport or false
+    if f.craftQuery.importShown~=importShown then
+        f.craftQuery.importShown=importShown
+        f.craftQuery:ClearAllPoints();f.craftQuery:SetPoint("TOPLEFT",importShown and 165 or 20,-127)
+        f.craftQuery:SetWidth(importShown and 190 or 335)
+    end
     f.craftAccess:SetText(discovery and "Unlearned recipes" or A.FeatureState().filters.craftAccess or "All recipes")
     f.craftAccess:SetEnabled(not busy and not discovery)
     f.craftShowAll:SetShown(needsImport or A.CraftResultFiltersHideRows(f.craftStats,f.craftPreparing))
@@ -280,7 +287,7 @@ function A.RefreshFeatureControls(busy)
         local state = A.FeatureState()
         local ranges=A.Profession:RecipeFilters("Crafting")
         local rangeText=A.Profession:CraftDEFilterText(ranges)
-        f.craftOptions:SetText(rangeText~="" and "Options *" or "Options")
+        f.craftOptions:SetText(state.filters.craftFavoritesOnly and "Options: Favorites" or rangeText~="" and "Options *" or "Options")
         f.craftMode:SetText(state.filters.craftProfitOnly and "Profitable" or "All margins")
         f.craftProfession:SetText(state.filters.craftProfession or "All professions")
         local summary = f.craftStats
@@ -290,7 +297,7 @@ function A.RefreshFeatureControls(busy)
     end
     if f.tab == "Ledger" then
         f.ledgerSaveCost:SetEnabled(not busy and selected and f.selected.entry ~= nil and f.selected.entry.kind == "Sale")
-        local totals = A.LedgerTotals()
+        local report=A.AccountingReport();local totals=report and report.totals or {cash=0,profit=0,sales=0,unknown=0}
         f.ledgerSummary:SetText("Recorded cash flow: " .. A.MoneyText(totals.cash,"profit") .. " | Known realized profit: " .. A.MoneyText(totals.profit,"profit")
             .. "\n" .. totals.sales .. " sales | " .. A.WarningText(totals.unknown .. " outcomes with unknown cost/deposit",totals.unknown) .. "\nEnter a sale's total cost basis to complete it.")
     end
@@ -554,7 +561,8 @@ function A.BuildEnhancedUI(f, columns)
     A.RegisterSuiteBuilder(f,"Deals",function()
     local p = f.panels.Deals
     f.dealMode=button(p,"Vendor bargains",20,-127,180,function()
-        A.ChoiceMenu(p,f.dealMode,{{text="Vendor bargains",value="Vendor bargains"},{text="Saved searches",value="Saved searches"}},A.DealMode(),function(value)
+        A.ChoiceMenu(p,f.dealMode,{{text="Vendor bargains",value="Vendor bargains"},{text="Saved searches",value="Saved searches"},{text="Vendor -> AH",value="Vendor -> AH"}},A.DealMode(),function(value)
+            if value=="Vendor -> AH" then A.OpenSuite("VendorFlips");return end
             A.SaveViewChoice("dealMode",value);A.FeatureState().sorts.Deals=nil;M.status=nil;f.selected,f.offset=nil,0;A.RefreshSuite()
         end,"ForeverDealModeMenu")
     end);A.MarkDropdown(f.dealMode)
@@ -565,7 +573,7 @@ function A.BuildEnhancedUI(f, columns)
     f.dealListings=button(p, A.ActionText.listings, 385, -127, 175, function()
         local row = f.selected
         if row and row.workflow=="vendorBargain" then A.OpenVendorBargain(row)
-        elseif row then A.OpenSuite("Shopping"); f.buyQty:SetText(tostring(row.quantity)); f.maximum:SetText(string.format("%.4f", row.maximum / 10000)); M:OpenListings(row) end
+        elseif row then A.VisitShopping(); f.buyQty:SetText(tostring(row.quantity)); f.maximum:SetText(string.format("%.4f", row.maximum / 10000)); M:OpenListings(row) end
     end)
     f.savedSearch=button(p, "Choose search", 755, -127, 180, function()
         local names,choices={},{};for name in pairs(A.FeatureState().rules)do names[#names+1]=name end;table.sort(names)
@@ -577,10 +585,10 @@ function A.BuildEnhancedUI(f, columns)
     A.MarkDropdown(f.savedSearch)
     f.dealSummary=A.TextRole(label(p,"",20,-541,1025,70),"muted")
     f.dealRules=CreateFrame("Frame",nil,p);f.dealRules:SetAllPoints(p);p=f.dealRules
-    label(p, "Name", 20, -535, 160); f.ruleName = input(p, "Discounts", 25, -557, 155)
-    label(p, "Item name / ID", 195, -535, 235); f.ruleQuery = input(p, "", 200, -557, 220)
-    label(p, "% of median", 440, -535, 100); f.rulePercent = input(p, "70", 445, -557, 80)
-    label(p, "Max / unit (g)", 545, -535, 120); f.ruleMax = input(p, "0", 550, -557, 105)
+    label(p, "Name", 20, -535, 120); f.ruleName = input(p, "Discounts", 25, -557, 115)
+    label(p, "Item name / ID", 155, -535, 195); f.ruleQuery = input(p, "", 160, -557, 180)
+    label(p, "% of median", 355, -535, 100); f.rulePercent = input(p, "70", 360, -557, 80)
+    label(p, "Max / unit", 455, -535, 120); f.ruleMax = A.CreateGoldCoinInput(p,460,-557,0)
     label(p, "Restock target", 675, -535, 110); f.ruleTarget = input(p, "0", 680, -557, 90)
     button(p, "Save search", 790, -557, 120, function()
         if A.SaveDealRule(f.ruleName:GetText(), f.ruleQuery:GetText(), tonumber(f.rulePercent:GetText()), coins(f.ruleMax), tonumber(f.ruleTarget:GetText())) then M:Status("Saved search updated."); A.RefreshSuite()
@@ -600,7 +608,7 @@ function A.BuildEnhancedUI(f, columns)
         if A.CraftNeedsImport(f.craftStats,f.craftPreparing) then A.ShowAllCraftRecipes() else A.ClearCraftResultFilters() end
     end);f.craftShowAll:Hide()
     A.HelpTip(f.craftShowAll,"Recover recipe results","If your recipes are loaded but hidden, clear the recipe search and show All margins. Your profession, recipe access, skill/level limits and saved prices stay selected. No market scan is started. If nothing has been imported, Show all recipes uses the built-in catalogue.")
-    f.craftQuery = input(p, A.FeatureState().filters.crafting or "", 165, -127, 190)
+    f.craftQuery = input(p, A.FeatureState().filters.crafting or "", 20, -127, 335)
     A.SearchHint(f.craftQuery,"Recipe name / ID (Enter)")
     local function filterCrafts() A.FeatureState().filters.crafting = f.craftQuery:GetText(); f.selected, f.offset = nil, 0; A.RefreshSuite() end
     f.craftQuery:SetScript("OnEnterPressed", function(self) self:ClearFocus(); filterCrafts() end)
@@ -680,7 +688,7 @@ function A.BuildEnhancedUI(f, columns)
         M.status = nil; f.selected, f.offset = nil, 0; A.RefreshSuite()
     end)
     f.craftPriceCheck = button(p, A.ActionText.checkPrices, 825, -557, 220, function() if f.selected then A.RefreshCraftPrices(f.selected.recipe) end end)
-    f.craftPriceAll = button(p, "Refresh list", 20, -127, 135, A.RefreshCurrentList);f.craftPriceAll:Show()
+    f.craftPriceAll = button(p, "Refresh list", 20, -127, 135, A.RefreshCurrentList);f.craftPriceAll:Hide()
     A.HelpTip(f.craftPriceAll,"Refresh this list","Refresh outputs and materials for every recipe matching this view, including offscreen rows. Set All margins to include losses. Prices are saved for every page; buying still verifies exact prices. Use Update market at the top for a full market scan.")
     f.craftFind = button(p, "Find craft profits", 650, -64, 155, A.FindCraftProfits);f.craftFind:Hide()
     f.craftSummary = A.TextRole(label(p, "", 20, -603, 880, 48),"muted")
@@ -693,6 +701,12 @@ function A.BuildEnhancedUI(f, columns)
             },"ForeverCraftOptionsMenu");return
         end
         local entries={
+            {text="Recipe settings",disabled=busy or not f.selected,action=A.OpenRecipeSettings},
+            {text=A.SelectedRecipeFavorite() and "Remove favorite" or "Favorite recipe",disabled=busy or not f.selected,action=A.ToggleRecipeFavorite},
+            {text=A.FeatureState().filters.craftFavoritesOnly and "Show all recipes" or "Only favorites",disabled=busy,action=function()
+                local filters=A.FeatureState().filters;filters.craftFavoritesOnly=not filters.craftFavoritesOnly
+                f.selected,f.offset=nil,0;A.RefreshSuite()
+            end},
             {text="Add to queue",disabled=busy or A.Profession:OwnDECraft(f.selected)==nil,action=f.craftQueueAdd:GetScript("OnClick")},
             {text="Save shopping list",disabled=busy or not f.selected,action=f.craftShop:GetScript("OnClick")},
             {text=A.ActionText.checkPrices,disabled=busy or not A.ahOpen or not f.selected,action=f.craftPriceCheck:GetScript("OnClick")},
@@ -713,19 +727,16 @@ function A.BuildEnhancedUI(f, columns)
     end)
     A.RegisterSuiteBuilder(f,"Ledger",function()
     local p = f.panels.Ledger
-    button(p, "Refresh ledger", 20, -127, 150, function() f.selected = nil; A.RefreshSuite() end)
-    f.ledgerQuery = input(p, A.FeatureState().filters.ledger or "", 195, -127, 270)
+    f.ledgerQuery = input(p, A.FeatureState().filters.ledger or "", 20, -127, 365)
     A.SearchHint(f.ledgerQuery,"Item or transaction")
     local function filterLedger() A.FeatureState().filters.ledger = f.ledgerQuery:GetText(); f.selected, f.offset = nil, 0; A.RefreshSuite() end
     f.ledgerQuery:SetScript("OnEnterPressed", function(self) self:ClearFocus(); filterLedger() end)
-    button(p, "Filter entries", 485, -127, 140, filterLedger)
-    button(p, "Sales report", 650, -127, 180, function() A.OpenSuite("Performance") end)
-    button(p, "Profit / Loss", 845, -127, 200, function() A.OpenSuite("ProfitLoss") end)
-    label(p, "Total cost basis (g)", 20, -535, 180); f.ledgerCost = input(p, "", 25, -557, 150)
-    f.ledgerSaveCost = button(p, "Set cost basis", 195, -557, 145, function()
+    button(p, "Filter entries", 395, -127, 140, filterLedger)
+    label(p, "Total cost basis", 20, -535, 220); f.ledgerCost = A.CreateGoldCoinInput(p,25,-557,nil)
+    f.ledgerSaveCost = button(p, "Set cost basis", 265, -557, 145, function()
         if f.selected and A.SetLedgerCost(f.selected.entry, coins(f.ledgerCost)) then A.RefreshSuite() else M:Status("Select a sale and enter its total acquisition cost.") end
     end)
-    f.ledgerSummary = label(p, "", 365, -535, 680, 105)
+    f.ledgerSummary = label(p, "", 430, -535, 615, 105)
     end)
     A.RegisterSuiteBuilder(f,"Settings",function() A.BuildSettingsUI(f) end)
 end
@@ -792,11 +803,12 @@ function A.BuildSettingsUI(f)
         {"glowSpeed", "Glow speed (%)", 100,"25-300%. Controls the tab and progress-bar animation speed."},
         {"glowBrightness", "Glow brightness (%)", 100,"10-100%. Controls the satin RGB on tabs and progress bars."},
         {"minDESamples", "Minimum DE samples", 1,"5-1000 recorded results before observed yields are used."},
-        {"budget", "Buying budget (g)", .0001,"Session limit in gold. 0 means unlimited; reset session spending to start again."}}
+        {"budget", "Buying budget", .0001,"Session limit in gold, silver and copper. 0 means unlimited; reset session spending to start again."}}
     for i, option in ipairs(fields) do
-        local x = 25 + (i - 1) * 208
+        local x = 25 + (i - 1) * 198
         A.TextRole(label(p, option[2], x, -380, 200, 43),"heading")
-        local field = input(p, tostring(A.Option(option[1]) * option[3]), x + 5, -425, 170)
+        local field = option[1]=="budget" and A.CreateGoldCoinInput(p,x+5,-425,A.Option("budget"))
+            or input(p, tostring(A.Option(option[1]) * option[3]), x + 5, -425, 170)
         field.title=option[2];A.HelpTip(field,option[2],option[4])
         field.key, field.factor = option[1], option[3]; f.optionFields[#f.optionFields + 1] = field
     end

@@ -280,6 +280,7 @@ function A.VendorPurchaseText(p)
 end
 function A.OpenVendorBargain(row)
     if not row or row.workflow~="vendorBargain" or not M:Ready() then return end
+    local origin=A.ShoppingOrigin()
     M:Search(row.key,function(result,reason)
         if not result then M:Status(reason or "Live buyouts unavailable.");return end
         local item=bargainItem(row)
@@ -293,7 +294,7 @@ function A.OpenVendorBargain(row)
             end
         end
         M.result,M.rows,M.view,M.selected=result,rows,"offers",nil
-        A.OpenSuite("Shopping")
+        A.VisitShopping(origin)
         A.suite.buyQty:SetText("1")
         -- Item stacks can have fractional unit prices: validate their whole
         -- buyout against vendor value rather than rounding away a real margin.

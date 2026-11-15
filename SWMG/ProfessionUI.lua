@@ -1,6 +1,6 @@
 local _, A = ...
 local P = A.Profession
-local pages = {"Crafting", "Enchanting", "Recipes", "Writs"}
+local pages = {"Crafting", "Enchanting", "Writs"}
 local primaryActions = {
     ["First Aid"]={[1]=true,[2]=true,[3]=true},
     Writs={},Crates={},
@@ -40,7 +40,7 @@ function A.BuildProfessionNavigation(v, selectPage)
 end
 function A.RefreshProfessionNavigation(v, page)
     local enchanting=page=="Disenchant" or page=="Craft -> DE"
-    local parent=enchanting and "Enchanting" or page=="Crates" and "Writs" or page=="First Aid" and "Crafting" or page
+    local parent=enchanting and "Enchanting" or page=="Crates" and "Writs" or (page=="First Aid" or page=="Recipes") and "Crafting" or page
     for name,b in pairs(v.tabs) do
         local active=name==parent
         b:SetEnabled(not active and not A.Market.pending)
@@ -134,7 +134,7 @@ function P:FirstAidLayout(v,enabled)
         for i,b in ipairs(v.rows)do place(b,20,-173-(i-1)*25,650,24);place(b.name,28,-3);b.name:SetJustifyH("LEFT");b.batch:SetWidth(85)end
         return
     end
-    place(v.query,165,-127,190);place(v.modeButton,520,-127,150)
+    v.firstAid.queryX=nil;place(v.query,165,-127,190);place(v.modeButton,520,-127,150)
     v.query.searchHint:SetWidth(180)
     place(v.detailTitle,681,-164,369);place(v.detailIcon,655,-164)
     place(v.detailScroll,655,-243,390,250);v.detailBody:SetWidth(385);v.detail:SetWidth(380)
@@ -149,12 +149,18 @@ function P:RefreshFirstAidUI(v,meta,preparing)
     -- Native buttons and editable drafts are reused, preserving the existing
     -- clicked transaction path and the First Aid price-cap checks.
     self:FirstAidLayout(v,true)
-    v.query:SetWidth(190);v.searchButton:Hide();v.importRecipes:Hide();v.options:Hide()
+    local standalone=A.FrameVisible(A.professionHost)
+    local queryX=standalone and 165 or 20
+    if u.queryX~=queryX or v.query.firstAidLayout~=v.firstAidLayout then
+        u.queryX=queryX;v.query.firstAidLayout=v.firstAidLayout
+        place(v.query,queryX,-127,standalone and 190 or 335);v.query.searchHint:SetWidth(standalone and 180 or 325)
+    end
+    v.searchButton:Hide();v.importRecipes:Hide();v.options:Hide()
     v.query.searchHint:SetText("Recipe name / ID (Enter)")
     u.access:SetText(self:FirstAidAccess());v.modeButton:SetText(self:FirstAidProfitable() and "Profitable" or "All margins")
     local busy=A.Market:Busy() or A.Market.pending or A.Scanner:Busy()
     u.access:SetEnabled(not busy);u.profession:SetEnabled(not busy);v.modeButton:SetEnabled(not busy)
-    u.refresh:SetEnabled(not busy and A.ahOpen and not self.importJob);u.options:SetEnabled(not A.Market.pending)
+    u.refresh:SetShown(A.FrameVisible(A.professionHost));u.refresh:SetEnabled(not busy and A.ahOpen and not self.importJob);u.options:SetEnabled(not A.Market.pending)
     local row=v.selected;local expanded=v.firstAidExpanded==true and row~=nil
     u.details:SetEnabled(row~=nil);u.details:SetText(expanded and "Back to materials" or "Recipe details");u.history:SetEnabled(row~=nil)
     v.detailScroll:SetShown(expanded);u.materials:SetShown(not expanded);u.feedback:SetShown(not expanded)
@@ -257,6 +263,7 @@ function P:SelectPage(page)
     if page=="Crafting" then A.OpenCraftingProfits();return end
     if page=="Craft -> DE" then A.enchantingPage=page end
     local v = A.professionPanel; if not v then return end
+    A.RememberProfessionPlace()
     v.page, v.offset, v.selected, v.queryText = page or "Recipes", 0, nil, ""
     v.crateFillID=nil
     if (v.page=="Writs" or v.page=="Crates") and not (A.db.inventory and A.db.inventory[A.Market.scope] and A.db.inventory[A.Market.scope].bags)then A.CaptureInventory(false)end
@@ -265,7 +272,11 @@ function P:SelectPage(page)
     if v.page=="Craft -> DE" then v.queryText=self:CraftDESearch() end
     v.choiceState=A.FeatureState()
     v.craftDEFiltersOpen=nil
-    v.query:SetText(v.queryText); v.detailScroll:SetVerticalScroll(0); self.status, self.craftNavigationMessage = nil, nil; self:ConfigureView(); A.RefreshProfessions()
+    local place=A.RestoreProfessionPlace(v.page)
+    v.query:SetText(v.queryText); v.detailScroll:SetVerticalScroll(place and place.detail or 0)
+    self.status, self.craftNavigationMessage = nil, nil; self:ConfigureView()
+    if place then v.configuring=true;for i,text in ipairs(place.fields)do v.fields[i]:SetText(text)end;v.configuring=nil end
+    A.RefreshProfessions()
 end
 function P:PageRows(v)
     local query = (v.queryText or ""):lower()
@@ -464,7 +475,7 @@ function P:Actions(v)
         local o=self:WritSettings()
         local function listings(id,name)
             if not row or not A.Market:Ready()then return end
-            A.OpenSuite("Shopping");A.Market:OpenListings({key=A.BasicKey(id),name=name})
+            A.VisitShopping();A.Market:OpenListings({key=A.BasicKey(id),name=name})
         end
         return {
             action(A.ActionText.checkPrices,function()self:CheckWritPrices(row)end),
@@ -508,7 +519,7 @@ function P:Actions(v)
         action("Queue profitable restock", function() saved(true, self:QueueRestock() .. " recipes queued; existing queued outputs count toward targets.") end),
         action("Save selected rule", function() saved(self:SaveRestock(r and r.id, numeric(v, 1), coins(v, 2), numeric(v, 3))) end),
         action("Remove selected rule", function() if r then self:State().craftRestock[tostring(r.id)] = nil; self:Changed(); v.selected = nil; A.RefreshProfessions() end end),
-        action("Add rule from Recipes", function() self:SelectPage("Recipes") end)} end
+        action("Choose a craft", function() A.OpenCraftingProfits() end)} end
     if page == "Cooldowns" then return {
         action(A.ActionText.importProfession, function() A.ImportRecipes(); saved(true, A.craftingStatus) end),
         action("Toggle ready reminders", function() self:State().silentCooldowns = not self:State().silentCooldowns; saved(true, self:State().silentCooldowns and "Ready reminders off." or "Ready reminders on.") end)} end
@@ -523,7 +534,7 @@ function P:Actions(v)
                 v.personalSales=value;A.SaveViewChoice("salesView",value);v.selected,v.offset=nil,0;A.RefreshProfessions()
             end,"ForeverProfessionToolsMenu")
         end),
-        action(A.ActionText.listings, function() if row and A.ahOpen then A.OpenSuite("Shopping"); A.Market:OpenListings(row) else saved(false, "Open the AH to check live listings.") end end),
+        action(A.ActionText.listings, function() if row and A.ahOpen then A.VisitShopping(); A.Market:OpenListings(row) else saved(false, "Open the AH to check live listings.") end end),
         action(A.ActionText.history, function() if row and A.ahOpen then A.ShowPriceHistory(row, true) else saved(false, "Open the AH to view the item's price chart.") end end)} end
     if page == "Groups" then return {
         action("Save / assign selected", function() saved(self:SaveGroup(v.fields[1]:GetText(), {minimum = coins(v, 2), normal = coins(v, 3), maximum = coins(v, 4),
@@ -622,6 +633,7 @@ end
 function P:OpenOptions(v)
     if v.page=="Crates"then self:CrateOptions(v);return end
     local entries={}
+    if v.page=="Craft -> DE" then entries[#entries+1]={text="Material prices / caps",action=function()A.OpenSuite("Materials")end}end
     if v.page=="Recipes" or v.page=="Groups" then
         local title=v.page=="Recipes" and "Recipe settings" or "Stock limits"
         local expanded=v.advancedPages and v.advancedPages[v.page]
@@ -739,7 +751,7 @@ function A.BuildProfessionPanel(parent)
     v.query = input(v, "", 26, -116, 345)
     A.SearchHint(v.query,"Search this page")
     local function search()
-        v.query:ClearFocus();v.queryText=v.query:GetText();v.offset,v.selected=0,nil
+        v.query:ClearFocus();v.queryText=v.query:GetText();v.offset,v.selected,v.restorePlace=0,nil,nil
         if v.page=="Craft -> DE" then A.FeatureState().filters.craftDEQuery=v.queryText end
         A.RefreshProfessions()
     end
@@ -844,21 +856,21 @@ function A.BuildProfessionPanel(parent)
             end
         end)
         b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-        b:SetScript("OnMouseWheel",function(_,delta)P:ScrollWrits(v,(v.offset or 0)-delta*3)end)
+        b:SetScript("OnMouseWheel",function(_,delta)P:ScrollList(v,(v.offset or 0)-delta*3)end)
     end
     if added then self.craftDELayout=nil;self.firstAidLayout=nil end
     end
     v:EnsureRows(15)
     v.writWheel=CreateFrame("Frame",nil,v);v.writWheel:SetPoint("TOPLEFT",20,-173);v.writWheel:SetSize(650,375)
     v.writWheel:SetFrameLevel(v:GetFrameLevel());v.writWheel:EnableMouseWheel(true);v.writWheel:Hide()
-    v.writWheel:SetScript("OnMouseWheel",function(_,delta)P:ScrollWrits(v,(v.offset or 0)-delta*3)end)
+    v.writWheel:SetScript("OnMouseWheel",function(_,delta)P:ScrollList(v,(v.offset or 0)-delta*3)end)
     local scroll=CreateFrame("Slider",nil,v);v.writScroll=scroll;scroll:SetPoint("TOPLEFT",678,-173);scroll:SetSize(12,375)
     scroll:SetOrientation("VERTICAL");scroll:SetMinMaxValues(0,0);scroll:SetValueStep(1);scroll:SetObeyStepOnDrag(true)
     scroll:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob");scroll.thumb=scroll:GetThumbTexture()
     if scroll.thumb then scroll.thumb:SetWidth(12);scroll.thumb:SetVertexColor(.55,.72,.67,.9)end
     local track=scroll:CreateTexture(nil,"BACKGROUND");track:SetAllPoints(scroll);track:SetColorTexture(.1,.14,.14,.8)
-    scroll:EnableMouseWheel(true);scroll:SetScript("OnMouseWheel",function(_,delta)P:ScrollWrits(v,(v.offset or 0)-delta*3)end)
-    scroll:SetScript("OnValueChanged",function(self,value)if not self.updating then P:ScrollWrits(v,value)end end);scroll:Hide()
+    scroll:EnableMouseWheel(true);scroll:SetScript("OnMouseWheel",function(_,delta)P:ScrollList(v,(v.offset or 0)-delta*3)end)
+    scroll:SetScript("OnValueChanged",function(self,value)if not self.updating then P:ScrollList(v,value)end end);scroll:Hide()
     v.previousPage = button(v, "<", 20, -403, 35, function() v.offset = math.max(0, v.offset - (v.visibleRows or 15)); v.selected = nil; A.RefreshProfessions() end)
     v.nextPage = button(v, ">", 60, -403, 35, function() v.offset = math.min(math.max(0, #v.data - (v.visibleRows or 15)), v.offset + (v.visibleRows or 15)); v.selected = nil; A.RefreshProfessions() end)
     v.count = label(v, "", 110, -406, 555)
@@ -956,6 +968,10 @@ function A.RefreshProfessions()
         P.craftDECheck = nil
     end
     local data, meta, preparing = P:PageRows(v); v.data = data or {};v.listPreparing=preparing
+    if v.restorePlace then
+        if preparing then v.selected=nil
+        else v.offset,v.selected=v.restorePlace.offset,v.restorePlace.selected;v.restorePlace=nil end
+    end
     A.UpdateListRefreshButton()
     local crates=v.page=="Crates"
     local forged=crates and P:ForgedCrateMode()
@@ -1015,14 +1031,7 @@ function A.RefreshProfessions()
     end
     if writs then P:WritScrollView(v,meta)
     else
-    v.writDisplay=nil;v.writWheel:Hide();v.writScroll:Hide()
-    v.offset = math.min(v.offset or 0, math.max(0, #v.data - pageSize))
-    if selectedIndex then
-        if selectedIndex>v.offset+pageSize then v.offset=selectedIndex-pageSize
-        elseif selectedIndex<=v.offset then v.offset=selectedIndex-1 end
-    end
-    v.previousPage:SetShown(#v.data > pageSize); v.nextPage:SetShown(#v.data > pageSize)
-    v.previousPage:SetEnabled(v.offset > 0); v.nextPage:SetEnabled(v.offset + pageSize < #v.data)
+    P:ListScrollView(v,pageSize,firstAid)
     end
     v.query:SetShown(firstAid or writs or searchable[v.page]==true);v.searchButton:SetShown(firstAid or writs or searchable[v.page]==true)
     local compact=craftDE or writs
@@ -1100,7 +1109,7 @@ function A.RefreshProfessions()
     for i, b in ipairs(v.rows) do
         local entry=i<=pageSize and (v.writDisplay or v.data)[v.offset+i] or nil
         local group=entry and entry.writGroup;local row=not group and entry or nil
-        b.data,b.writGroup=row,group;b:SetShown(entry~=nil);b:EnableMouseWheel(writs)
+        b.data,b.writGroup=row,group;b:SetShown(entry~=nil);b:EnableMouseWheel(true)
         b.groupTitle:SetShown(group~=nil);b.groupAverage:SetShown(group~=nil);b.groupBackground:SetShown(group~=nil)
         for _,cell in ipairs({b.icon,b.name,b.amount,b.status})do cell:SetShown(not group)end
         b.profit:SetShown(not group and (comparison or writs));b.batch:SetShown(not group and (comparison or writs))
@@ -1236,6 +1245,7 @@ function A.OpenCraftingProfits()
 end
 function A.OpenProfessions(page, item)
     A.CloseActionMenu()
+    if not page then page=A.LastProfessionPage() or "Crafting" end
     if page=="Enchanting" then page=A.enchantingPage or "Disenchant" end
     if not page and A.suite and A.suite.tab=="Disenchant" then page="Disenchant" end
     if page=="Crafting" then A.OpenCraftingProfits();return end

@@ -6,7 +6,7 @@ local pageHelp = {
     Scan="Search filters the loaded catalogue by name or item ID. Refresh list checks matching items and re-sorts them; Update market scans the entire AH. View listings checks the selected item. Click a column heading to sort.\n\nUnit asks and catalogue starting asks are different: starting asks can be bids. View listings before buying. Scan modes and Load complete scan are in More > Settings. Search current saved prices in Shopping; this view also displays snapshots opened from History.",
     Shopping="Search searches your latest market and 90-day price history, including away from the auction house. Missing names load gradually; a link or item ID also works. History rows show an older observation, not current stock. Click an item at the auction house to open its current buyouts. Back restores your search or saved list, including its scroll position. Select a live listing, enter a quantity and maximum, then Buy now.\n\nSave to list creates or updates an item target. Use list opens or creates a named list. A maximum of 0 uses the ask. Buy now purchases the selected quantity or whole auction without a confirmation popup.",
     Selling="Select a bag item, then set quantity and unit price in gold, silver and copper. Review posting lets you review a manual price. Undercut & post subtracts the Undercut / item amount from the lowest checked other-seller unit buyout and sends the selected posting on your click. The amount defaults to 10 copper and is saved for this character. Set 0 to match the lowest whole-copper price. Editing the amount does not change your manual unit price.\n\nIf that check is missing or over 30 seconds old, Check & undercut checks only this item; click again to post. No posting starts from a search callback. Price floors, protected items and selling-group limits still apply. Warnings and server-required confirmations remain separate reviews.\n\nAdvanced contains price floor, saved settings, price suggestions and queue tools. Equipment posts one item at a time.",
-    ["My Auctions"]="Refresh auctions loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nEqual prices are not undercuts. Commodity prices are verified against your own live listings. Cancel all undercut reviews the freshly checked undercuts together. Start cancelling sends the first; Cancel next handles the rest from one button, with one click per auction. Stop ends the batch. Tied, protected, sold and unchecked auctions are excluded. Cancellations lose the deposit. Collect mail before reposting.",
+    ["My Auctions"]="Refresh list above loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nEqual prices are not undercuts. Commodity prices are verified against your own live listings. Cancel all undercut reviews the freshly checked undercuts together. Start cancelling sends the first; Cancel next handles the rest from one button, with one click per auction. Stop ends the batch. Tied, protected, sold and unchecked auctions are excluded. Cancellations lose the deposit. Collect mail before reposting.",
     Disenchant="Select a result and click Check prices to load its live price here. Buy now purchases that checked auction without a popup. An exact auction stays exact; saved possibilities use the cheapest available auction with the selected quantity. Use View listings to compare offers in Shopping.\n\nRecalculate uses saved prices. Refresh DE gear collects weapon/armor prices in pages and reuses saved materials. Options > Verify candidates runs slower, detailed gear and material searches. Options also contains advanced filters, Use latest scan and Bag workbench. Starting asks may be bids.\n\nMinimum profit accepts gold, silver and copper. Fee and buffer reduce the estimated DE value; the live buyout must still meet your profit, return and cost filters.",
     Materials="A price cap lowers a known material price used in valuation; it cannot fill a missing price. Set 0 to remove a cap. Prices are asking prices, not guaranteed proceeds.",
     History="Select an item for its chart. Unit asks and catalogue starting asks are kept separate. The scan log preserves complete, partial and interrupted scans for 90 days. WoW saves to disk on reload or logout.",
@@ -71,7 +71,20 @@ function A.CreateCoinInput(parent, x, y, value)
     frame:SetCopper(value)
     return frame
 end
+function A.CreateGoldCoinInput(parent,x,y,value)
+    local f=A.CreateCoinInput(parent,x,y,value)
+    function f:GetText()
+        local n=self:GetCopper();return n and string.format("%.4f",n/10000) or ""
+    end
+    function f:SetText(text)
+        local n=tonumber(text)
+        if n and n==n and n>=0 and n<1e8 then self:SetCopper(math.floor(n*10000+.5))
+        else self:SetCopper(nil);self.fields[1]:SetText(text or "")end
+    end
+    return f
+end
 local function copper(field)
+    if field.fields and field.GetCopper then return field:GetCopper()end
     local gold = tonumber(field:GetText())
     if not gold or gold ~= gold or gold < 0 or gold > 1e8 then return nil end
     return math.floor(gold * 10000 + .5)
@@ -92,6 +105,7 @@ local function selectRow(row,openListings)
         and not A.CraftMaterialMatches(A.craftMaterialOrder,row.recipe,tonumber(f.craftMakeCount:GetText())) then
         A.StopCraftMaterialOrder()
     end
+    if A.CloseRecipeSettings then A.CloseRecipeSettings()end
     f.selected = row
     f.inlineStatus=nil
     f.craftRangeOpen=nil
@@ -123,18 +137,24 @@ local function selectTab(tab)
             or M.pending.state=="quote" and "Waiting for a price quote. Use Stop to cancel before changing tabs."
             or "Finish or dismiss the current transaction review before changing tabs.");return
     end
+    A.PrepareSuiteMemory()
     if A.cancelUndercutBatch then M:Stop("Cancellation batch stopped after changing tabs.") end
     if f.tab=="Crafting" and A.craftMaterialOrder and A.craftMaterialOrder.auto then M:Stop("Recipe material order paused.") end
+    if A.CloseRecipeSettings then A.CloseRecipeSettings()end
     if A.HideItemHistory then A.HideItemHistory(true) end
     if tab~="Shopping" and M.savedBrowse then M.savedBrowse=nil;M.savedBrowseRevision=nil end
-    f.tab, f.offset, f.selected = tab, 0, nil
+    if tab=="Shopping" and not A.shoppingVisit then M.shoppingOrigin=nil end
+    if f.tab~=tab then A.RememberSuitePlace();f.tab=tab;A.RestoreSuitePlace(tab)end
     f.inlineStatus=nil
     f.craftRangeOpen=nil
     A.EnsureSuitePage(tab)
     A.RestoreViewChoices(f,tab)
+    A.SyncAccountingView(tab)
     for name, panel in pairs(f.panels) do panel:SetShown(name == tab) end
     if A.window then A.window:SetShown(tab == "Disenchant") end
-    if tab == "Disenchant" then A.enchantingPage="Disenchant"; A.deValuationDirty = nil; A.UseLatestDEScan()
+    if tab == "Disenchant" then
+        A.enchantingPage="Disenchant";A.deValuationDirty=nil;A.UseLatestDEScan()
+        A.restoreDEPlace=f.pendingDEPlace;f.pendingDEPlace=nil
     elseif tab == "Scan" then A.UseLatestMarketScan() end
     if tab == "SellQueue" and A.ahOpen and not M:Busy() and not A.Scanner:Busy() then M:ReadBags() end
     if tab == "Quality" then A.SyncQualityUI() end
@@ -289,8 +309,8 @@ function A.BuildSuite()
     f.tabs, f.panels = {}, {}
     local tabX = 18
     local widths = {50, 78, 66, 74, 92, 78, 66, 55, 100, 58, 76}
-    f.secondaryTabs={Materials=true,History=true,Deals=true,Ledger=true,Settings=true}
-    f.nestedTabs={Disenchant=true}
+    f.secondaryTabs={History=true,Deals=true,Ledger=true,Settings=true}
+    f.nestedTabs={Disenchant=true,Materials=true}
     for i, name in ipairs({"Home", "Shopping", "Selling", "My Auctions", "Disenchant", "Materials", "History", "Deals", "Crafting", "Ledger", "Settings"}) do
         local tabName = name
         -- Keep the existing internal key for saved routes and craft callbacks.
@@ -307,9 +327,9 @@ function A.BuildSuite()
     f.moreTabs = A.CreateSectionTab(f,"More",tabX,function()
         local items={}
         local active=A.WorkflowParents[f.tab] or f.tab
-        for _,name in ipairs({"Materials","History","Deals","Ledger","Settings"}) do
+        for _,name in ipairs({"History","Deals","Ledger","Settings"}) do
             local target=name
-            items[#items+1]={text=name,selected=active==name,action=function() selectTab(target) end}
+            items[#items+1]={text=name=="Ledger" and "Accounting" or name,selected=active==name,action=function() selectTab(target=="Ledger" and A.LastAccountingPage() or target=="Deals" and A.LastDealsPage() or target) end}
         end
         A.ToggleActionMenu(f,f.moreTabs,items,"ForeverAuctionMoreMenu")
     end,76)
@@ -430,17 +450,18 @@ function A.BuildSuite()
     button(p, A.ActionText.search, 318, -127, 150, filterScan)
     button(p, A.ActionText.listings, 20, -669, 180, function()
         local row = f.selected
-        if row then selectTab("Shopping"); M:OpenListings(row) end
+        if row then A.VisitShopping(); M:OpenListings(row) end
     end)
 
     end)
     A.RegisterSuiteBuilder(f,"Materials",function()
     local p = f.panels.Materials
-    A.TextRole(label(p, "Saved material prices", 24, -134, 1000),"muted")
+    button(p,"Back to Enchanting",20,-127,180,function()A.OpenProfessions("Enchanting")end)
+    A.TextRole(label(p, "Saved DE material prices / valuation caps", 215, -134, 700),"muted")
     f.capID = input(p, 27, -669, 120, "")
-    f.capGold = input(p, 170, -669, 150, "0")
-    label(p, "Material item ID", 27, -647, 130); label(p, "Price cap (gold)", 170, -647, 160)
-    button(p, "Set cap", 340, -669, 110, function()
+    f.capGold = A.CreateGoldCoinInput(p,170,compact(-669),0)
+    label(p, "Material item ID", 27, -647, 130); label(p, "Valuation cap", 170, -647, 220)
+    button(p, "Set cap", 410, -669, 110, function()
         if A.Scanner:Busy() then return end
         local id, cap = tonumber(f.capID:GetText()), copper(f.capGold)
         if id and id == math.floor(id) and id > 0 and cap then
@@ -469,22 +490,22 @@ function A.BuildSuite()
     f.shoppingItem:SetWordWrap(false)
     label(p, "Buy quantity", 27, -647, 110)
     f.buyQty = input(p, 27, -669, 90, "1")
-    label(p, "Max / unit (g; 0 = ask)", 138, -647, 180)
-    f.maximum = input(p, 142, -669, 160, "0")
-    f.buy = button(p, A.ActionText.buyNow, 324, -669, 155, function()
+    label(p, "Max / unit (0 = ask)", 142, -647, 220)
+    f.maximum = A.CreateGoldCoinInput(p,142,compact(-669),0)
+    f.buy = button(p, A.ActionText.buyNow, 380, -669, 155, function()
         if not M:Ready() then return end
         if M.view~="offers" then M:Status("Click an item to see its listings.");return end
         if A.ShoppingOfferStale(f.selected) then M:Status("Use Refresh list above to update these listings before buying.");return end
         local maximum = copper(f.maximum)
-        if not maximum then M:Status("Enter a valid maximum price in gold."); return end
+        if not maximum then M:Status("Enter valid gold, silver and copper amounts."); return end
         if f.selected and not f.selected.commodity and maximum > 0 and f.selected.price > maximum then M:Status("This auction exceeds your maximum unit price."); return end
         M:Buy(f.selected, tonumber(f.buyQty:GetText()), maximum)
     end)
     A.HelpTip(f.buy,"Buy selected listing","Click an item to open its listings. Buy now purchases the selected quantity or complete item auction immediately, within your maximum unit price and budget. Stale results require a refresh. Checks never buy automatically.")
-    button(p, "Save to list", 489, -669, 170, function()
+    button(p, "Save to list", 545, -669, 160, function()
         M:AddWatch(f.selected, f.buyQty:GetText(), copper(f.maximum))
     end)
-    button(p, "Remove from list", 669, -669, 160, function()
+    button(p, "Remove from list", 715, -669, 160, function()
         if M:Busy() or not f.selected then return end
         local list = A.db.lists[M.listName]
         for i = #list, 1, -1 do if A.Key(list[i].key) == A.Key(f.selected.key) then table.remove(list, i) end end
@@ -581,9 +602,8 @@ function A.BuildSuite()
     end)
     A.RegisterSuiteBuilder(f,"My Auctions",function()
     local p = f.panels["My Auctions"]
-    button(p, "Refresh auctions", 20, -127, 155, function() f.selected, f.offset = nil, 0; M:LoadOwned(false) end)
-    button(p, "Check undercuts", 185, -127, 155, function() f.selected, f.offset = nil, 0; M:LoadOwned(true) end)
-    f.cancelUndercuts=button(p,"Cancel all undercut",350,-127,190,A.CancelNextUndercut)
+    button(p, "Check undercuts", 20, -127, 155, function() f.selected, f.offset = nil, 0; M:LoadOwned(true) end)
+    f.cancelUndercuts=button(p,"Cancel all undercut",185,-127,190,A.CancelNextUndercut)
     A.HelpTip(f.cancelUndercuts,"Cancel checked undercuts","Review all freshly checked undercuts together. Then click Cancel next for each auction without selecting rows or reopening reviews. Tied, sold, protected and unchecked auctions are excluded. Stop ends the batch; confirmed cancellations forfeit their deposits.")
     f.cancel = button(p, "Review cancellation", 20, -669, 190, function() M:PrepareCancel(f.selected) end)
     label(p, "Cancelling forfeits the original deposit.", 235, -660, 790, 30)
@@ -595,7 +615,7 @@ function A.BuildSuite()
     button(p, "Refresh history", 20, -127, 150, function() f.historyRows = M:HistoryRows(); f.selected, f.offset = nil, 0; A.RefreshSuite() end)
     button(p, A.ActionText.listings, 180, -127, 140, function()
         local row = f.selected
-        if row then selectTab("Shopping"); M:OpenListings(row) end
+        if row then A.VisitShopping(); M:OpenListings(row) end
     end)
     button(p, "Scan log", 345, -127, 120, function() A.ShowScanLog() end)
     label(p, "90-day price history", 485, -134, 555)
@@ -661,7 +681,7 @@ function A.RefreshSuite()
     if active=="Disenchant" then active="Crafting" end
     for name, b in pairs(f.tabs) do A.SelectSectionTab(b, name==active and not f.secondaryTabs[name], not M.pending) end
     A.SelectSectionTab(f.moreTabs,f.secondaryTabs[active]==true,not M.pending)
-    f.moreTabs:SetText(f.secondaryTabs[active] and (active.." +") or "More")
+    f.moreTabs:SetText(f.secondaryTabs[active] and (active=="Ledger" and "Accounting" or active.." +") or "More")
     if M.pending then A.CloseActionMenu() end
     local materialOrder=A.craftMaterialOrder~=nil and A.craftMaterialOrder.auto==true
     f.stop:SetEnabled(busy or materialOrder or A.cancelUndercutBatch~=nil)
@@ -671,6 +691,7 @@ function A.RefreshSuite()
     f.floatToggle:SetEnabled(not M.pending and (not A.suiteDetached or A.ahOpen))
     f.status:SetWidth((f.tab=="Crafting" or f.tab == "Selling" or f.tab == "Ledger" or f.tab == "My Auctions") and 770 or 1030)
     if f.sellGroupLink then f.sellGroupLink:SetEnabled(not busy) end
+    A.RefreshAccountingNavigation()
     if A.AccountPages[f.tab] then
         f.status:Hide(); f.tablePanel:Hide()
         A.RefreshAccountPage(f.tab); return
@@ -708,7 +729,7 @@ function A.RefreshSuite()
         return
     end
     local inline=f.inlineStatus
-    f.status:SetShown(f.tab ~= "Disenchant" and f.tab ~= "Crafting" and f.tab~="Selling"
+    f.status:SetShown(not A.AccountingPages[f.tab] and f.tab ~= "Disenchant" and f.tab ~= "Crafting" and f.tab~="Selling"
         and (f.tab~="Scan" or inline and inline.tab=="Scan" and not A.Scanner:Busy()))
     A.UpdateText(f.status,A.TradeProgressText(f.tab,f.tab == "Scan" and (inline and inline.tab=="Scan" and inline.text or A.status or "Saved market prices") or M.status or ""))
     if f.tab == "Disenchant" then A.RefreshProfessionNavigation(f.deNavigation,"Disenchant"); A.Refresh(); return end
@@ -748,7 +769,7 @@ function A.RefreshSuite()
             or "Open the auction house to sell items.\nYour bag items will appear here; select one to set its price."
     elseif f.tab == "My Auctions" then
         data, headers = M.owned, {"Your auction", "Qty", "Your unit", "Rival / unit", "Result"}
-        empty = "Click Refresh auctions to load your listings, or Check undercuts to compare them with current competitors."
+        empty = "Use Refresh list above to load your listings, or Check undercuts to compare competitors."
     elseif f.tab == "Deals" or f.tab == "Crafting" or f.tab == "Ledger" then
         data, headers, empty = A.FeatureTabData(f.tab)
     elseif A.WorkflowParents[f.tab] then
@@ -761,6 +782,8 @@ function A.RefreshSuite()
         empty = (f.historyPreparing or A.HistoryPending()) and "Preparing saved price history..." or "Scan history and live price observations appear here. Click an item for its chart, or open Scan log."
     end
     f.data = f.tab=="Scan" and data or A.SortTableRows and A.SortTableRows(f.tab, data or {}) or data or {}
+    A.RestoreListSelection(f,f.data,scanPending or f.tab=="Crafting" and f.craftPreparing
+        or f.tab=="History" and f.historyPreparing or (f.tab=="Ledger" or f.tab=="Performance") and A.accountJob~=nil)
     A.UpdateListRefreshButton()
     if (f.tab == "Crafting" or f.tab=="VendorFlips") and f.selected then
         local selected
@@ -900,6 +923,7 @@ function A.RefreshSuite()
     end
     if A.RefreshItemPane then A.RefreshItemPane(r) end
     if A.RefreshFeatureControls then A.RefreshFeatureControls(busy) end
+    if A.RefreshRecipeSettings then A.RefreshRecipeSettings()end
 end
 
 -- Item history occupies the AH body, keeping the existing top navigation.
@@ -1093,7 +1117,7 @@ function A.BuildHistoryUI(f)
     A.MarkDropdown(v.partialButton)
     v.openListings = historyButton(p, A.ActionText.listings, 820, -62, 205, function()
         if not v.item then return end
-        local item = v.item; A.HideItemHistory(true); A.OpenSuite("Shopping"); M:OpenListings(item)
+        local item = v.item; A.VisitShopping(); M:OpenListings(item)
     end)
     v.stats = historyLabel(p, "", 4, -98, 1020)
     v.plot = CreateFrame("Frame", nil, p); v.plot:SetPoint("TOPLEFT", 92, -130); v.plot:SetSize(916, 220)
