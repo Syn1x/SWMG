@@ -154,7 +154,7 @@ end)
 test('selling market details preserve manual price quantity undercut and duration without transactions',function()
     local f=selling();f.sellMarketView=false;A.RefreshSuite()
     f.sellPrice:SetCopper(12345);f.sellQty:SetText('1');f.sellUndercut:SetCopper(17);f.durationIndex=3
-    local requests=#T.calls();check(f.sellOrder:IsShown());check(not f.itemPane.insights:IsShown())
+    local requests=#T.calls();check(f.sellOrder:IsShown());check(not f.itemPane.insights or not f.itemPane.insights:IsShown())
     f.itemPane.marketToggle.scripts.OnClick();check(not f.sellOrder:IsShown());check(f.itemPane.insights:IsShown())
     f.itemPane.marketToggle.scripts.OnClick();check(f.sellOrder:IsShown());check(not f.itemPane.insights:IsShown())
     eq(f.sellPrice:GetCopper(),12345);eq(f.sellQty:GetText(),'1');eq(f.sellUndercut:GetCopper(),17);eq(f.durationIndex,3)

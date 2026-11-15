@@ -165,6 +165,7 @@ local function armor(id, level, quality)
 end
 local function reset()
     A.purchaseRevision=0
+    A.Market.shoppingBack=nil
     A.Market.purchasedAuctions,A.Market.postedBagCaps,A.Market.bagRefreshAt,A.Market.ownedDirty=nil,nil,nil,nil
     A.tradeProgress=nil
     A.saleAlertReceipts = nil
@@ -1243,4 +1244,5 @@ assert(loadfile('tests/price_refresh.lua'))(featureHarness)
 assert(loadfile('tests/trade_progress.lua'))(featureHarness)
 assert(loadfile('tests/trade_updates.lua'))(featureHarness)
 assert(loadfile('tests/current_refresh.lua'))(featureHarness)
+assert(loadfile('tests/shopping_navigation.lua'))(featureHarness)
 print(string.format('\n%d tests passed under %s. Live WoW validation is still required.', passed, _VERSION))

@@ -190,7 +190,7 @@ function M:Browse(text)
     self.rows, self.view, self.selected = {}, "catalogue", nil
     self:Begin("browse", function(rows, reason)
         if not rows then self:Status(reason); return end
-        self.rows = rows; self:Status(#rows .. " item variants. Select one, then View listings.")
+        self.rows = rows; self:Status(#rows .. " item variants. Click an item to see its listings.")
     end)
     self:Queue("SendBrowseQuery", {searchString = text, sorts = {}, filters = {}, itemClassFilters = {}})
     self:Status("Searching the market catalogue...")
@@ -216,12 +216,61 @@ function M:Search(key, callback, internal, waitForInfo)
     self:Status("Checking all listings: " .. self.job.name)
 end
 function M:OpenListings(row)
-    if not row or not row.key then return end
+    if not row or not row.key or not self:Ready() then return end
+    local f=A.suite
+    local shopping=f and f.tab=="Shopping"
+    if shopping and self.view~="offers" then
+        local sort=A.FeatureState().sorts.Shopping
+        -- One return snapshot, by reference: no copy or rebuild of a large search.
+        self.shoppingBack={scope=self.scope,view=self.view,rows=self.rows,selected=f.selected,offset=f.offset,
+            query=f.search:GetText(),filter=A.FeatureState().filters.shopping,listName=self.listName,
+            sort=sort and {field=sort.field,descending=sort.descending},
+            quantity=f.buyQty:GetText(),maximum=f.maximum:GetText(),
+            source=self.savedBrowseSource,revision=self.savedBrowseRevision,priceRevision=self.savedBrowsePriceRevision,
+            browse=self.savedBrowse}
+    end
+    local target
+    if shopping then
+        target={key=copyKey(row.key),name=row.name,rows={}}
+        self.savedBrowse,self.savedPriceJob=nil,nil
+        self.result,self.rows,self.view,self.selected=target,target.rows,"offers",nil
+        f.selected,f.offset=nil,0
+    end
     self:Search(row.key, function(result, reason)
+        if shopping and (A.suite~=f or f.tab~="Shopping" or self.view~="offers" or self.result~=target) then return end
         if not result then self:Status(reason); return end
         self.result, self.rows, self.view, self.selected = result, result.rows, "offers", nil
         self:Status(string.format("%s: %d price rows. Prices are per item; item buyouts buy the entire auction.", result.name, #result.rows))
-    end)
+    end,false,true)
+end
+function M:CanBackToShopping()
+    local f=A.suite
+    if not f or f.tab~="Shopping" or self.view~="offers" or self.pending or A.Scanner:Busy() or A.cancelUndercutBatch then return false end
+    if not self:Busy() then return true end
+    local j=self.job
+    return not self.sequence and j and (j.kind=="search" or j.kind=="searchMetadata")
+        and self.result and j.key and A.Key(j.key)==A.Key(self.result.key) or false
+end
+function M:BackToShopping()
+    if not self:CanBackToShopping() then return false end
+    if self:Busy() then self:Stop("Listing lookup stopped.") end
+    local f,back=A.suite,self.shoppingBack
+    self.shoppingBack,self.result,self.selected,self.savedPriceJob=nil,nil,nil,nil
+    f.selected,f.offset=nil,0
+    if not back or back.scope~=self.scope then self:BrowseSaved(f.search:GetText());return true end
+    self.view,self.rows,self.listName=back.view,back.rows,back.listName
+    self.savedBrowseSource,self.savedBrowseRevision,self.savedBrowsePriceRevision=back.source,back.revision,back.priceRevision
+    self.savedBrowse=back.browse
+    -- Resume a partially loaded saved search without losing its accumulated rows.
+    if self.savedBrowse then self.savedBrowse.historyRevision=A.historyRevision end
+    f.search:SetText(back.query);f.listName:SetText(back.listName)
+    A.FeatureState().filters.shopping=back.filter
+    A.FeatureState().sorts.Shopping=back.sort
+    if A.sortedTables then A.sortedTables.Shopping=nil end
+    f.selected,f.offset=back.selected,back.offset
+    f.buyQty:SetText(back.quantity);f.maximum:SetText(back.maximum)
+    self:Status("Back to Shopping results. Click an item to see its listings.")
+    return true
 end
 function M:Complete(value)
     local job = self.job

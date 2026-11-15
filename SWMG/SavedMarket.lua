@@ -215,6 +215,7 @@ end
 function A.Market:BrowseSaved(text)
     if self:Busy() or self.pending or A.Scanner:Busy() then return end
     text=(text or ""):lower():match("^%s*(.-)%s*$")
+    self.shoppingBack=nil
     self.savedBrowseRevision,self.savedBrowsePriceRevision,self.savedPriceJob=nil,nil,nil
     self.savedBrowse={query=text,id=tonumber(text) or tonumber(text:match("item:(%d+)")),index=1,phase="market",
         rows={},seen={},names={},nameIDs={},nameIndex=1,waiting=0,scope=self.scope}
@@ -349,7 +350,7 @@ function A.SavedBrowseWork(budget)
         M.savedBrowsePriceRevision=A.PriceRevision()
         M:Status(#job.rows.." saved variants (latest scan + 90-day history)."
             ..((job.unavailable or 0)>0 and (" "..job.unavailable.." item names unavailable; try an item link or ID.") or "")
-            ..(A.ahOpen and " Check listings for current buyouts." or " Prices are saved observations; live checks need the auction house."))
+            ..(A.ahOpen and " Click an item for current buyouts." or " Prices are saved observations; live checks need the auction house."))
     elseif job.phase=="names" then
         M.status=#job.rows.." matches so far. Loading item names ("..(#job.nameIDs-(job.unresolved or 0)).."/"..#job.nameIDs.."); no auction queries."
     end

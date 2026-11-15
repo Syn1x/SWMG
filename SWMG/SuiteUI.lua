@@ -4,7 +4,7 @@ local PAGE = 8
 local pageHelp = {
     Home="Your saved market, selling queue, profession opportunities and recorded profit at a glance. Update market scans the whole AH; the adjacent Refresh list button checks the current filtered items and materials. Opening a page uses saved data.",
     Scan="Search filters the loaded catalogue by name or item ID. Refresh list checks matching items and re-sorts them; Update market scans the entire AH. View listings checks the selected item. Click a column heading to sort.\n\nUnit asks and catalogue starting asks are different: starting asks can be bids. View listings before buying. Scan modes and Load complete scan are in More > Settings. Search current saved prices in Shopping; this view also displays snapshots opened from History.",
-    Shopping="Search searches your latest market and 90-day price history, including away from the auction house. Missing names load gradually; a link or item ID also works. History rows show an older observation, not current stock. Select an item, then View listings at the auction house for current buyouts. Select a live listing, enter a quantity and maximum, then Buy now.\n\nSave to list creates or updates an item target. Use list opens or creates a named list. A maximum of 0 uses the ask. Buy now purchases the selected quantity or whole auction without a confirmation popup.",
+    Shopping="Search searches your latest market and 90-day price history, including away from the auction house. Missing names load gradually; a link or item ID also works. History rows show an older observation, not current stock. Click an item at the auction house to open its current buyouts. Back restores your search or saved list, including its scroll position. Select a live listing, enter a quantity and maximum, then Buy now.\n\nSave to list creates or updates an item target. Use list opens or creates a named list. A maximum of 0 uses the ask. Buy now purchases the selected quantity or whole auction without a confirmation popup.",
     Selling="Select a bag item, then set quantity and unit price in gold, silver and copper. Review posting lets you review a manual price. Undercut & post subtracts the Undercut / item amount from the lowest checked other-seller unit buyout and sends the selected posting on your click. The amount defaults to 10 copper and is saved for this character. Set 0 to match the lowest whole-copper price. Editing the amount does not change your manual unit price.\n\nIf that check is missing or over 30 seconds old, Check & undercut checks only this item; click again to post. No posting starts from a search callback. Price floors, protected items and selling-group limits still apply. Warnings and server-required confirmations remain separate reviews.\n\nAdvanced contains price floor, saved settings, price suggestions and queue tools. Equipment posts one item at a time.",
     ["My Auctions"]="Refresh auctions loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nEqual prices are not undercuts. Commodity prices are verified against your own live listings. Cancel all undercut reviews the freshly checked undercuts together. Start cancelling sends the first; Cancel next handles the rest from one button, with one click per auction. Stop ends the batch. Tied, protected, sold and unchecked auctions are excluded. Cancellations lose the deposit. Collect mail before reposting.",
     Disenchant="Select a result and click Check prices to load its live price here. Buy now purchases that checked auction without a popup. An exact auction stays exact; saved possibilities use the cheapest available auction with the selected quantity. Use View listings to compare offers in Shopping.\n\nRecalculate uses saved prices. Refresh DE gear collects weapon/armor prices in pages and reuses saved materials. Options > Verify candidates runs slower, detailed gear and material searches. Options also contains advanced filters, Use latest scan and Bag workbench. Starting asks may be bids.\n\nMinimum profit accepts gold, silver and copper. Fee and buffer reduce the estimated DE value; the live buyout must still meet your profit, return and cost filters.",
@@ -85,7 +85,7 @@ local function age(stamp)
     local minutes = math.floor(math.max(0, time() - stamp) / 60)
     return minutes < 60 and (minutes .. "m ago") or (math.floor(minutes / 60) .. "h ago")
 end
-local function selectRow(row)
+local function selectRow(row,openListings)
     if M:Busy() or M.pending or A.Scanner:Busy() then return end
     local f = A.suite
     if f.tab=="Crafting" and A.craftMaterialOrder and A.craftMaterialOrder.auto
@@ -105,6 +105,9 @@ local function selectRow(row)
         f.capID:SetText(tostring(row.key.itemID)); f.capGold:SetText(gold(row.cap or 0))
     elseif f.tab == "Ledger" and f.ledgerCost then
         f.ledgerCost:SetText(row.entry and row.entry.cost and gold(row.entry.cost) or "")
+    end
+    if openListings and f.tab=="Shopping" and M.view~="offers" and A.ahOpen and not InCombatLockdown() then
+        M:OpenListings(row);return
     end
     A.RefreshSuite()
     if A.RefreshItemPane then A.RefreshItemPane(row) end
@@ -229,11 +232,8 @@ function A.UndercutDetails(row)
     return text.."\nYou / item: "..A.MoneyText(row.price).." | Rival: "..A.MoneyText(row.competitor)
         .."\nChecked: "..age(row.checked)
 end
-function A.ShoppingStep(row)
-    if M.view~="offers" then return A.ActionText.listings,row end
-    if not row and #M.rows==0 and M.result and M.result.key then return "Refresh listings",M.result end
-    if row and (row.serial~=M.serial or time()-(row.seen or 0)>60) then return "Refresh listings",row end
-    return A.ActionText.buyNow
+function A.ShoppingOfferStale(row)
+    return row and (row.serial~=M.serial or not row.seen or time()-row.seen<0 or time()-row.seen>60)
 end
 function A.AfterTrade(kind, trade)
     if trade and (kind=="item" or kind=="commodity") then A.UpdatePurchaseLists(trade) end
@@ -380,8 +380,11 @@ function A.BuildSuite()
         end
         r:SetScript("OnClick", function(self)
             if not self.data then return end
-            if IsShiftKeyDown() and self.data.link and ChatEdit_InsertLink then ChatEdit_InsertLink(self.data.link) end
-            selectRow(self.data)
+            if IsShiftKeyDown() and self.data.link and ChatEdit_InsertLink then
+                ChatEdit_InsertLink(self.data.link)
+                if f.tab=="Shopping" then return end
+            end
+            selectRow(self.data,true)
         end)
         r:SetScript("OnEnter", function(self)
             if not self.data or not self.data.key or self.data.key.itemID == 0 then return end
@@ -451,30 +454,33 @@ function A.BuildSuite()
     local p = f.panels.Shopping
     f.search = input(p, 27, -127, 270, A.FeatureState().filters.shopping or "")
     A.SearchHint(f.search,"Item name, link or ID")
-    A.HelpTip(f.search,"Search saved market","Enter an item name, link or ID, then press Enter. Select an item and use View listings for current availability.")
+    A.HelpTip(f.search,"Search saved market","Enter an item name, link or ID, then press Enter. Click an item for current listings at the auction house. Back returns to these search results.")
     local function search() f.selected, f.offset = nil, 0; A.FeatureState().filters.shopping = f.search:GetText(); M:BrowseSaved(f.search:GetText()) end
     f.search:SetScript("OnEnterPressed", function(self) self:ClearFocus(); search() end)
     f.findSaved=button(p, A.ActionText.search, 310, -127, 92, search)
-    button(p, "Saved list", 412, -127, 115, function()
+    f.shoppingSavedList=button(p, "Saved list", 412, -127, 115, function()
         if M:Busy() or M.pending then return end
         M.view, M.rows = "saved", A.db.lists[M.listName]; f.selected, f.offset = nil, 0; A.RefreshSuite()
     end)
-    button(p, "Refresh saved list", 537, -127, 145, function() f.selected, f.offset = nil, 0; M:ScanList() end)
+    f.shoppingRefreshSaved=button(p, "Refresh saved list", 537, -127, 145, function() f.selected, f.offset = nil, 0; M:ScanList() end)
+    f.shoppingBack=button(p, "Back", 27, -127, 90, function() M:BackToShopping() end)
+    A.HelpTip(f.shoppingBack,"Back to results","Return to your search or saved list with its filters, sort and scroll position. A pending listing lookup can be stopped; a submitted purchase must finish first.")
+    f.shoppingItem=label(p,"",132,-132,510)
+    f.shoppingItem:SetWordWrap(false)
     label(p, "Buy quantity", 27, -647, 110)
     f.buyQty = input(p, 27, -669, 90, "1")
     label(p, "Max / unit (g; 0 = ask)", 138, -647, 180)
     f.maximum = input(p, 142, -669, 160, "0")
     f.buy = button(p, A.ActionText.buyNow, 324, -669, 155, function()
         if not M:Ready() then return end
-        local _,target=A.ShoppingStep(f.selected)
-        if target then f.selected,f.offset=nil,0;M:OpenListings(target);return end
-        if M.view~="offers" then M:Status("Select a saved item, then View listings.");return end
+        if M.view~="offers" then M:Status("Click an item to see its listings.");return end
+        if A.ShoppingOfferStale(f.selected) then M:Status("Use Refresh list above to update these listings before buying.");return end
         local maximum = copper(f.maximum)
         if not maximum then M:Status("Enter a valid maximum price in gold."); return end
         if f.selected and not f.selected.commodity and maximum > 0 and f.selected.price > maximum then M:Status("This auction exceeds your maximum unit price."); return end
         M:Buy(f.selected, tonumber(f.buyQty:GetText()), maximum)
     end)
-    A.HelpTip(f.buy,"Buy selected listing","View listings searches only this item. Buy now purchases the selected quantity or complete item auction immediately, within your maximum unit price and budget. Stale results require a refresh. Checks never buy automatically.")
+    A.HelpTip(f.buy,"Buy selected listing","Click an item to open its listings. Buy now purchases the selected quantity or complete item auction immediately, within your maximum unit price and budget. Stale results require a refresh. Checks never buy automatically.")
     button(p, "Save to list", 489, -669, 170, function()
         M:AddWatch(f.selected, f.buyQty:GetText(), copper(f.maximum))
     end)
@@ -731,7 +737,7 @@ function A.RefreshSuite()
         headers = {"Item", "Qty", M.view=="offers" and "Unit ask" or "Saved ask", M.view == "offers" and "Total" or "Max / unit", "Status"}
         empty=M.view=="savedCatalogue" and M.savedBrowse and "Finding items in saved prices..."
             or M:Busy() and "Checking listings... Results appear when the server responds."
-            or M.view=="offers" and "No available listings returned for this item.\nRefresh list checks it again, or use Search to choose another item."
+            or M.view=="offers" and "No available listings returned for this item.\nRefresh list checks it again, or Back returns to your search."
             or M.view=="saved" and "This shopping list is empty.\nSearch, select an item and choose Save to list."
             or "No recorded items match this search.\nTry an item name, link or ID. Prices come from your retained scans and live checks."
         f.listCaption:SetText("Active list: " .. M.listName .. " | " .. #A.db.lists[M.listName] .. " items")
@@ -861,19 +867,22 @@ function A.RefreshSuite()
     local detail = ""
     if r and f.tab == "My Auctions" then detail = "Auction " .. r.auctionID .. " | Checked: " .. age(r.checked)
     elseif f.tab == "Shopping" then
-        local step,target=A.ShoppingStep(r)
         detail=not A.ahOpen and "Open the auction house to check listings or buy. Saved browsing is available."
-            or target and (step=="Refresh listings" and "Refresh this item's listings, then select a current offer to review." or "View listings looks up this item. Then select an offer to review its cost.")
-            or M.view~="offers" and "Select a saved item, then View listings for current buyouts."
-            or "Select a listing, set quantity and maximum, then review its cost."
+            or M.view~="offers" and "Click an item to see its current listings."
+            or A.ShoppingOfferStale(r) and "Use Refresh list above to update these listings before buying."
+            or "Select a listing, set quantity and maximum, then Buy now. Back returns to your results."
         if r and r.total then detail=detail.."\nWhole auction: "..r.quantity.." items | "..A.MoneyText(r.total,"cost")end
     elseif r and f.tab == "Ledger" then detail = r.status or "" end
     A.UpdateText(f.detail,detail)
     if f.buy then
-        local step,target=A.ShoppingStep(r)
-        f.buy:SetText(step)
-        f.buy:SetEnabled(f.tab=="Shopping" and not busy and A.ahOpen and not InCombatLockdown()
-            and (target~=nil or M.view=="offers" and r~=nil and not r.own and r.price~=nil))
+        local offers=M.view=="offers"
+        f.buy:SetShown(offers);f.buy:SetText(A.ActionText.buyNow)
+        f.buy:SetEnabled(f.tab=="Shopping" and offers and not busy and A.ahOpen and not InCombatLockdown()
+            and r~=nil and not r.own and r.price~=nil and not A.ShoppingOfferStale(r))
+        f.shoppingBack:SetShown(offers);f.shoppingBack:SetEnabled(M:CanBackToShopping())
+        f.shoppingItem:SetShown(offers)
+        f.shoppingItem:SetText(offers and M.result and A.ItemLabel(M.result) or "")
+        for _,control in ipairs({f.search,f.findSaved,f.shoppingSavedList,f.shoppingRefreshSaved})do control:SetShown(not offers)end
     end
     if f.post then f.post:SetEnabled(not busy and r ~= nil and f.tab == "Selling") end
     if f.checkSellPrices then f.checkSellPrices:SetEnabled(not busy and r ~= nil and f.tab == "Selling") end

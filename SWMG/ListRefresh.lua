@@ -23,7 +23,7 @@ function A.ListRefreshContext()
     end
     if f.tab=='Shopping' and M.view=='offers' then
         local result=M.result
-        if not result or not result.key then return nil,'Choose an item with View listings first.' end
+        if not result or not result.key then return nil,'Click an item to open its listings first.' end
         return {kind='offers',rows=M.rows,result=result,key=M.CopyKey(result.key),label='Shopping',
             description="Refresh all live listings for the item being viewed, including an empty result."}
     end

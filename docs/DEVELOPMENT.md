@@ -128,3 +128,11 @@ Refresh list resolves the visible context before starting work. Live Shopping of
 Keep previous rows while a request runs, preserve quantity and price fields, and reapply the selected sort only after successful explicit refresh. Publish Shopping results through ReplaceShoppingListings so automatic and manual refreshes share purchased-auction exclusions and stale-result guards. Page changes must not redirect a callback into a different view. Stop, failures and metadata waits must end the shared progress state, without retries or transaction calls. Cover these routes in tests/current_refresh.lua and retain tests/list_refresh.lua and tests/trade_updates.lua.
 
 Shopping is the normal saved-market browser. The internal Scan page key remains only for the saved-snapshot viewer reached from History > Scan log; it has no top-level tab. Keep its explicit archive isolation and bounded view cache. Load complete scan in Settings restores locally and stays on Settings. Retain the regression coverage in tests/market_navigation.lua.
+
+## Shopping navigation
+
+A physical click on a Shopping search or saved-list row opens its exact-variant listings when the AH is open and the player is out of combat. Programmatic SelectItemRow remains selection-only; live-offer clicks select a price tier/auction and never buy. Shift-click inserts an item link without navigating. Buy now remains a separate protected click; stale results use the header Refresh list action.
+
+Market:OpenListings captures one session-only return state by reference, then shows an empty loading view for the selected item. Back restores the query, source list, sort, offset, selection and quantity/ceiling fields without launching a full-market query. Saved price updates still use the shared bounded refresh pipeline. Do not copy whole catalogues or store navigation state in SavedVariables.
+
+Back may stop only the displayed item's read-only lookup; it cannot abandon a pending transaction or interrupt an unrelated job. Publish a lookup reply only while its captured Shopping view/result is still active. Keep the return state through an empty result or failed lookup, and discard it when starting a new saved search. Regression coverage is in tests/shopping_navigation.lua, with existing purchase checks in tests/workflow_followup.lua.

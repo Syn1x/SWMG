@@ -83,7 +83,7 @@ test('Shopping Search searches names IDs and links without network traffic or mu
         A.suite.search:SetText(query);A.suite.findSaved.scripts.OnClick();drain();eq(#M.rows,1);eq(M.rows[1].key.itemID,101)
     end
     eq(#T.calls(),calls);check(not M.rows[1].auctionID);eq(A.StorageIdentity(source),hash)
-    A.SelectItemRow(M.rows[1]);eq(A.suite.buy:GetText(),'View listings');A.suite.buy.scripts.OnClick();check(not M.pending);check(M.job and M.job.kind=='search')
+    check(not A.suite.buy:IsShown());A.suite.rows[1].scripts.OnClick(A.suite.rows[1]);check(not M.pending);check(M.job and M.job.kind=='search')
 end)
 
 test('Shopping returns to refreshed saved catalogue after a newer market scan',function()

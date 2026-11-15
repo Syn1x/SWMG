@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.122-alpha
+
+- Open current Shopping listings directly when clicking a search result or saved-list item at the auction house.
+- Add Back above the listings to restore the previous search or saved list, including search text, sort, scroll position and entered quantities/prices.
+- Remove the extra View listings step from Shopping; Buy now is shown only in the listing view. Stale and empty results use the shared Refresh list button.
+- Retain offline saved-price browsing, Shift-click links and protected purchase clicks. Back can stop a pending listing lookup but never abandons a submitted purchase.
+- Guard against late lookup replies after leaving an item or changing pages, and handle metadata waits, missing offers and failed requests.
+
 ## 0.9.121-alpha
 
 - Make Refresh list check the live Shopping listings currently on screen, including empty results, while retaining quantities, price ceilings and surviving selections.
