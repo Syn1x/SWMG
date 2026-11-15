@@ -733,7 +733,8 @@ function A.BuildSettingsUI(f)
     f.optionButtons, f.optionFields = {}, {}
     local toggles = {{"tooltips", "AH / DE item tooltips"}, {"learnDE", "Record disenchant results"}, {"useLearned", "Use observed DE yields"},
         {"conservative", "Cap unusual valuation spikes"}, {"includeAlts", "Count remembered alt inventory"},
-        {"alerts", "Saved-search deal alerts"}, {"alertSound", "Alert sound"}, {"glow", "Rainbow tabs / progress bars"}}
+        {"alerts", "Saved-search deal alerts"}, {"saleAlerts", "Auction sale chat alerts"},
+        {"alertSound", "Deal alert sound"}, {"glow", "Rainbow tabs / progress bars"}}
     for i, option in ipairs(toggles) do
         local key, title = option[1], option[2]
         local x, y = i <= 5 and 25 or 555, -130 - ((i - 1) % 5) * 44
@@ -744,6 +745,8 @@ function A.BuildSettingsUI(f)
         end)
         f.optionButtons[key].optionTitle = title
     end
+    A.HelpTip(f.optionButtons.saleAlerts, "Auction sale chat alerts",
+        "Prints a chat message when the server confirms a sale while you are online, even away from the auction house. Mail collection does not repeat alerts. Sale amounts and profit come from settled mail.")
     local fields = {{"uiScale", "UI scale (%)", 100,"70-100%. Resize the pop-out window for more space."},
         {"glowSpeed", "Glow speed (%)", 100,"25-300%. Controls the tab and progress-bar animation speed."},
         {"glowBrightness", "Glow brightness (%)", 100,"10-100%. Controls the satin RGB on tabs and progress bars."},

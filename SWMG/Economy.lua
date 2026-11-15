@@ -1,6 +1,6 @@
 local _, A = ...
 local defaults = {tooltips = true, learnDE = true, useLearned = true, minDESamples = 30,
-    alerts = true, alertSound = false, autoCompetitors = false, conservative = true,
+    alerts = true, saleAlerts = true, alertSound = false, autoCompetitors = false, conservative = true,
     uiScale = 1, glow = true, glowSpeed = 1, glowBrightness = 1, budget = 0, includeAlts = false}
 A.OptionDefaults = defaults
 function A.InitFeatures()

@@ -7,6 +7,54 @@ function A.AddLedger(entry)
     A.ledgerRevision = (A.ledgerRevision or 0) + 1
     return entry
 end
+-- Live sale notices are informational only. Settled mail remains the source
+-- of truth for proceeds, quantities and realized profit.
+local saleFormat, salePattern
+local function saleFromSystem(message)
+    local format = ERR_AUCTION_SOLD_S
+    if type(format) ~= "string" or type(message) ~= "string" then return end
+    if format ~= saleFormat then
+        saleFormat, salePattern = format, nil
+        local prefix, suffix = format:match("^(.-)%%s(.-)$")
+        if not prefix then prefix, suffix = format:match("^(.-)%%1%$s(.-)$") end
+        if prefix then
+            local function escape(text)
+                return (text:gsub("%%%%", "%%"):gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"))
+            end
+            salePattern = "^" .. escape(prefix) .. "(.+)" .. escape(suffix) .. "$"
+        end
+    end
+    return salePattern and message:match(salePattern)
+end
+function A.AuctionSaleAlert(event, arg, item)
+    if not A.Option("saleAlerts") then A.saleAlertReceipts = nil; return end
+    if event == "AUCTION_HOUSE_SHOW_NOTIFICATION" then
+        local notifications = Enum and Enum.AuctionHouseNotification
+        if not notifications or not notifications.AuctionSold or arg ~= notifications.AuctionSold then return end
+    elseif event == "CHAT_MSG_SYSTEM" then
+        item = saleFromSystem(arg)
+    else return end
+    if type(item) ~= "string" or item:match("^%s*$") then return end
+    local name = item:match("|h%[(.-)%]|h") or item
+    name = name:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%s*(.-)%s*$")
+    if name == "" then return end
+    local now, receipts = GetTime(), A.saleAlertReceipts or {}
+    A.saleAlertReceipts = receipts
+    for i = #receipts, 1, -1 do
+        if now - receipts[i].at > 2 or now < receipts[i].at then table.remove(receipts, i) end
+    end
+    -- Some clients emit both event forms for one sale. Pair only opposite
+    -- sources so two genuine sales of the same item still produce two alerts.
+    for i, receipt in ipairs(receipts) do
+        if receipt.name == name and receipt.event ~= event then
+            table.remove(receipts, i); return
+        end
+    end
+    if #receipts >= 64 then table.remove(receipts, 1) end
+    receipts[#receipts + 1] = {name = name, event = event, at = now}
+    A.Print("|cff5fe3a1Sold:|r " .. item)
+end
+
 function A.CostLots(key, quantity, consume)
     local state, remaining, cost, known, complete = A.FeatureState(), quantity, 0, 0, true
     local changed=false

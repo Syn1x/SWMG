@@ -158,10 +158,16 @@ for _, event in ipairs({"UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED"}) do pcall(fr
 for _, event in ipairs({"AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "AUCTION_HOUSE_BROWSE_FAILURE"}) do pcall(frame.RegisterEvent, frame, event) end
 for _, event in ipairs({"ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN"}) do pcall(frame.RegisterEvent, frame, event) end
 pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_POST_ERROR")
+pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_SHOW_NOTIFICATION")
 for _,event in ipairs({"QUEST_TURNED_IN","QUEST_ACCEPTED","QUEST_REMOVED","DAILY_QUESTS_RESET","PLAYER_LEVEL_UP"})do pcall(frame.RegisterEvent,frame,event)end
 local tradeReceipts={COMMODITY_PURCHASE_SUCCEEDED=true,AUCTION_HOUSE_AUCTION_CREATED=true,
     AUCTION_CANCELED=true,AUCTION_HOUSE_PURCHASE_COMPLETED=true,ITEM_PURCHASED=true,CHAT_MSG_SYSTEM=true}
 frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
+    if event == "AUCTION_HOUSE_SHOW_NOTIFICATION" then
+        if A.db then A.AuctionSaleAlert(event, arg, arg2) end
+        return
+    end
+    if event == "CHAT_MSG_SYSTEM" and A.db then A.AuctionSaleAlert(event, arg) end
     A.uiRevision=(A.uiRevision or 0)+1
     -- Confirm accounting before optional profession/mail observers or UI
     -- redraws can throw and discard this one-time server receipt.

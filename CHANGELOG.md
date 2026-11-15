@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.116-alpha2
+
+- Added chat alerts for server-confirmed auction sales, including away from the auction house.
+- Added an enabled-by-default sale-alert toggle in Settings, with localized system-message compatibility and duplicate event handling.
+- Sale alerts do not scan, infer sale prices or change accounting; mail collection does not repeat them.
+
 ## 0.9.116-alpha1
 
 - Taller popped-out windows show more crafting, Craft -> DE, recipe and First Aid rows instead of only magnifying the page.
