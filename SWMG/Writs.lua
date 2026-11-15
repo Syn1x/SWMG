@@ -435,9 +435,7 @@ function P:RefreshWritPurchase(v)
     ui.check:SetEnabled(not busy and A.ahOpen and recipe~=nil and target~=nil)
     ui.sets:SetEnabled(not busy and recipe~=nil)
     ui.buy:SetEnabled(not busy and A.ahOpen and plan and plan==A.craftMaterialOrder and plan.ready and plan.prepared and A.CraftMaterialTotals(plan)>0)
-    local first
-    for _,e in ipairs(plan and plan.entries or {})do if e.need>0 then first=e;break end end
-    ui.buy:SetText(forged and (plan and plan.forgedBatch and "Buy next auction" or "Buy empty crate") or first and v.selected and first.key.itemID==v.selected.writ.id and (crates and (plan.crateBatch and "Buy crates" or "Buy crate") or "Buy writ") or (crates and "Buy filling items" or "Buy turn-in items"))
+    ui.buy:SetText(A.MaterialBuyText(plan))
     ui.remainder:Hide()
     local tier=forged and plan and plan==A.craftMaterialOrder and plan.entries[1].forgedTier or nil
     local newBatch=tier and not plan.forgedBatch and (plan.entries[1].purchased or 0)==0
@@ -558,7 +556,7 @@ function P:WritDetail(row)
     if row.done then lines[#lines+1]="Completed today. The live daily-reset countdown is below the list."end
     if not row.dailyKnown then lines[#lines+1]=A.WarningText("Client daily completion status unavailable; check your quest log.")end
     lines[#lines+1]=row.priceAt and ("Oldest used price: "..A.PriceAge(row.priceAt)) or "Uses owned items or missing prices."
-    if row.starting then lines[#lines+1]=A.WarningText("Starting asks may be bids. Check live listings before buying.")end
+    if row.starting then lines[#lines+1]=A.WarningText("Starting asks may be bids. View listings before buying.")end
     if row.partial then lines[#lines+1]=A.WarningText("Includes a partial market scan.")end
     lines[#lines+1]="One turn-in estimate, before Coin Pouch rewards. Bag credit: "..(self:WritSettings().owned and "on (unreserved stock only)." or "off.")
     return table.concat(lines,"\n")

@@ -207,6 +207,6 @@ function P:FirstAidBuyStatus(v)
         return (plan.checking or M:Busy()) and M.status or plan.status or M.status
     end
     local recipe,why=self:FirstAidDraft(v)
-    return not v.selected and "Select a bandage, enter how many to make and a maximum cloth price, then Check materials."
-        or not recipe and why or "Default limit: saved cloth price + 20c, capped below vendor break-even. Check materials quotes only stock within the limit. Review remainder requires a new approval."
+    return not v.selected and "Select a bandage, enter how many to make and a maximum cloth price, then Check prices."
+        or not recipe and why or "Default limit: saved cloth price + 20c, capped below vendor break-even. Check prices quotes only stock within the limit. Review remainder requires a new approval."
 end

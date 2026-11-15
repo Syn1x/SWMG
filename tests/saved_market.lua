@@ -76,14 +76,14 @@ test('partial and old sources retain original dates and quality rules apply to e
     source.meta.complete=true;A.SaveQuality({maxAgeHours=1,fullScan=false,minDays=0,minSamples=0});eq(#A.CraftingRows(''),0)
 end)
 
-test('Shopping Find saved searches names IDs and links without network traffic or mutating scan rows',function()
+test('Shopping Search searches names IDs and links without network traffic or mutating scan rows',function()
     reset();local source=seed();F.item(101).name='Bright Potion';source.market[1].name='Bright Potion';local hash=A.StorageIdentity(source)
     local calls=#T.calls();A.OpenSuite('Shopping');drain();eq(M.view,'savedCatalogue');eq(#M.rows,2)
     for _,query in ipairs({'potion','101','item:101'}) do
         A.suite.search:SetText(query);A.suite.findSaved.scripts.OnClick();drain();eq(#M.rows,1);eq(M.rows[1].key.itemID,101)
     end
     eq(#T.calls(),calls);check(not M.rows[1].auctionID);eq(A.StorageIdentity(source),hash)
-    A.SelectItemRow(M.rows[1]);eq(A.suite.buy:GetText(),'Check listings');A.suite.buy.scripts.OnClick();check(not M.pending);check(M.job and M.job.kind=='search')
+    A.SelectItemRow(M.rows[1]);eq(A.suite.buy:GetText(),'View listings');A.suite.buy.scripts.OnClick();check(not M.pending);check(M.job and M.job.kind=='search')
 end)
 
 test('Shopping returns to refreshed saved catalogue after a newer market scan',function()

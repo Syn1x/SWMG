@@ -188,7 +188,7 @@ function M:Browse(text)
     self.rows, self.view, self.selected = {}, "catalogue", nil
     self:Begin("browse", function(rows, reason)
         if not rows then self:Status(reason); return end
-        self.rows = rows; self:Status(#rows .. " item variants. Select one, then Open listings.")
+        self.rows = rows; self:Status(#rows .. " item variants. Select one, then View listings.")
     end)
     self:Queue("SendBrowseQuery", {searchString = text, sorts = {}, filters = {}, itemClassFilters = {}})
     self:Status("Searching the market catalogue...")

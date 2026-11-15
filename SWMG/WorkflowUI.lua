@@ -55,7 +55,7 @@ function A.WorkflowDetails(row, pane)
         pane.stats:SetText((q.vendor or "Unknown vendor").." | "..row.status.."\n"..A.VendorLocation(q))
         pane.context:SetText("Vendor seen "..A.PriceAge(q.at).." | AH "..A.PriceAge(row.seen)
             .."\nFee "..row.cut.."% | Buffer "..row.haircut.."% | Before lost deposits"
-            ..(row.starting and "\nSaved starting ask; may be a bid. Check buyouts." or "\nSaved asking prices do not establish buyer demand.")
+            ..(row.starting and "\nSaved starting ask; may be a bid. Check prices." or "\nSaved asking prices do not establish buyer demand.")
             .."\nStock and access may have changed. Revisit before buying.")
     elseif row.workflow == "bags" then
         pane.summary:SetText("Bag quantity: " .. row.quantity .. " | Cost: " .. money(row.cost,"cost")
@@ -79,7 +79,7 @@ function A.WorkflowDetails(row, pane)
         pane.context:SetText(depth and ("Ask depth for " .. q .. " units: " .. money(depth.cost,"cost")
             .. "\nAverage: " .. money(depth.average,"cost") .. " | Competing stock: " .. depth.available
             .. "\n" .. A.PriceAge(depth.at) .. (depth.missing > 0 and (" | Short by " .. depth.missing) or "")
-            .. (depth.commodity and "\nAsks are not guaranteed resale demand." or "\nUnit-depth estimate; whole stacks may cost more.")) or "Choose a quantity and Check price depth below.\nThe live check excludes your own stock.")
+            .. (depth.commodity and "\nAsks are not guaranteed resale demand." or "\nUnit-depth estimate; whole stacks may cost more.")) or "Choose a quantity and Check prices below.\nThe live check excludes your own stock.")
     end
 end
 function A.AppendWorkflowTooltip(tooltip, row)
@@ -138,11 +138,11 @@ function A.BuildWorkflowUI(f)
         A.FeatureState().filters.vendorFlips=f.vendorQuery:GetText();f.selected,f.offset=nil,0;M.status=nil;A.RefreshSuite()
     end
     f.vendorQuery:SetScript("OnEnterPressed",function(self)self:ClearFocus();filterVendors()end)
-    button(p,"Search",270,-127,100,filterVendors)
-    button(p,"Recalculate saved",385,-127,160,function()
+    button(p,A.ActionText.search,270,-127,100,filterVendors)
+    button(p,A.ActionText.recalculate,385,-127,160,function()
         A.vendorFlipCache,A.vendorFlipJob=nil,nil;f.selected,f.offset=nil,0;M.status=nil;A.RefreshSuite()
     end)
-    f.vendorPriceCheck=button(p,"Check selected AH price",560,-127,200,function()A.CheckVendorAH(f.selected)end)
+    f.vendorPriceCheck=button(p,A.ActionText.checkPrices,560,-127,200,function()A.CheckVendorAH(f.selected)end)
     end)
     A.RegisterSuiteBuilder(f,"Selling",function()
     local p = f.sellAdvanced
@@ -173,7 +173,7 @@ function A.BuildWorkflowUI(f)
     A.RegisterSuiteBuilder(f,"Materials",function()
     local p = f.panels.Materials
     label(p, "Depth quantity", 25, -587, 120); f.depthQuantity = input(p, "10", 30, -610, 100)
-    button(p, "Check price depth", 150, -610, 170, function()
+    button(p, A.ActionText.checkPrices, 150, -610, 170, function()
         if not f.selected then return end
         local q = tonumber(f.depthQuantity:GetText())
         if not q or q ~= math.floor(q) or q < 1 or q > 100000 then M:Status("Enter a whole depth quantity from 1 to 100000."); return end
@@ -272,7 +272,7 @@ function A.BuildProfitLossUI(f)
     button(p, "Sales by item", 185, -610, 150, function()
         f.performanceDays = v.days; A.OpenSuite("Performance")
     end)
-    button(p, "Refresh totals", 350, -610, 150, function() A.profitLossCache, A.accountCache = nil, nil; A.RefreshProfitLossUI() end)
+    button(p, A.ActionText.recalculate, 350, -610, 150, function() A.profitLossCache, A.accountCache = nil, nil; A.RefreshProfitLossUI() end)
     label(p, "Saved records only; no scan needed. Import settled sales at your mailbox.", 525, -606, 530, 44)
     button(f.panels.Performance, "Profit / Loss", 365, -127, 170, function() A.OpenSuite("ProfitLoss") end)
 end

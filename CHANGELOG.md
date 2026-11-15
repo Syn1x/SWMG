@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.116-alpha8
+
+- Standardized shared actions across auction and profession pages: Check prices, View listings, Search, Recalculate, Price history and Import profession.
+- Crafting, First Aid, writ and crate purchases use Buy now and Buy next consistently. Quoted First Aid quantities, Approve & buy and Buy all at this price retain their distinct meaning.
+- Transaction reviews use Post now or Cancel auction for the action and Back to dismiss the review.
+- Updated help and status text to match the buttons. Existing layouts, filters, calculations and transaction safeguards are preserved.
+
 ## 0.9.116-alpha7
 
 - Added shared purchase and cancellation feedback showing confirmed progress, the current item, waiting states, the next click and stop reasons in existing status areas.

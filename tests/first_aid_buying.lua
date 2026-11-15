@@ -45,7 +45,7 @@ end)
 test('First Aid caps a hundred-cloth request at twenty cheap cloth and never quotes the expensive eighty',function()
     local v=reset();local plan=checkPrices(v);local e=plan.entries[1]
     eq(e.need,100);eq(e.quote.quantity,20);eq(e.cost,3000);eq(e.unitMaximum,150);check(e.quote.partial)
-    eq(plan.prepared.quote.quantity,20);check(plan.status:find('Only 20 of 100',1,true));eq(v.actions[2]:GetText(),'Buy 20 materials')
+    eq(plan.prepared.quote.quantity,20);check(plan.status:find('Only 20 of 100',1,true));eq(v.actions[2]:GetText(),'Buy now (20)')
     eq(calls('startPurchase'),0);noPurchases();eq(calls('browse'),0);eq(calls('replicate'),0)
 end)
 

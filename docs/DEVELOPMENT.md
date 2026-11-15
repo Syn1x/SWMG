@@ -100,3 +100,12 @@ For price-related changes, run the shared tests in tests/price_refresh.lua along
 TradeProgress is session-only presentation state, scoped to the active character and page. It may observe existing transaction states and matched receipts; it must never send, retry, authorize or infer a transaction. Keep protected auction calls in their existing physical-click chain, and avoid refreshing controls before those calls. Progress counts represent confirmed actions and required material quantities covered, not inferred success from a missing listing or an updated bag.
 
 Keep final counts visible through local refreshes and tab changes while allowing newer validation feedback to remain readable. Reuse the existing page status areas and the common color roles. Test duplicate replies, partial fills, stale prices, timeouts, a late receipt after Stop, and character changes. No progress records belong in SavedVariables.
+
+
+## Action wording
+
+Use A.ActionText for shared action labels. Check prices requests a selected-item or recipe quote; View listings opens the listing comparison; Search filters or searches the current view. Keep Refresh list for the current list, Update market for the full market scan and Recalculate for local saved-data calculations.
+
+Use A.MaterialBuyText for material-order purchase labels: Buy now before a confirmed spend, Buy next after it, and Approve & buy for a price-limit review. First Aid includes the quoted purchase quantity. Keep bulk-buy scope explicit with Buy all at this price. Button text must never determine purchase authorization or replace existing transaction checks.
+
+Keep help/status instructions in sync with their button labels. Transaction reviews name the action (Post now, Cancel auction or Start cancelling); Back only dismisses the review.

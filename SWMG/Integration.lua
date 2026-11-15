@@ -1,4 +1,20 @@
 local _, A = ...
+-- Shared action wording; callbacks and transaction approvals stay with each view.
+A.ActionText = {
+    search="Search", checkPrices="Check prices", listings="View listings",
+    history="Price history", importProfession="Import profession", recalculate="Recalculate",
+    buyNow="Buy now", buyNext="Buy next", approveBuy="Approve & buy",
+}
+function A.MaterialBuyText(plan, showQuantity)
+    if plan and plan.priceReview then return A.ActionText.approveBuy end
+    local text=plan and (plan.spent or 0)>0 and A.ActionText.buyNext or A.ActionText.buyNow
+    local prepared=showQuantity and plan and plan.prepared
+    if prepared then
+        local quantity=prepared.row and prepared.row.quantity or prepared.quote and prepared.quote.quantity
+        if quantity then text=text.." ("..quantity..")" end
+    end
+    return text
+end
 A.skinWidgets = setmetatable({}, {__mode = "k"})
 local textRoles = {
     title={16,.93,.87,.73}, heading={13,.83,.78,.66},

@@ -34,7 +34,7 @@ Find gear opportunities under **Professions -> Enchanting -> Disenchant**, or co
 
 Use **Pop out** and drag the bottom-right corner to make the window taller. Crafting, Craft -> DE, Recipes and First Aid show more rows as space becomes available; docking restores the standard auction-house layout.
 
-Select a row for details, history and its available actions. Material panels show saved cost estimates marked with `~`; **Check materials** obtains live prices and stock. Material purchasing compares your available inventory with recipe requirements and respects the configured price limits. The game can require a separate click for each protected purchase, posting or cancellation. Purchase and cancellation feedback shows server-confirmed progress, waiting states and the next action. Last results remain visible during the session, including after switching tabs; a sent request is not counted as completed until confirmed.
+Select a row for details, history and its available actions. Material panels show saved cost estimates marked with `~`; **Check prices** obtains live prices and stock. Material purchasing compares your available inventory with recipe requirements and respects the configured price limits. The game can require a separate click for each protected purchase, posting or cancellation. Purchase and cancellation feedback shows server-confirmed progress, waiting states and the next action. Last results remain visible during the session, including after switching tabs; a sent request is not counted as completed until confirmed.
 
 ## Understand the numbers
 

@@ -36,7 +36,7 @@ function A.SetCraftMaterialLimit(recipe,id,text)
     A.craftMaterialLimitRevision=(A.craftMaterialLimitRevision or 0)+1
     local plan=A.craftMaterialOrder
     if plan and not plan.firstAid and plan.limits==limits then
-        A.StopCraftMaterialOrder();plan.status="Material limit changed. Check materials again.";M.status=plan.status
+        A.StopCraftMaterialOrder();plan.status="Material limit changed. Check prices again.";M.status=plan.status
     end
     A.uiRevision=(A.uiRevision or 0)+1
 end
@@ -583,7 +583,7 @@ function A.StopCraftMaterialOrder()
     if p then
         A.TradeProgressStop(p)
         p.auto=false;p.checking=false;p.ready=false;p.prepared=nil;p.approvedRemaining=nil
-        p.status="Paused. Check materials again to continue."
+        p.status="Paused. Check prices again to continue."
     end
 end
 local function pause(reason)
@@ -594,7 +594,7 @@ function A.ValidateCraftPurchase(p)
     if not c then return true end
     if A.Profession.craftRun then return false,"Wait for the current craft and bag update before buying materials." end
     if not current(c.plan) or not c.plan.auto or not c.plan.approvedRemaining then return false,"Recipe material order changed or paused." end
-    if updateNeeds(c.plan) then return false,"Bag contents changed. Check materials again before buying." end
+    if updateNeeds(c.plan) then return false,"Bag contents changed. Check prices again before buying." end
     local quantity=p.quantity or p.row and p.row.quantity
     if writEntry(c.plan,c.entry) and not c.plan.forgedBatch and not c.plan.crateBatch and (quantity~=1 or c.entry.required~=1 or c.entry.need~=1
         or p.row and not p.row.commodity and p.row.quantity~=1)then
@@ -668,7 +668,7 @@ function A.BuyCraftMaterials()
     if not plan or not current(plan) then M:Status("Choose a recipe and check its material prices first.");return end
     A.MaterialProgress(plan)
     A.TradeProgressStage(plan,"Ready for next click")
-    if updateNeeds(plan) or not plan.ready then pause("Materials changed or are not fully priced. Check materials again.");return end
+    if updateNeeds(plan) or not plan.ready then pause("Materials changed or are not fully priced. Check prices again.");return end
     local ok,why=affordable(plan);if not ok then A.TradeProgressStage(plan,"Stopped",why);M:Status(why);return end
     local cost=A.CraftMaterialTotals(plan)
     if cost==0 then A.TradeProgressStage(plan,"Complete","Materials covered. Collect any purchases from mail.");M:Status("Materials covered. Collect any purchases from mail.");return end
@@ -725,7 +725,7 @@ function A.SendCraftMaterial()
         M:Buy(prepared.row,prepared.row.quantity,prepared.entry.unitMaximum or 0,nil,context)
     end
     if not M.pending and not M:Busy() and plan.auto and plan.spent==spent then
-        M:FailTrade(M.status or "No purchase request was sent. Check materials again.",{craftOrder=context})
+        M:FailTrade(M.status or "No purchase request was sent. Check prices again.",{craftOrder=context})
     end
 end
 function A.NextCraftMaterial()
@@ -745,14 +745,14 @@ function A.NextCraftMaterial()
     A.TradeProgressStage(plan,"Checking next item",A.ItemLabel(e)..": checking price and availability.")
     M:Search(e.key,function(result,reason)
         if not plan.auto or not current(plan) then A.StopCraftMaterialOrder();return end
-        if updateNeeds(plan) then pause("Bag contents changed. Check materials again.");return end
+        if updateNeeds(plan) then pause("Bag contents changed. Check prices again.");return end
         if plan.writ then A.ObserveWritPrices(plan,e,result,reason) end
         local wanted=e.unitMaximum and e.approvedQuantity and math.min(e.need,e.approvedQuantity) or e.need
         local q,why=materialQuote(plan,e,result,wanted,e.purchaseGroup)
         if q and e.unitMaximum then q.partial=q.quantity<e.need end
         if not q or not ceiling or q.cost>ceiling or (not plan.firstAid and q.quantity<e.need) then
             e.reason=reason or why or (q and q.quantity<e.need and "Stock within your limit decreased" or "Price increased");e.cost=nil;e.quote=nil
-            pause(e.reason..". Check materials again before buying.");return
+            pause(e.reason..". Check prices again before buying.");return
         end
         e.quote,e.cost=q,q.cost
         if plan.priceReview then e.unitMaximum=math.ceil(q.highest) end
@@ -760,7 +760,7 @@ function A.NextCraftMaterial()
         local row=not q.commodity and q.lots[1] or nil
         plan.prepared={entry=e,quote=q,row=row,total=row and row.total or q.cost,serial=M.serial,at=GetTime()}
         plan.status="Ready: "..(row and row.quantity or q.quantity).." x "..A.ItemLabel(e)
-            .." for "..A.Money(plan.prepared.total)..". Click "..(plan.writ and (writEntry(plan,e) and (plan.forgedBatch and "Buy next auction." or plan.forged and "Buy empty crate." or plan.crateBatch and "Buy crates." or plan.crate and "Buy crate." or "Buy writ.") or (plan.crate and "Buy filling items." or "Buy turn-in items.")) or plan.approvedRemaining and "Buy next." or "Buy materials.")
+            .." for "..A.Money(plan.prepared.total)..". Click "..A.MaterialBuyText(plan,plan.firstAid).."."
         if plan.forgedBatch then plan.status=plan.status.." "..(e.purchased or 0).." / "..plan.target.." bought; price locked." end
         if e.unitMaximum and not plan.writ then plan.status=plan.status.." Limit "..A.Money(e.unitMaximum).." each."
             ..(q.partial and (" Only "..q.quantity.." of "..e.need.." fit; the rest will not be bought.") or "")end
@@ -794,7 +794,7 @@ function A.CraftMaterialTradeCompleted(p)
     plan.status="Purchased "..quantity.." x "..A.ItemLabel(e)..". Collect purchases from mail."
     if e.unitMaximum and e.need>0 and (e.approvedQuantity==0 or not e.remainingCap or e.remainingCap<=0 or e.cost==0)then
         plan.auto,plan.ready,plan.prepared,plan.approvedRemaining=false,false,nil,nil
-        plan.status=plan.status.." "..e.need.." still needed; this capped batch is finished. Check materials for another batch."
+        plan.status=plan.status.." "..e.need.." still needed; this capped batch is finished. Check prices for another batch."
         A.TradeProgressStage(plan,"Stopped",plan.status)
         M:Status(plan.status);return
     end
@@ -805,12 +805,12 @@ function A.ValidateCappedCommodityDepth(p,maximum)
     -- The server's unit quote can be an average. Verify the actual price
     -- ladder too, so cheap units cannot mask an above-limit price tier.
     local AH=C_AuctionHouse;local id=p.key and p.key.itemID
-    if not id or not AH.HasFullCommoditySearchResults(id) then return false,"Material listings are incomplete. Check materials again." end
+    if not id or not AH.HasFullCommoditySearchResults(id) then return false,"Material listings are incomplete. Check prices again." end
     local count=AH.GetNumCommoditySearchResults(id);local left,total,previous=p.quantity,0,0
     for i=1,math.min(count or 0,2000)do
         local r=AH.GetCommoditySearchResultInfo(id,i)
         if not r or not whole(r.unitPrice,1,1e12) or not whole(r.quantity,0,100000000)
-            or r.unitPrice<previous then return false,"Material listings changed. Check materials again." end
+            or r.unitPrice<previous then return false,"Material listings changed. Check prices again." end
         previous=r.unitPrice
         local own=r.containsOwnerItem or r.containsAccountItem or r.owners and r.owners[1]=="player"
         local available=math.max(0,r.quantity-(r.numOwnerItems or (own and r.quantity or 0)))
@@ -818,7 +818,7 @@ function A.ValidateCappedCommodityDepth(p,maximum)
             if r.unitPrice>maximum then return false,"The live purchase would cross your material price limit. Nothing bought." end
             local take=math.min(left,available);total=total+take*r.unitPrice;left=left-take
             if left==0 then
-                return total==p.total,total~=p.total and "Server quote and listed prices differ. Nothing bought; check materials again." or nil
+                return total==p.total,total~=p.total and "Server quote and listed prices differ. Nothing bought; Check prices again." or nil
             end
         end
     end

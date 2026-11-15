@@ -38,7 +38,7 @@ function A.UpdateDEPurchaseControls()
         and not A.Scanner:Busy() and not A.Market:Busy() and not A.Market.pending
         and not A.loadJob and not A.dePreviewJob
     f.reviewBuy:SetEnabled(ready);f.openListings:SetEnabled(ready)
-    f.reviewBuy:SetText(A.PreparedDEPurchase(A.selected) and "Buy now" or "Check buyout")
+    f.reviewBuy:SetText(A.PreparedDEPurchase(A.selected) and A.ActionText.buyNow or A.ActionText.checkPrices)
 end
 
 local function amount(value)
@@ -147,7 +147,7 @@ function A.ShowDetails(row, offset)
         A.MoneyText(row.net), row.savedEstimate and "Saved ask" or "Buyout", A.MoneyText(row.buyout,"cost"),
         A.ProfitText("Profit "..A.Money(row.profit),row.profit), A.ProfitText(string.format("(%.1f%%)",row.roi),row.roi)))
     panel.note:SetText((row.source == "Classic estimate" and "Classic estimate; chances unverified on Forever. " or row.source .. "; observed/custom probabilities are estimates. ")
-        .. (row.savedEstimate and "Saved estimate for ONE item; the starting ask may be a bid. Verify buyout, ownership and availability with Open listings."
+        .. (row.savedEstimate and "Saved estimate for ONE item; the starting ask may be a bid. Verify buyout, ownership and availability with View listings."
             or "Expected qty/value cover the auction. Net rounds down to copper."))
     panel:SetShown(f.deDetailsExpanded==true)
     local batch=panel.showBatch==true and f.deDetailsExpanded==true
@@ -171,8 +171,8 @@ function A.BuildUI()
     A.window = f
     f:SetSize(1040, 608)
     f:EnableMouse(true)
-    f.scan = button(f, "Find DE profits", 20, -66, 150, function() if A.ApplySettings() ~= false then A.BuildDEPreview(true) end end)
-    A.HelpTip(f.scan,"Find DE profits","Recalculate possibilities from saved market prices locally. No live auction queries. Check buyout checks a selected item before clicking Buy now.")
+    f.scan = button(f, A.ActionText.recalculate, 20, -66, 150, function() if A.ApplySettings() ~= false then A.BuildDEPreview(true) end end)
+    A.HelpTip(f.scan,A.ActionText.recalculate,"Recalculate possibilities from saved market prices locally. No live auction queries. Check prices checks a selected item before clicking Buy now.")
     f.gearRefresh = button(f,"Refresh DE gear",185,-66,170,function() if A.ApplySettings()~=false then A.Scanner:Start("gear") end end)
     f.options=button(f,"Options",370,-66,165,function()
         local function idle()return not A.Scanner:Busy() and not A.Market:Busy() and not A.Market.pending and not A.loadJob and not A.dePreviewJob end
@@ -188,7 +188,7 @@ function A.BuildUI()
     f.gearRefresh:SetScript("OnEnter",function(self)
         GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:ClearLines();GameTooltip:AddLine("Refresh disenchantable gear",.3,.85,1)
         GameTooltip:AddLine("Starts a fresh market search across ALL weapon and armor categories, all subclasses and slots, for green/blue/purple gear. Includes newly listed gear, not just saved candidates. Loads every result page, then checks DE eligibility locally using saved material prices.",1,1,1,true)
-        GameTooltip:AddLine("Starting-price estimates only. Select a possibility and use Check buyout to check exact listings before buying.",1,.75,.25,true);GameTooltip:Show()
+        GameTooltip:AddLine("Starting-price estimates only. Select a possibility and use Check prices to check exact listings before buying.",1,.75,.25,true);GameTooltip:Show()
     end)
     f.gearRefresh:SetScript("OnLeave",function()GameTooltip:Hide()end)
     f.sort = button(f, "Sort: profit", 550, -100, 165, function()
@@ -207,7 +207,7 @@ function A.BuildUI()
     local function filter() f.filter:ClearFocus(); A.deSearch = f.filter:GetText(); A.FeatureState().filters.de = A.deSearch; A.ApplySettings() end
     f.filter:SetScript("OnEnterPressed", filter)
     f.filter:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    button(f, "Search name / ID", 365, -100, 170, filter)
+    button(f, A.ActionText.search, 365, -100, 170, filter)
     A.TextRole(label(f, "Minimum profit", 24, -132, 190),"heading")
     f.profitInputs = {}
     local g, s, c = A.CopperToCoins(A.db.settings.minProfit)
@@ -321,18 +321,18 @@ function A.BuildUI()
         A.offset = math.min(math.max(0, #A.rows - ROWS), (A.offset or 0) + ROWS); A.Refresh()
     end)
     f.count = A.TextRole(label(f, "", 108, -578, 250),"muted")
-    f.reviewBuy = button(f,"Check buyout",365,-571,140,function()
+    f.reviewBuy = button(f,A.ActionText.checkPrices,365,-571,140,function()
         local selected=A.selected
         if A.ApplySettings(A.PreparedDEPurchase(selected)~=nil)~=false then A.ReviewDEPurchase(selected) end
     end)
     A.HelpTip(f.reviewBuy,"Buy selected DE gear","Checks only this gear variant. Prepares the exact auction when known, otherwise the cheapest available auction with the selected quantity. Buy now purchases it without a popup; live cost must still meet your DE filters.")
-    f.openListings = button(f, "Listings", 515, -571, 110, function()
+    f.openListings = button(f, A.ActionText.listings, 515, -571, 110, function()
         if not A.selected then return end
         local row = A.selected
         A.OpenSuite("Shopping")
         A.Market:OpenListings({key = row.key, name = row.item.name})
     end)
-    A.HelpTip(f.openListings,"Browse live listings","Opens Shopping to compare the selected gear's live listings and choose an auction yourself.")
+    A.HelpTip(f.openListings,A.ActionText.listings,"Opens Shopping to compare the selected gear's live listings and choose an auction yourself.")
     A.UpdateDEPurchaseControls()
     f.detail = label(f, "Select a result to see materials, chances and the profit calculation.", 24, -611, 610)
     f.detail:SetHeight(20); f.detail:SetWordWrap(false)
@@ -457,7 +457,7 @@ function A.Refresh()
         if f.deDetailsExpanded then f.status:SetPoint("TOPLEFT",20,-178);f.status:SetSize(995,30)
         else f.status:SetPoint("TOPLEFT",f.itemPane,"TOPLEFT",0,-190);f.status:SetSize(235,110) end
     end
-    A.UpdateText(f.status,f.filterError or A.TradeProgressText("Disenchant",A.status or "Uses saved prices. Check buyout to verify a live auction."))
+    A.UpdateText(f.status,f.filterError or A.TradeProgressText("Disenchant",A.status or "Uses saved prices. Check prices to verify a live auction."))
     f.detail:SetShown(f.deDetailsExpanded==true and A.selected~=nil)
     f.age:Hide()
     A.offset = math.max(0, math.min(A.offset or 0, math.max(0, #A.rows - ROWS)))
@@ -479,7 +479,7 @@ function A.Refresh()
     end
     A.UpdateText(f.empty,#A.rows == 0 and (A.DEPreparing() and "Preparing saved data locally... DE possibilities appear when analysis finishes."
         or busy and "Scanning... Results appear when the scan finishes."
-        or (preview and "No priced possibilities meet these filters. Missing material prices, unknown stacks and unsupported yields are excluded.\nOptions > Verify candidates checks live prices. Find DE profits uses saved data."
+        or (preview and "No priced possibilities meet these filters. Missing material prices, unknown stacks and unsupported yields are excluded.\nOptions > Verify candidates checks live prices. Recalculate uses saved data."
         or A.snapshot and "No opportunities meet these filters. Try a lower minimum profit or return.\nItems with missing material prices or unsupported yields are excluded."
         or "Scan the market, then select a deal to inspect its materials, chances and estimated profit.\n\nUse the filters above to set your minimum profit and return.")) or "")
     A.UpdateText(f.count,string.format("%d-%d of %d %s%s", #A.rows > 0 and A.offset + 1 or 0, math.min(#A.rows,A.offset+ROWS), #A.rows,preview and "possibilities" or "deals",
@@ -493,7 +493,7 @@ function A.RefreshDEAge()
         A.UpdateText(f.age,(A.snapshot.sourceComplete and "" or "PARTIAL / ")
             ..(A.snapshot.gearSummary and "Gear refreshed: " or "Saved market: ")..A.PriceAge(A.snapshot.sourceAt)
             ..(A.snapshot.gearSummary and " | Materials reused: "..A.PriceAge(A.snapshot.materialPricesAt) or "")
-            .. " | One-item estimates; starting asks may be bids. Check buyout to verify.")
+            .. " | One-item estimates; starting asks may be bids. Check prices to verify.")
     elseif A.snapshot and A.snapshot.gearOnly then
         A.UpdateText(f.age,(A.snapshot.complete and "Gear refreshed" or "PARTIAL gear refresh").." | Gear: "..A.PriceAge(A.snapshot.completedAt)
             .." | Materials reused: "..A.PriceAge(A.snapshot.materialPricesAt).." | Profit uses saved material values.")

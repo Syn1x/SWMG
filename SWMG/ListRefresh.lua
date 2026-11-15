@@ -25,7 +25,7 @@ function A.ListRefreshContext()
         preparing=f.tab=='Scan' and (A.loadJob or A.scanViewJob and not A.scanViewJob.background)
             or f.tab=='Crafting' and f.craftPreparing or f.tab=='History' and f.historyPreparing
             or f.tab=='Shopping' and M.savedBrowse
-        if f.tab=='Shopping' and M.view=='offers' then return nil,'Use Open listings to check individual buyouts.' end
+        if f.tab=='Shopping' and M.view=='offers' then return nil,'Use View listings to check individual buyouts.' end
     else return nil,'Choose a market or profession item list.' end
     if preparing then return nil,'Wait for this list to finish loading.' end
     if not rows or #rows==0 then return nil,'No items match this list. Adjust its filters first.' end

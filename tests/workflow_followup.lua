@@ -69,7 +69,7 @@ local function shopping()
 end
 local function searchResult()T.tick();T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101))end
 test('shopping checks saved items then buys the selected live auction directly',function()
-    local f=shopping();eq(f.buy:GetText(),'Check listings');check(f.buy.enabled);eq(#T.calls(),0)
+    local f=shopping();eq(f.buy:GetText(),'View listings');check(f.buy.enabled);eq(#T.calls(),0)
     f.buy.scripts.OnClick();check(M.job);check(not M.pending);searchResult()
     eq(M.view,'offers');eq(f.selected,nil);eq(f.buy:GetText(),'Buy now');check(not f.buy.enabled);eq(calls('buyItem'),0)
     A.SelectItemRow(M.rows[1]);check(f.buy.enabled);f.buy.scripts.OnClick();searchResult()

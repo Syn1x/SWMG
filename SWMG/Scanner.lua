@@ -56,8 +56,8 @@ function S:Progress()
         if A.HistoryPending and A.HistoryPending() then return 0, "Preparing saved price history...", true end
         local s = A.snapshot
         if s and s.preview then return 1, s.gearSummary
-            and (s.complete and "DE gear updated" or "Partial DE gear update").." | saved material prices | Check buyout to verify"
-            or "Saved-price possibilities | no auction queries | open listings to verify", false end
+            and (s.complete and "DE gear updated" or "Partial DE gear update").." | saved material prices | Check prices to verify"
+            or "Saved-price possibilities | no auction queries | View listings to verify", false end
         if s and s.gearOnly then return s.complete and 1 or 0,
             string.format("%s gear refresh | %d gear checks | material prices reused",s.complete and "Complete" or "Partial",s.checked or 0),false end
         if s and s.method == "summary" then return s.complete and 1 or 0,

@@ -265,7 +265,7 @@ function A.ValidateVendorPurchase(p)
     local item=bargainItem(row)
     local quantity=p.quantity or row.quantity
     if not item or not quantity or quantity<=0 or not p.total or p.total>=item.vendor*quantity or A.IsProtected(row.key) then
-        return false,"This buyout no longer has a verified vendor profit. Check listings again."
+        return false,"This buyout no longer has a verified vendor profit. View listings again."
     end
     row.vendor=item.vendor
     return true

@@ -173,7 +173,7 @@ function A.BuildDEMini(parent)
     pane.plot = miniChart(pane, 51, -27, 179, 92)
     pane.plot.message:ClearAllPoints();pane.plot.message:SetPoint("TOPLEFT",4,-18);pane.plot.message:SetHeight(64)
     pane.stats = label(pane, "Select a deal", 0, -124, 235, 20)
-    pane.history = button(pane, "Price history", 120, -154, 115, function() if A.selected then A.ShowPriceHistory(A.selected, true) end end)
+    pane.history = button(pane, A.ActionText.history, 120, -154, 115, function() if A.selected then A.ShowPriceHistory(A.selected, true) end end)
     pane.details=button(pane,"DE materials",0,-154,110,function()
         local showing=parent.deDetailsExpanded and not parent.breakdown.showBatch
         parent.deDetailsExpanded=not showing;parent.breakdown.showBatch=false
@@ -208,7 +208,7 @@ function A.FeatureTabData(tab)
                 or "No saved asks below known vendor values. Update market on Scan when needed."
         end
         local rows = A.FindDeals()
-        return rows, {"Deal / item", "Need", "Unit ask", "Discount", "Search"}, (A.dealJob or A.HistoryPending()) and "Analyzing saved market deals..." or "Create a saved search below. Deals need at least three observed days and a unit quote under 24 hours old."
+        return rows, {"Deal / item", "Need", "Unit ask", "Discount", A.ActionText.search}, (A.dealJob or A.HistoryPending()) and "Analyzing saved market deals..." or "Create a saved search below. Deals need at least three observed days and a unit quote under 24 hours old."
     elseif tab == "Crafting" then
         local rows, summary, preparing = A.CraftingRows(state.filters.crafting); f.craftStats, f.craftPreparing = summary, preparing
         local discovery=A.RecipeDiscovery()
@@ -241,7 +241,7 @@ function A.RefreshFeatureControls(busy)
             local rows,summary,pending=A.VendorBargainRows()
             f.dealSummary:SetText((pending and "Comparing saved prices... " or "")..#rows.." possible bargains | "..summary.scanned.." items checked"
                 ..(summary.loading>0 and (" | "..summary.loading.." vendor values loading") or "")
-                .."\nSaved prices only. Check live listings before buying; collect purchases from mail and sell to any vendor.")
+                .."\nSaved prices only. View listings before buying; collect purchases from mail and sell to any vendor.")
         end
     end
     local selected = f.selected ~= nil
@@ -360,7 +360,7 @@ function A.RefreshCraftMaterialControls(f,busy)
         plan=v.preview
     elseif not busy and (v.inventoryRevision~=A.inventoryRevision or v.materialRevision~=A.craftMaterialRevision) then
         if A.RefreshCraftMaterialNeeds(plan) then
-            A.StopCraftMaterialOrder();M.status="Materials changed. Check materials again before buying."
+            A.StopCraftMaterialOrder();M.status="Materials changed. Check prices again before buying."
         end
     end
     if not busy or plan~=A.craftMaterialOrder then
@@ -371,7 +371,7 @@ function A.RefreshCraftMaterialControls(f,busy)
     f.craftCount:SetEnabled(not busy and M.pending==nil)
     v.check:SetEnabled(not busy and A.ahOpen and recipe~=nil)
     v.buy:SetEnabled(not busy and A.ahOpen and plan and plan==A.craftMaterialOrder and plan.ready and A.CraftMaterialTotals(plan)>0)
-    v.buy:SetText(plan and plan.priceReview and "Approve & buy" or plan and plan.auto and plan.approvedRemaining and "Buy next" or "Buy materials")
+    v.buy:SetText(A.MaterialBuyText(plan))
     local review=plan and plan==A.craftMaterialOrder and plan.priceReview
     v.remainder:SetShown(review or A.CanReviewCraftRemainder(plan))
     v.remainder:SetEnabled(not busy and not M.pending)
@@ -394,7 +394,7 @@ function A.RefreshCraftMaterialControls(f,busy)
             v.updatingLimits=false;row.limit:SetEnabled(not busy and M.pending==nil and not review)
         end
     end
-    local text=recipe and (v.reason or "~ = saved estimate. Check materials for live prices and stock.") or "Select a recipe to buy its materials."
+    local text=recipe and (v.reason or "~ = saved estimate. Check prices for live prices and stock.") or "Select a recipe to buy its materials."
     if plan then
         local cost,missing,extra=A.CraftMaterialTotals(plan)
         if v.batchRow~=f.selected or v.batchCrafts~=plan.crafts or v.batchPriceRevision~=priceRevision then
@@ -405,7 +405,7 @@ function A.RefreshCraftMaterialControls(f,busy)
             .."\n"..(plan.checking and "Checking ingredient prices..." or (missing>0 and A.WarningText(missing.." materials need prices / stock")
                 or A.ValueText("Remaining: "..A.Money(cost),"cost",cost)))
             ..(extra>0 and " | "..extra.." extra in whole stacks" or "")
-        if plan~=A.craftMaterialOrder then text=text.."\n~ = saved estimate. Check materials before buying." end
+        if plan~=A.craftMaterialOrder then text=text.."\n~ = saved estimate. Check prices before buying." end
         if batch and batch.profit then text=text.."\n"..A.ProfitText((batch.profit<0 and "Est. batch Loss " or "Est. batch Profit ")..money(math.abs(batch.profit)),batch.profit)end
         if plan.spent>0 then text=text.."\nSpent "..A.Money(plan.spent).."; collect purchases from mail." end
         if plan==A.craftMaterialOrder and M.status then
@@ -445,7 +445,7 @@ local function buildCraftMaterials(f,p)
         if plan and plan.auto and plan.target~=tonumber(f.craftCount:GetText()) then A.StopCraftMaterialOrder() end
         if A.suite and A.suite.tab=="Crafting" then A.RefreshSuite()end
     end)
-    v.check=button(v,"Check materials",180,0,210,function()
+    v.check=button(v,A.ActionText.checkPrices,180,0,210,function()
         if f.selected then A.CheckCraftMaterials(f.selected.recipe,tonumber(f.craftCount:GetText()))end
     end)
     label(v,"Material",0,-33,143)
@@ -484,7 +484,7 @@ local function buildCraftMaterials(f,p)
     end
     v:EnableMouseWheel(true);v:SetScript("OnMouseWheel",function(_,delta)v.offset=math.max(0,(v.offset or 0)-delta);A.RefreshSuite()end)
     v.status=label(v,"Select a recipe to buy its materials.",0,-166,390,61);A.TextRole(v.status,"muted")
-    v.buy=button(v,"Buy materials",0,-232,185,A.BuyCraftMaterials)
+    v.buy=button(v,A.ActionText.buyNow,0,-232,185,A.BuyCraftMaterials)
     v.remainder=button(v,"Review remainder",195,-232,195,function()
         if A.craftMaterialOrder and A.craftMaterialOrder.priceReview then A.DeclineCraftPriceReview()
         else A.ReviewCraftRemainder()end
@@ -505,7 +505,7 @@ function A.BuildEnhancedUI(f, columns)
     pane.stats = label(pane, "", 0, -202, 395, 45)
     pane.context = label(pane, "", 0, -251, 395, 83)
     A.TextRole(pane.stats,"muted");A.TextRole(pane.context,"muted")
-    pane.history = button(pane, "Full price history", 0, -337, 165, function() if f.selected then A.ShowPriceHistory(f.selected) end end)
+    pane.history = button(pane, A.ActionText.history, 0, -337, 165, function() if f.selected then A.ShowPriceHistory(f.selected) end end)
     pane.marketToggle=button(pane,"Market details",185,-337,165,function()
         if M.pending then return end
         if f.tab=="Selling"then f.sellMarketView=not f.sellMarketView else f.craftMarketView=not f.craftMarketView end
@@ -536,7 +536,7 @@ function A.BuildEnhancedUI(f, columns)
         if price and price > 0 and A.SaveSellProfile(f.selected, tonumber(f.sellQty:GetText()), price, f.sellFloor:GetCopper(), f.durationIndex) then M:Status("Quantity, price, minimum and duration saved for this item.")
         else M:Status("Select an item and enter a valid quantity, price and minimum.") end
     end)
-    f.queueAdd = button(p, "+ Queue item", 315, -633, 120, function() A.QueueSellItem(f.selected) end)
+    f.queueAdd = button(p, "Add to queue", 315, -633, 120, function() A.QueueSellItem(f.selected) end)
     f.queueNext = button(p, "Next queued", 450, -633, 135, A.NextSellItem)
     f.queueAll = button(p, "Queue bags", 600, -633, 110, function() for _, row in ipairs(M.bags) do A.QueueSellItem(row) end end)
     end)
@@ -558,11 +558,11 @@ function A.BuildEnhancedUI(f, columns)
             A.SaveViewChoice("dealMode",value);A.FeatureState().sorts.Deals=nil;M.status=nil;f.selected,f.offset=nil,0;A.RefreshSuite()
         end,"ForeverDealModeMenu")
     end);A.MarkDropdown(f.dealMode)
-    f.dealRefresh=button(p, "Recalculate saved", 215, -127, 155, function()
+    f.dealRefresh=button(p, A.ActionText.recalculate, 215, -127, 155, function()
         A.vendorBargainCache,A.vendorBargainJob,A.dealCache,A.dealJob=nil,nil,nil,nil
         M.status=nil;f.selected,f.offset=nil,0;A.RefreshSuite()
     end)
-    f.dealListings=button(p, "Open live listings", 385, -127, 175, function()
+    f.dealListings=button(p, A.ActionText.listings, 385, -127, 175, function()
         local row = f.selected
         if row and row.workflow=="vendorBargain" then A.OpenVendorBargain(row)
         elseif row then A.OpenSuite("Shopping"); f.buyQty:SetText(tostring(row.quantity)); f.maximum:SetText(string.format("%.4f", row.maximum / 10000)); M:OpenListings(row) end
@@ -595,7 +595,7 @@ function A.BuildEnhancedUI(f, columns)
     f.craftRangeEditor=A.BuildRecipeRangeEditor(p,"Crafting",function()
         f.craftRangeOpen,f.selected,f.offset=false,nil,0;A.RefreshSuite()
     end,function()f.craftRangeOpen=false;A.RefreshSuite()end)
-    f.craftImport=button(p, "Import profession", 20, -127, 135, function() A.ImportRecipes(); f.selected = nil; M:Status(A.craftingStatus); A.RefreshSuite() end);f.craftImport:Hide()
+    f.craftImport=button(p, A.ActionText.importProfession, 20, -127, 135, function() A.ImportRecipes(); f.selected = nil; M:Status(A.craftingStatus); A.RefreshSuite() end);f.craftImport:Hide()
     f.craftShowAll=button(p,"Show all recipes",35,-355,170,function()
         if A.CraftNeedsImport(f.craftStats,f.craftPreparing) then A.ShowAllCraftRecipes() else A.ClearCraftResultFilters() end
     end);f.craftShowAll:Hide()
@@ -679,7 +679,7 @@ function A.BuildEnhancedUI(f, columns)
         filters.craftMinimum, filters.craftProfitOnly = value, true
         M.status = nil; f.selected, f.offset = nil, 0; A.RefreshSuite()
     end)
-    f.craftPriceCheck = button(p, "Check selected prices", 825, -557, 220, function() if f.selected then A.RefreshCraftPrices(f.selected.recipe) end end)
+    f.craftPriceCheck = button(p, A.ActionText.checkPrices, 825, -557, 220, function() if f.selected then A.RefreshCraftPrices(f.selected.recipe) end end)
     f.craftPriceAll = button(p, "Refresh list", 20, -127, 135, A.RefreshCurrentList);f.craftPriceAll:Show()
     A.HelpTip(f.craftPriceAll,"Refresh this list","Refresh outputs and materials for every recipe matching this view, including offscreen rows. Set All margins to include losses. Prices are saved for every page; buying still verifies exact prices. Use Update market at the top for a full market scan.")
     f.craftFind = button(p, "Find craft profits", 650, -64, 155, A.FindCraftProfits);f.craftFind:Hide()
@@ -688,15 +688,15 @@ function A.BuildEnhancedUI(f, columns)
         local busy=M:Busy() or A.Scanner:Busy() or M.pending
         if A.RecipeDiscovery() then
             A.ToggleActionMenu(p,f.craftOptions,{
-                {text="Import profession",disabled=busy or A.Profession.importJob~=nil,action=function() A.ImportRecipes();f.selected=nil;M:Status(A.craftingStatus);A.RefreshSuite() end},
-                {text="Check selected craft prices",disabled=busy or not A.ahOpen or not f.selected or f.selected.recipe.service,action=function()if f.selected then A.RefreshCraftPrices(f.selected.recipe)end end},
+                {text=A.ActionText.importProfession,disabled=busy or A.Profession.importJob~=nil,action=function() A.ImportRecipes();f.selected=nil;M:Status(A.craftingStatus);A.RefreshSuite() end},
+                {text=A.ActionText.checkPrices,disabled=busy or not A.ahOpen or not f.selected or f.selected.recipe.service,action=function()if f.selected then A.RefreshCraftPrices(f.selected.recipe)end end},
             },"ForeverCraftOptionsMenu");return
         end
         local entries={
             {text="Add to queue",disabled=busy or A.Profession:OwnDECraft(f.selected)==nil,action=f.craftQueueAdd:GetScript("OnClick")},
             {text="Save shopping list",disabled=busy or not f.selected,action=f.craftShop:GetScript("OnClick")},
-            {text="Check selected prices",disabled=busy or not A.ahOpen or not f.selected,action=f.craftPriceCheck:GetScript("OnClick")},
-            {text="Import profession",disabled=busy or A.Profession.importJob~=nil,action=function() A.ImportRecipes();f.selected=nil;M:Status(A.craftingStatus);A.RefreshSuite() end},
+            {text=A.ActionText.checkPrices,disabled=busy or not A.ahOpen or not f.selected,action=f.craftPriceCheck:GetScript("OnClick")},
+            {text=A.ActionText.importProfession,disabled=busy or A.Profession.importJob~=nil,action=function() A.ImportRecipes();f.selected=nil;M:Status(A.craftingStatus);A.RefreshSuite() end},
             {text="Level / skill",action=A.ToggleCraftingRanges},
             {text=f.craftAdvanced:IsShown() and "Hide minimum profit" or "Minimum profit",action=function() f.craftAdvanced:SetShown(not f.craftAdvanced:IsShown()) end},
             {text="Find craft profits",disabled=busy,action=A.FindCraftProfits},

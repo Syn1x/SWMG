@@ -53,7 +53,7 @@ end)
 test('writ checks quote fresh prices for only the writ and required finished items',function()
     local v=reset();local p=checked(v);eq(p.writ,501);eq(#p.entries,2)
     eq(p.entries[1].unitMaximum,100);eq(p.entries[2].unitMaximum,200);eq(A.CraftMaterialTotals(p),1100)
-    check(not v.writBuy.remainder:IsShown());eq(v.writBuy.buy:GetText(),'Buy writ')
+    check(not v.writBuy.remainder:IsShown());eq(v.writBuy.buy:GetText(),'Buy now')
     for _,c in ipairs(T.calls())do check(c.name~='replicate'and c.name~='browse');if c.name=='search'then check(c.args[1].itemID==501 or c.args[1].itemID==101)end end
     eq(calls('buyItem'),0);eq(calls('startPurchase'),0);check(v.writBuy.buy.enabled)
     local n=#T.calls();local quote=p.prepared
@@ -65,7 +65,7 @@ test('writ buying advances from its auction to the required commodity batch with
     local repCost='Buy cost / rep: '..A.Money(math.ceil(1100/75))
     check(T.plain(v.writBuy.prices.limits:GetText()):find(repCost,1,true),'Spent writ cost must remain in cost per rep')
     eq(p.spent,100);eq(p.prepared.entry.key.itemID,101);eq(p.prepared.quote.quantity,5)
-    eq(v.page,'Writs');check(v.writBuy.buy.enabled);eq(v.writBuy.buy:GetText(),'Buy turn-in items');eq(calls('startPurchase'),0)
+    eq(v.page,'Writs');check(v.writBuy.buy.enabled);eq(v.writBuy.buy:GetText(),'Buy next');eq(calls('startPurchase'),0)
     buy(v);eq(calls('startPurchase'),1);T.event('COMMODITY_PRICE_UPDATED',200,1000)
     eq(calls('confirmPurchase'),1);T.event('COMMODITY_PURCHASE_SUCCEEDED');settle()
     eq(p.spent,1100);eq(p.entries[1].need,0);eq(p.entries[2].need,0);check(not v.writBuy.buy.enabled)
@@ -284,7 +284,7 @@ test('writ checks and both purchases keep all list positions selection and scrol
         for i,r in ipairs(v.data)do eq(r.writ.id,ids[i])end
     end
     local p=checked(v);stationary();eq(p.prepared.total,20000);buy(v)
-    T.event('AUCTION_HOUSE_PURCHASE_COMPLETED',1700);settle();stationary();eq(v.writBuy.buy:GetText(),'Buy turn-in items')
+    T.event('AUCTION_HOUSE_PURCHASE_COMPLETED',1700);settle();stationary();eq(v.writBuy.buy:GetText(),'Buy next')
     eq(p.prepared.entry.key.itemID,101);buy(v);T.event('COMMODITY_PRICE_UPDATED',200,1000)
     T.event('COMMODITY_PURCHASE_SUCCEEDED');settle();stationary();eq(p.spent,21000)
     eq(p.entries[1].need,0);eq(p.entries[2].need,0);check(not v.writBuy.buy.enabled)
@@ -293,7 +293,7 @@ end)
 test('Forever buyout receipts advance writ purchases to turn-in items without a new price check',function()
     local v=reset();local p=checked(v);buy(v);local receipt=ERR_AUCTION_BID_PLACED
     ERR_AUCTION_BID_PLACED='Bid accepted';T.event('CHAT_MSG_SYSTEM','Bid accepted');ERR_AUCTION_BID_PLACED=receipt;settle()
-    eq(p.entries[1].need,0);eq(p.prepared.entry.key.itemID,101);eq(v.writBuy.buy:GetText(),'Buy turn-in items')
+    eq(p.entries[1].need,0);eq(p.prepared.entry.key.itemID,101);eq(v.writBuy.buy:GetText(),'Buy next')
     check(v.writBuy.buy.enabled);buy(v);T.event('COMMODITY_PRICE_UPDATED',200,1000)
     T.event('COMMODITY_PURCHASE_SUCCEEDED');settle();eq(p.entries[2].need,0);eq(calls('buyItem'),1);eq(calls('confirmPurchase'),1)
 end)

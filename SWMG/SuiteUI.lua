@@ -3,22 +3,22 @@ local M = A.Market
 local PAGE = 8
 local pageHelp = {
     Home="Your saved market, selling queue, profession opportunities and recorded profit at a glance. Update market scans the whole AH; the adjacent Refresh list button checks the current filtered items and materials. Opening a page uses saved data.",
-    Scan="Search saved filters the loaded catalogue by name or item ID. Refresh list checks matching items and re-sorts them; Update market scans the entire AH. Open live listings checks the selected item. Click a column heading to sort.\n\nUnit asks and catalogue starting asks are different: starting asks can be bids. Check live listings before buying. The Scan dropdown chooses how much live detail is requested and can restore the last complete saved scan.",
-    Shopping="Find saved searches your latest market and 90-day price history, including away from the auction house. Missing names load gradually; a link or item ID also works. History rows show an older observation, not current stock. Select an item, then Check listings at the auction house for current buyouts. Select a live listing, enter a quantity and maximum, then Buy now.\n\nSave to list creates or updates an item target. Use list opens or creates a named list. A maximum of 0 uses the ask. Buy now purchases the selected quantity or whole auction without a confirmation popup.",
+    Scan="Search filters the loaded catalogue by name or item ID. Refresh list checks matching items and re-sorts them; Update market scans the entire AH. View listings checks the selected item. Click a column heading to sort.\n\nUnit asks and catalogue starting asks are different: starting asks can be bids. View listings before buying. The Scan dropdown chooses how much live detail is requested and can restore the last complete saved scan.",
+    Shopping="Search searches your latest market and 90-day price history, including away from the auction house. Missing names load gradually; a link or item ID also works. History rows show an older observation, not current stock. Select an item, then View listings at the auction house for current buyouts. Select a live listing, enter a quantity and maximum, then Buy now.\n\nSave to list creates or updates an item target. Use list opens or creates a named list. A maximum of 0 uses the ask. Buy now purchases the selected quantity or whole auction without a confirmation popup.",
     Selling="Select a bag item, then set quantity and unit price in gold, silver and copper. Review posting lets you review a manual price. Undercut & post subtracts the Undercut / item amount from the lowest checked other-seller unit buyout and sends the selected posting on your click. The amount defaults to 10 copper and is saved for this character. Set 0 to match the lowest whole-copper price. Editing the amount does not change your manual unit price.\n\nIf that check is missing or over 30 seconds old, Check & undercut checks only this item; click again to post. No posting starts from a search callback. Price floors, protected items and selling-group limits still apply. Warnings and server-required confirmations remain separate reviews.\n\nAdvanced contains price floor, saved settings, price suggestions and queue tools. Equipment posts one item at a time.",
     ["My Auctions"]="Refresh auctions loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nEqual prices are not undercuts. Commodity prices are verified against your own live listings. Cancel all undercut reviews the freshly checked undercuts together. Start cancelling sends the first; Cancel next handles the rest from one button, with one click per auction. Stop ends the batch. Tied, protected, sold and unchecked auctions are excluded. Cancellations lose the deposit. Collect mail before reposting.",
-    Disenchant="Select a result and click Check buyout to load its live price here. Buy now purchases that checked auction without a popup. An exact auction stays exact; saved possibilities use the cheapest available auction with the selected quantity. Use Listings to compare offers in Shopping.\n\nFind DE profits uses saved prices. Refresh DE gear collects weapon/armor prices in pages and reuses saved materials. Options > Verify candidates runs slower, detailed gear and material searches. Options also contains advanced filters, Use latest scan and Bag workbench. Starting asks may be bids.\n\nMinimum profit accepts gold, silver and copper. Fee and buffer reduce the estimated DE value; the live buyout must still meet your profit, return and cost filters.",
+    Disenchant="Select a result and click Check prices to load its live price here. Buy now purchases that checked auction without a popup. An exact auction stays exact; saved possibilities use the cheapest available auction with the selected quantity. Use View listings to compare offers in Shopping.\n\nRecalculate uses saved prices. Refresh DE gear collects weapon/armor prices in pages and reuses saved materials. Options > Verify candidates runs slower, detailed gear and material searches. Options also contains advanced filters, Use latest scan and Bag workbench. Starting asks may be bids.\n\nMinimum profit accepts gold, silver and copper. Fee and buffer reduce the estimated DE value; the live buyout must still meet your profit, return and cost filters.",
     Materials="A price cap lowers a known material price used in valuation; it cannot fill a missing price. Set 0 to remove a cap. Prices are asking prices, not guaranteed proceeds.",
     History="Select an item for its chart. Unit asks and catalogue starting asks are kept separate. The scan log preserves complete, partial and interrupted scans for 90 days. WoW saves to disk on reload or logout.",
-    Deals="Vendor bargains compares saved auction asks with the item's vendor sell value. Profit per item = vendor value minus purchase price; there is no AH selling fee. Starting asks may be bids, and stock is total observed supply. Open live listings filters current buyouts below vendor value; Buy now purchases the selected live offer without a popup. Collect purchases from mail, then sell to a vendor.\n\nThe dropdown also offers Saved searches, which compare asks with observed median prices. Vendor -> AH covers buying from NPCs for auction resale.",
-    Crafting="Compare every matching craft using saved market prices. All margins includes losses and unknown prices; scroll the list or use the page arrows. Profitable applies your optional minimum. Options > This character shows your learned recipes; All recipes includes the built-in catalogue and imported alts. Level / skill, search and profession filters still apply.\n\nRefresh list checks outputs and ingredients for recipes matching the current filters, including offscreen rows. Choose All margins to include losses. The adjacent Update market button refreshes the whole AH. Grouped item lookups are used where supported; prices are shared with the other pages. Catalogue prices are estimates and some starting asks may be bids; Check selected prices verifies one recipe against current listings. Opening a profession or learning a recipe updates your known recipes automatically. Options > Import profession can retry. Live checks are optional.\n\nEstimates include the configured AH fee, but exclude crafter fees, lost deposits and sale-speed assumptions. Tools, skill and cooldown requirements still apply.",
+    Deals="Vendor bargains compares saved auction asks with the item's vendor sell value. Profit per item = vendor value minus purchase price; there is no AH selling fee. Starting asks may be bids, and stock is total observed supply. View listings filters current buyouts below vendor value; Buy now purchases the selected live offer without a popup. Collect purchases from mail, then sell to a vendor.\n\nThe dropdown also offers Saved searches, which compare asks with observed median prices. Vendor -> AH covers buying from NPCs for auction resale.",
+    Crafting="Compare every matching craft using saved market prices. All margins includes losses and unknown prices; scroll the list or use the page arrows. Profitable applies your optional minimum. Options > This character shows your learned recipes; All recipes includes the built-in catalogue and imported alts. Level / skill, search and profession filters still apply.\n\nRefresh list checks outputs and ingredients for recipes matching the current filters, including offscreen rows. Choose All margins to include losses. The adjacent Update market button refreshes the whole AH. Grouped item lookups are used where supported; prices are shared with the other pages. Catalogue prices are estimates and some starting asks may be bids; Check prices verifies one recipe against current listings. Opening a profession or learning a recipe updates your known recipes automatically. Options > Import profession can retry. Live checks are optional.\n\nEstimates include the configured AH fee, but exclude crafter fees, lost deposits and sale-speed assumptions. Tools, skill and cooldown requirements still apply.",
     Ledger="Records purchases, sales, fees and costs. Enter a sale's total cost basis to calculate realized profit. Missing costs stay unknown. Cost basis uses recorded purchases in FIFO order. Profit / Loss and Sales report summarize the recorded outcomes.\n\nUnsold purchases and DE materials do not establish realized profit. Recorded cash includes settled mail and is not a live wallet balance. Chart times reflect when activity was recorded; mail may be imported after the sale. Records expire after 90 days.",
     Workbench="Disenchant from your bags; recognized results are logged automatically. Protect blocks SWMG posting and selling queues for the exact variant. It does not block the game's disenchant/vendor actions or other addons.\n\nCost uses recorded purchases in FIFO order. Transfers or unrecorded purchases may need reconciliation. Collected materials are estimated values, not realized profit until sold.",
     Settings="Settings control tooltip values, observed DE yields, price safeguards and appearance. Bank and alt inventory are remembered snapshots. Profiles, data quality and diagnostics are available below.",
     Profession="Search the current profession page, then select a row to see details and available actions. Money fields accept amounts such as 1g 20s 5c.\n\nOpen professions to refresh learned recipes and cooldowns. Yellow and green skill-up percentages are planning assumptions. Saved market prices are estimates; live checks are explicit.",
 }
 function A.SuiteHelp(tab)
-    if tab=="VendorFlips" then return "Vendor -> AH compares prices from vendors visited by this character with saved AH asks. Visit vendors to add offers or refresh stock and your discounted purchase cost. Recalculate saved sends no auction queries. Check selected AH price updates just the selected item.\n\nPack size is the quantity included in one vendor purchase; profit includes the configured AH fee and price buffer, before lost deposits. These are asking-price opportunities, not confirmed demand. Soulbound, quest and token purchases are excluded. Vendor stock/access can change. Observations expire after 90 days." end
+    if tab=="VendorFlips" then return "Vendor -> AH compares prices from vendors visited by this character with saved AH asks. Visit vendors to add offers or refresh stock and your discounted purchase cost. Recalculate sends no auction queries. Check prices updates just the selected item.\n\nPack size is the quantity included in one vendor purchase; profit includes the configured AH fee and price buffer, before lost deposits. These are asking-price opportunities, not confirmed demand. Soulbound, quest and token purchases are excluded. Vendor stock/access can change. Observations expire after 90 days." end
     return pageHelp[tab] or pageHelp[A.WorkflowParents[tab]] or "Select a row for details and available actions. Prices come from saved data until you request a live check."
 end
 local function compact(y) return y <= -540 and y + 112 or y end
@@ -165,8 +165,8 @@ function A.ShowReview(text)
     A.suite.reviewShade:SetFrameLevel(level)
     f:SetFrameLevel(level+1);f.confirm:SetFrameLevel(level+2);f.cancel:SetFrameLevel(level+2)
     f.failure=nil;f.title:SetText("Review transaction");f.confirm:Show();f.confirm:SetEnabled(true)
-    f.cancel:SetText("Cancel");f.cancel:SetEnabled(true)
-    f.confirm:SetText(M.pending and M.pending.kind=="cancelUndercuts" and "Start cancelling" or "Confirm")
+    f.cancel:SetText("Back");f.cancel:SetEnabled(true)
+    f.confirm:SetText(M.pending and (M.pending.kind=="cancelUndercuts" and "Start cancelling" or M.pending.kind=="cancel" and "Cancel auction" or M.pending.kind=="post" and "Post now") or "Confirm")
     f.notice:SetText("");f.text:SetText(text);A.suite.reviewShade:Show();f:Show()
 end
 function A.ReviewNotice(text)
@@ -230,10 +230,10 @@ function A.UndercutDetails(row)
         .."\nChecked: "..age(row.checked)
 end
 function A.ShoppingStep(row)
-    if M.view~="offers" then return "Check listings",row end
+    if M.view~="offers" then return A.ActionText.listings,row end
     if not row and #M.rows==0 and M.result and M.result.key then return "Refresh listings",M.result end
     if row and (row.serial~=M.serial or time()-(row.seen or 0)>60) then return "Refresh listings",row end
-    return "Buy now"
+    return A.ActionText.buyNow
 end
 function A.AfterTrade(kind, trade)
     if trade and trade.craftOrder then A.CraftMaterialTradeCompleted(trade);if A.suite then A.RefreshSuite() end;return end
@@ -432,8 +432,8 @@ function A.BuildSuite()
     A.HelpTip(f.scanSearch,"Search saved market","Enter part of an item name or an exact item ID, then press Enter. This filters saved data locally.")
     local function filterScan() f.scanQuery = f.scanSearch:GetText(); A.FeatureState().filters.scan = f.scanQuery; f.offset, f.selected = 0, nil; A.RefreshSuite() end
     f.scanSearch:SetScript("OnEnterPressed", function(self) self:ClearFocus(); filterScan() end)
-    button(p, "Search saved", 318, -127, 150, filterScan)
-    button(p, "Refresh live listings", 20, -669, 180, function()
+    button(p, A.ActionText.search, 318, -127, 150, filterScan)
+    button(p, A.ActionText.listings, 20, -669, 180, function()
         local row = f.selected
         if row then selectTab("Shopping"); M:OpenListings(row) end
     end)
@@ -479,30 +479,30 @@ function A.BuildSuite()
     local p = f.panels.Shopping
     f.search = input(p, 27, -127, 270, A.FeatureState().filters.shopping or "")
     A.SearchHint(f.search,"Item name, link or ID")
-    A.HelpTip(f.search,"Search saved market","Enter an item name, link or ID, then press Enter. Select an item and use Check listings for current availability.")
+    A.HelpTip(f.search,"Search saved market","Enter an item name, link or ID, then press Enter. Select an item and use View listings for current availability.")
     local function search() f.selected, f.offset = nil, 0; A.FeatureState().filters.shopping = f.search:GetText(); M:BrowseSaved(f.search:GetText()) end
     f.search:SetScript("OnEnterPressed", function(self) self:ClearFocus(); search() end)
-    f.findSaved=button(p, "Find saved", 310, -127, 92, search)
+    f.findSaved=button(p, A.ActionText.search, 310, -127, 92, search)
     button(p, "Saved list", 412, -127, 115, function()
         if M:Busy() or M.pending then return end
         M.view, M.rows = "saved", A.db.lists[M.listName]; f.selected, f.offset = nil, 0; A.RefreshSuite()
     end)
-    button(p, "Check list prices", 537, -127, 145, function() f.selected, f.offset = nil, 0; M:ScanList() end)
+    button(p, "Refresh saved list", 537, -127, 145, function() f.selected, f.offset = nil, 0; M:ScanList() end)
     label(p, "Buy quantity", 27, -647, 110)
     f.buyQty = input(p, 27, -669, 90, "1")
     label(p, "Max / unit (g; 0 = ask)", 138, -647, 180)
     f.maximum = input(p, 142, -669, 160, "0")
-    f.buy = button(p, "Buy now", 324, -669, 155, function()
+    f.buy = button(p, A.ActionText.buyNow, 324, -669, 155, function()
         if not M:Ready() then return end
         local _,target=A.ShoppingStep(f.selected)
         if target then f.selected,f.offset=nil,0;M:OpenListings(target);return end
-        if M.view~="offers" then M:Status("Select a saved item, then Check listings.");return end
+        if M.view~="offers" then M:Status("Select a saved item, then View listings.");return end
         local maximum = copper(f.maximum)
         if not maximum then M:Status("Enter a valid maximum price in gold."); return end
         if f.selected and not f.selected.commodity and maximum > 0 and f.selected.price > maximum then M:Status("This auction exceeds your maximum unit price."); return end
         M:Buy(f.selected, tonumber(f.buyQty:GetText()), maximum)
     end)
-    A.HelpTip(f.buy,"Buy selected listing","Check listings searches only this item. Buy now purchases the selected quantity or complete item auction immediately, within your maximum unit price and budget. Stale results require a refresh. Checks never buy automatically.")
+    A.HelpTip(f.buy,"Buy selected listing","View listings searches only this item. Buy now purchases the selected quantity or complete item auction immediately, within your maximum unit price and budget. Stale results require a refresh. Checks never buy automatically.")
     button(p, "Save to list", 489, -669, 170, function()
         M:AddWatch(f.selected, f.buyQty:GetText(), copper(f.maximum))
     end)
@@ -540,7 +540,7 @@ function A.BuildSuite()
         if M:Busy() or M.pending or A.Scanner:Busy() or not A.ahOpen then return end
         f.selected, f.offset = nil, 0; M.sellResult = nil; M:ReadBags()
     end);f.refreshBags:Hide()
-    f.checkSellPrices = button(p, "Check prices", 20, -127, 155, function() M:SellSearch(f.selected) end)
+    f.checkSellPrices = button(p, A.ActionText.checkPrices, 20, -127, 155, function() M:SellSearch(f.selected) end)
     local function suggest(amount)
         if not M:Ready() then return end
         local price, reason = A.UndercutPrice(f.selected, amount)
@@ -615,7 +615,7 @@ function A.BuildSuite()
     A.RegisterSuiteBuilder(f,"History",function()
     local p = f.panels.History
     button(p, "Refresh history", 20, -127, 150, function() f.historyRows = M:HistoryRows(); f.selected, f.offset = nil, 0; A.RefreshSuite() end)
-    button(p, "Shop selected", 180, -127, 140, function()
+    button(p, A.ActionText.listings, 180, -127, 140, function()
         local row = f.selected
         if row then selectTab("Shopping"); M:OpenListings(row) end
     end)
@@ -636,7 +636,7 @@ function A.BuildSuite()
     review.text=label(review,"",24,-54,592,141);review.text:SetWordWrap(true)
     review.notice=label(review,"",24,-200,592,40);review.notice:SetWordWrap(true)
     review.confirm=button(review,"Confirm",342,-252,136,function()M:Confirm()end)
-    review.cancel=button(review,"Cancel",490,-252,126,function()M:ClearTrade();M:Status("Transaction review cancelled.")end)
+    review.cancel=button(review,"Back",490,-252,126,function()M:ClearTrade();M:Status("Transaction review cancelled.")end)
     review:Hide();shade:Hide()
     A.RegisterSuiteBuilder(f,"Disenchant",function()
     A.BuildUI()
@@ -763,8 +763,8 @@ function A.RefreshSuite()
         headers = {"Item", "Qty", M.view=="offers" and "Unit ask" or "Saved ask", M.view == "offers" and "Total" or "Max / unit", "Status"}
         empty=M.view=="savedCatalogue" and M.savedBrowse and "Finding items in saved prices..."
             or M:Busy() and "Checking listings... Results appear when the server responds."
-            or M.view=="offers" and "No available listings returned for this item.\nRefresh listings checks it again, or use Find saved to choose another item."
-            or M.view=="saved" and "This shopping list is empty.\nFind saved, select an item and choose Save to list."
+            or M.view=="offers" and "No available listings returned for this item.\nRefresh listings checks it again, or use Search to choose another item."
+            or M.view=="saved" and "This shopping list is empty.\nSearch, select an item and choose Save to list."
             or "No recorded items match this search.\nTry an item name, link or ID. Prices come from your retained scans and live checks."
         f.listCaption:SetText("Active list: " .. M.listName .. " | " .. #A.db.lists[M.listName] .. " items")
     elseif f.tab == "Selling" then
@@ -895,8 +895,8 @@ function A.RefreshSuite()
     elseif f.tab == "Shopping" then
         local step,target=A.ShoppingStep(r)
         detail=not A.ahOpen and "Open the auction house to check listings or buy. Saved browsing is available."
-            or target and (step=="Refresh listings" and "Refresh this item's listings, then select a current offer to review." or "Check listings looks up this item. Then select an offer to review its cost.")
-            or M.view~="offers" and "Select a saved item, then Check listings for current buyouts."
+            or target and (step=="Refresh listings" and "Refresh this item's listings, then select a current offer to review." or "View listings looks up this item. Then select an offer to review its cost.")
+            or M.view~="offers" and "Select a saved item, then View listings for current buyouts."
             or "Select a listing, set quantity and maximum, then review its cost."
         if r and r.total then detail=detail.."\nWhole auction: "..r.quantity.." items | "..A.MoneyText(r.total,"cost")end
     elseif r and f.tab == "Ledger" then detail = r.status or "" end
@@ -1114,7 +1114,7 @@ function A.BuildHistoryUI(f)
         end,"ForeverHistoryChoices")
     end)
     A.MarkDropdown(v.partialButton)
-    v.openListings = historyButton(p, "Open live listings", 820, -62, 205, function()
+    v.openListings = historyButton(p, A.ActionText.listings, 820, -62, 205, function()
         if not v.item then return end
         local item = v.item; A.HideItemHistory(true); A.OpenSuite("Shopping"); M:OpenListings(item)
     end)

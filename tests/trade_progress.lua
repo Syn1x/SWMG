@@ -39,7 +39,7 @@ test('new feedback remains readable alongside the last completed action',functio
     T.reset();A.OpenSuite('Disenchant')
     local p={kind='item',row={key=T.key(101),name='Gear',quantity=1},total=100}
     A.TradeProgressBegin(p,'PlaceBid');A.TradeProgressConfirmed(p)
-    M:Status('That gear auction is no longer available. Check listings again.')
+    M:Status('That gear auction is no longer available. View listings again.')
     local text=A.window.status:GetText()
     check(T.plain(text):find('Complete',1,true));check(text:find('no longer available',1,true))
     eq(p.tradeProgress.done,1);check(not M.pending);eq(#T.calls(),0)

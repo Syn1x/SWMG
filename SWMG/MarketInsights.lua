@@ -255,7 +255,7 @@ local function build(pane)
     v.period=label(v,"",235,-76,152,20);v.period:SetJustifyH("RIGHT");v.period:SetTextColor(.65,.65,.65)
     v.stock=label(v,"",0,-145,395,29);v.competition=label(v,"",0,-179,395,20)
     v.sales=label(v,"",0,-202,395,20);v.batch=label(v,"",0,-225,395,28)
-    A.HelpTip(v.price,"Saved price history","Uses saved scans and explicit price checks in this range. The latest priced observation selects starting prices or verified per-item asks; the two series are kept separate. Starting prices may be bids or whole stacks, not confirmed unit buyouts. Full price history lets you view either series. Opening this chart sends no queries.")
+    A.HelpTip(v.price,"Saved price history","Uses saved scans and explicit price checks in this range. The latest priced observation selects starting prices or verified per-item asks; the two series are kept separate. Starting prices may be bids or whole stacks, not confirmed unit buyouts. Price history lets you view either series. Opening this chart sends no queries.")
     A.HelpTip(v.volume,"Listed stock history","Complete full-market scans only; partial scans and missing item quantities leave gaps. Zero is shown only when recorded. Stock changes include new listings, purchases, cancellations and expirations; they are not sales volume. Average is per observed scan, not time-weighted.")
     v.volume:HookScript("OnEnter",function(self)
         local r=v.report

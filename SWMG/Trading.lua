@@ -74,10 +74,10 @@ function A.PreparedDEPurchase(selected)
 end
 local function deValue(live,selected)
     local item=A.ReadItem(live.link or selected.item.link,selected.key.itemID)
-    if not item then return nil,"Loading gear details. Check buyout again in a moment." end
+    if not item then return nil,"Loading gear details. Check prices again in a moment." end
     local estimate=A.Evaluate({key=selected.key,item=item,auctionID=live.auctionID,quantity=live.quantity,
         buyout=live.total,seenAt=live.seen},A.prices,A.db.settings,A.db.priceCaps)
-    if not estimate then return nil,"DE value is unavailable. Check material prices or use Listings." end
+    if not estimate then return nil,"DE value is unavailable. Check material prices or use View listings." end
     if not A.Passes(estimate,A.db.settings) then return nil,"The live buyout no longer meets your DE profit, return or cost filters." end
     local ok,why=A.QualityDE(estimate)
     if not ok then return nil,"DE buyout stopped: "..why.."." end
@@ -102,7 +102,7 @@ function A.ReviewDEPurchase(selected)
     A.dePurchase=nil
     local key=M.CopyKey(selected.key)
     local quantity=selected.quantity
-    if not integer(quantity,1,100000) then M:Status("This result has no known auction quantity. Use Listings.");return end
+    if not integer(quantity,1,100000) then M:Status("This result has no known auction quantity. Use View listings.");return end
     local auctionID=not selected.snapshotOnly and not selected.savedEstimate and selected.auctionID or nil
     local snapshot=A.snapshot
     M:Search(key,function(result,reason)
@@ -111,13 +111,13 @@ function A.ReviewDEPurchase(selected)
             M:Status("DE price check cancelled because the selection, page or saved scan changed.");return
         end
         if not M:Ready() then return end
-        if result.commodity then M:Status("This is not an individual gear listing. Use Listings to inspect it.");return end
+        if result.commodity then M:Status("This is not an individual gear listing. Use View listings to inspect it.");return end
         local live
         for _,row in ipairs(result.rows) do
             if not row.own and row.available>0 and row.quantity==quantity and row.auctionID
                 and A.Key(row.key)==A.Key(key) and (not auctionID or row.auctionID==auctionID) then live=row;break end
         end
-        if not live then M:Status("That gear auction is no longer available at the selected quantity. Use Listings to see other offers.");return end
+        if not live then M:Status("That gear auction is no longer available at the selected quantity. Use View listings to see other offers.");return end
         local estimate,why=deValue(live,selected)
         if not estimate then M:Status(why);return end
         A.dePurchase={selected=selected,row=live,snapshot=snapshot,serial=M.serial,at=GetTime(),quantity=quantity,key=A.Key(key)}

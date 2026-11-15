@@ -240,7 +240,7 @@ function P:ForgedCrateDetail(row)
     local horde=UnitFactionGroup("player")=="Horde"
     lines[#lines+1]="";lines[#lines+1]="Requires Friendly with your supply faction. Buy the receipt from "..(horde and "Kurvelk Shadowhoof, west of the Crossroads, The Barrens." or "Dianne Softstep, Three Corners, Redridge Mountains.")
     lines[#lines+1]="Use the receipt on the empty crate, then return the Notarized Shipping Container to "..(horde and "Dokimi." or "Marcy Baker.")
-    lines[#lines+1]="Check prices / Buy empty crate purchases only the empty crate. Buy the receipt at the scribe for 15 Favor."
+    lines[#lines+1]="Check prices / Buy now purchases only the empty crate. Buy the receipt at the scribe for 15 Favor."
     lines[#lines+1]="Favor value is an estimate of its replacement cost over repeated turn-ins, not a gold charge. Full purchase prices are used for its valuation. Excludes turn-in coin rewards, random bonuses and the one-time Shipping Label."
     return table.concat(lines,"\n")
 end

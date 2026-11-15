@@ -91,9 +91,9 @@ local function buildFirstAid(v)
     u.options=button(u,"Options",885,-127,160,function()
         local busy=A.Market:Busy() or A.Market.pending or A.Scanner:Busy()
         A.ToggleActionMenu(v,u.options,{
-            {text="Import profession",disabled=busy or P.importJob~=nil,action=function()A.ImportRecipes();P.status=A.craftingStatus;A.RefreshProfessions()end},
-            {text="Check selected prices",disabled=busy or not A.ahOpen or not v.selected,action=function()P:CheckFirstAidPrices(v.selected)end},
-            {text="Open material listings",disabled=busy or not A.ahOpen or not v.selected or #v.selected.materials~=1,action=function()P:OpenFirstAidMaterial(v.selected)end},
+            {text=A.ActionText.importProfession,disabled=busy or P.importJob~=nil,action=function()A.ImportRecipes();P.status=A.craftingStatus;A.RefreshProfessions()end},
+            {text=A.ActionText.checkPrices,disabled=busy or not A.ahOpen or not v.selected,action=function()P:CheckFirstAidPrices(v.selected)end},
+            {text="View material listings",disabled=busy or not A.ahOpen or not v.selected or #v.selected.materials~=1,action=function()P:OpenFirstAidMaterial(v.selected)end},
         },"ForeverFirstAidOptions")
     end);u.options.faMenuAlignRight=true
     u.summary=label(u,"Select a recipe to compare vendor profit and plan its materials.",655,-194,395,44)
@@ -110,7 +110,7 @@ local function buildFirstAid(v)
     end
     u.feedback=A.TextRole(label(u,"",655,-409,390,61),"muted")
     u.details=button(u,"Recipe details",655,-501,165,function()v.firstAidExpanded=not v.firstAidExpanded;A.RefreshProfessions()end)
-    u.history=button(u,"Price history",840,-501,165,function()if v.selected then A.ShowPriceHistory(v.selected)end end)
+    u.history=button(u,A.ActionText.history,840,-501,165,function()if v.selected then A.ShowPriceHistory(v.selected)end end)
     u.count=A.TextRole(label(u,"",20,-603,880,32),"muted")
     local heading=v:CreateTexture(nil,"BACKGROUND");u.heading=heading;heading:SetColorTexture(.18,.16,.13,.45);heading:SetPoint("TOPLEFT",20,-164);heading:SetSize(610,30);heading:Hide()
     local divider=u:CreateTexture(nil,"BACKGROUND");divider:SetColorTexture(1,1,1,.12);divider:SetPoint("TOPLEFT",647,-164);divider:SetSize(1,365)
@@ -196,7 +196,7 @@ function P:RefreshFirstAidUI(v,meta,preparing)
     local text=self.status or self:FirstAidBuyStatus(v)
     if not self.status and plan and plan~=A.craftMaterialOrder and self:FirstAidDraft(v) then
         text=plan.crafts.." crafts | "..A.ProfitText("Est. vendor profit: "..money(row.profit and row.profit*plan.crafts),row.profit)
-            .."\n~ = saved estimate. Check materials for stock within your limit."
+            .."\n~ = saved estimate. Check prices for stock within your limit."
     end
     if plan then text=A.TradeProgressText("First Aid",text,plan) end
     if plan and plan.priceReview and plan.prepared then text=A.WarningText(A.CraftPriceReviewText(plan))end
@@ -321,7 +321,7 @@ function P:Detail(row, v)
     if v.page=="Crates"then return self:CrateDetail(row)end
     if v.page=="Writs"then return self:WritDetail(row)end
     if v.page == "Craft -> DE" then
-        if not row then return "Top 25 priced DE crafts, including losses and unlearned recipes.\nRanked by expected profit per craft.\nSelect a recipe for ingredients and who can craft it.\nUses saved market prices. Check selected prices when needed.\n"
+        if not row then return "Top 25 priced DE crafts, including losses and unlearned recipes.\nRanked by expected profit per craft.\nSelect a recipe for ingredients and who can craft it.\nUses saved market prices. Check prices when needed.\n"
             .. (self:DERecipeSource() and "Built-in catalogue + imported character recipes." or "Built-in catalogue unavailable. Reinstall the addon; imported character recipes still work.") end
         local q = row
         local access = row.craftAccess
@@ -451,10 +451,11 @@ function P:Actions(v)
     local function action(name, fn) return {name, fn} end
     local function saved(ok, text) status(ok, text) end
     if page=="First Aid"then
-        local plan=A.craftMaterialOrder;local prepared=plan and plan.firstAid and A.FirstAidOrderCurrent(plan) and plan.prepared
-        local review=plan and plan.firstAid and A.FirstAidOrderCurrent(plan) and plan.priceReview
-        return {action("Check materials",function()self:CheckFirstAidMaterials(v)end),
-            action(review and "Approve & buy" or prepared and ("Buy "..(prepared.row and prepared.row.quantity or prepared.quote.quantity).." materials") or "Buy materials",function()A.BuyCraftMaterials()end),
+        local plan=A.craftMaterialOrder
+        if not (plan and plan.firstAid and A.FirstAidOrderCurrent(plan)) then plan=nil end
+        local review=plan and plan.priceReview
+        return {action(A.ActionText.checkPrices,function()self:CheckFirstAidMaterials(v)end),
+            action(A.MaterialBuyText(plan,true),function()A.BuyCraftMaterials()end),
             (review or A.CanReviewCraftRemainder(plan)) and action(review and "Keep limits" or "Review remainder",function()
                 if review then A.DeclineCraftPriceReview()else A.ReviewCraftRemainder()end
             end) or nil}
@@ -466,17 +467,17 @@ function P:Actions(v)
             A.OpenSuite("Shopping");A.Market:OpenListings({key=A.BasicKey(id),name=name})
         end
         return {
-            action("Check selected prices",function()self:CheckWritPrices(row)end),
-            action("Open writ listings",function()if row then listings(row.writ.id,"Craftsman's Writ: "..row.name)end end),
-            action("Open item listings",function()if row then listings(row.writ.itemID,row.name)end end),
+            action(A.ActionText.checkPrices,function()self:CheckWritPrices(row)end),
+            action("View writ listings",function()if row then listings(row.writ.id,"Craftsman's Writ: "..row.name)end end),
+            action("View item listings",function()if row then listings(row.writ.itemID,row.name)end end),
             action(o.available and "Show completed / locked writs" or "Only available today",function()o.available=not o.available;v.selected,v.offset=nil,0;A.RefreshProfessions()end),
             action(o.owned and "Ignore bag items in costs" or "Use unreserved bag items",function()o.owned=not o.owned;v.selected,v.offset=nil,0;A.RefreshProfessions()end)}
     end
     if page == "Craft -> DE" then return {
-        action("Import open profession", function() A.ImportRecipes(); saved(true, A.craftingStatus) end),
-        action("Recalculate saved", function() self.craftDECache, self.craftDEJob, self.status = nil, nil, nil; A.RefreshProfessions() end),
-        action("Check selected prices", function() if r then self:RefreshCraftDEPrices(r) else saved(false, "Select a recipe first.") end end),
-        action("Queue selected crafts", function() local ok, why = self:QueueDECraft(self:OwnDECraft(row), numeric(v, 1)); saved(ok, why or "Added to the crafting queue. Open Queue to review materials and craft.") end),
+        action(A.ActionText.importProfession, function() A.ImportRecipes(); saved(true, A.craftingStatus) end),
+        action(A.ActionText.recalculate, function() self.craftDECache, self.craftDEJob, self.status = nil, nil, nil; A.RefreshProfessions() end),
+        action(A.ActionText.checkPrices, function() if r then self:RefreshCraftDEPrices(r) else saved(false, "Select a recipe first.") end end),
+        action("Add to queue", function() local ok, why = self:QueueDECraft(self:OwnDECraft(row), numeric(v, 1)); saved(ok, why or "Added to the crafting queue. Open Queue to review materials and craft.") end),
         action("Open queue", function() self:SelectPage("Queue") end)} end
     if page == "Recipes" then return {
         action("Add to queue", function() saved(self:AddQueue(r and r.id, numeric(v, 1))) end),
@@ -487,21 +488,21 @@ function P:Actions(v)
             if ok then self:State().recipeNotes[tostring(r.id)]=v.fields[2]:GetText();self:Changed() end
             saved(ok,ok and "Recipe settings saved." or "Select a learned recipe and check the target, minimum profit and batch cap.")
         end),
-        action("Check prices", function() if r and r.itemID then A.RefreshCraftPrices(r) end end)} end
+        action(A.ActionText.checkPrices, function() if r and r.itemID then A.RefreshCraftPrices(r) end end)} end
     if page == "Queue" then return {
         action("Craft selected once", function() saved(self:Craft(row and row.queue)) end),
         action("Remove selected", function() saved(row and self:RemoveQueue(row.queue)) end),
         action("Queue intermediates", function() local n = self:PrepareDependencies(); saved(true, n .. " intermediate entries prepared. Review Materials again.") end),
-        action("Shop materials", function() local n, text = self:ShopQueue(); saved(true, n .. " items. " .. text) end),
+        action("Save shopping list", function() local n, text = self:ShopQueue(); saved(true, n .. " items. " .. text) end),
         action("Materials", function() self:SelectPage("Materials") end)} end
     if page == "Materials" then return {
-        action("Shop missing", function() local n, text = self:ShopQueue(); saved(true, n .. " items. " .. text) end),
+        action("Save shopping list", function() local n, text = self:ShopQueue(); saved(true, n .. " items. " .. text) end),
         action("Material sources", function()
             A.ChoiceMenu(v,v.options,{{text="Buy materials",value="Buy"},{text="Best source",value="Best"}},self:State().sourceMode or "Best",function(value)
                 self:State().sourceMode=value;self:Changed();saved(true,"Source mode: "..value)
             end,"ForeverProfessionToolsMenu")
         end),
-        action("Check selected depth", function() if row and A.Market:Ready() then A.Market:Search(row.key, function() self:Changed(); A.RefreshProfessions() end) end end),
+        action(A.ActionText.checkPrices, function() if row and A.Market:Ready() then A.Market:Search(row.key, function() self:Changed(); A.RefreshProfessions() end) end end),
         action("Bank / alt materials", function() self:SelectPage("Transfers") end)} end
     if page == "Restock" then return {
         action("Queue profitable restock", function() saved(true, self:QueueRestock() .. " recipes queued; existing queued outputs count toward targets.") end),
@@ -509,7 +510,7 @@ function P:Actions(v)
         action("Remove selected rule", function() if r then self:State().craftRestock[tostring(r.id)] = nil; self:Changed(); v.selected = nil; A.RefreshProfessions() end end),
         action("Add rule from Recipes", function() self:SelectPage("Recipes") end)} end
     if page == "Cooldowns" then return {
-        action("Import open profession", function() A.ImportRecipes(); saved(true, A.craftingStatus) end),
+        action(A.ActionText.importProfession, function() A.ImportRecipes(); saved(true, A.craftingStatus) end),
         action("Toggle ready reminders", function() self:State().silentCooldowns = not self:State().silentCooldowns; saved(true, self:State().silentCooldowns and "Ready reminders off." or "Ready reminders on.") end)} end
     if page == "Leveling" then return {
         action("Build projection", function() local plan, err = self:LevelPlan(v.fields[1]:GetText(), numeric(v, 2), (numeric(v, 3) or 0) / 100, (numeric(v, 4) or 0) / 100); v.levelPlan = plan; v.selected = nil; saved(plan ~= nil, err or plan.note) end),
@@ -522,8 +523,8 @@ function P:Actions(v)
                 v.personalSales=value;A.SaveViewChoice("salesView",value);v.selected,v.offset=nil,0;A.RefreshProfessions()
             end,"ForeverProfessionToolsMenu")
         end),
-        action("Check live listings", function() if row and A.ahOpen then A.OpenSuite("Shopping"); A.Market:OpenListings(row) else saved(false, "Open the AH to check live listings.") end end),
-        action("Price history", function() if row and A.ahOpen then A.ShowPriceHistory(row, true) else saved(false, "Open the AH to view the item's price chart.") end end)} end
+        action(A.ActionText.listings, function() if row and A.ahOpen then A.OpenSuite("Shopping"); A.Market:OpenListings(row) else saved(false, "Open the AH to check live listings.") end end),
+        action(A.ActionText.history, function() if row and A.ahOpen then A.ShowPriceHistory(row, true) else saved(false, "Open the AH to view the item's price chart.") end end)} end
     if page == "Groups" then return {
         action("Save / assign selected", function() saved(self:SaveGroup(v.fields[1]:GetText(), {minimum = coins(v, 2), normal = coins(v, 3), maximum = coins(v, 4),
             cap = numeric(v, 5), keep = numeric(v, 6), expirations = numeric(v, 7), duration = numeric(v, 8)}, row and row.key.itemID > 0 and row.key or nil)) end),
@@ -534,7 +535,7 @@ function P:Actions(v)
         action("Attach bag stack", function() local who = v.fields[1]:GetText(); self:State().mailRecipient = who; saved(self:PrepareMail(row, who)) end),
         action("Refresh inventory", function() A.CaptureInventory(false); if A.bankOpen then A.CaptureInventory(true) end; self:CaptureMail(); self:Changed(); A.RefreshProfessions() end)} end
     if page == "Services" then return {
-        action("Update quote", function() A.RefreshProfessions() end),
+        action(A.ActionText.recalculate, function() A.RefreshProfessions() end),
         action("Record completed service", function() saved(self:RecordService(r, v.fields[3]:GetText():lower() == "yes", coins(v, 1), coins(v, 2), coins(v, 4))) end)} end
     if page == "Gathering" then return {
         action("Start session", function() saved(self:GatherStart(), "Gathering session started; only collected gathering loot is counted.") end),
@@ -553,7 +554,7 @@ local headings = {
 }
 local emptyHelp = {
     ["First Aid"]="No First Aid recipes match. Choose All recipes or clear the search. Open First Aid to import learned recipes.",
-    Recipes="Open a profession, then Import recipes.",["Craft -> DE"]="No fully priced DE crafts match. Check level/skill limits, search and missing prices below.",
+    Recipes="Open a profession, then Import profession.",["Craft -> DE"]="No fully priced DE crafts match. Check level/skill limits, search and missing prices below.",
     Queue="Your queue is empty. Add recipes from Crafting, Craft -> DE or Recipes.",Materials="No materials needed. Add recipes to your queue first.",
     Restock="No restock rules yet. Select a recipe and open Options > Recipe settings.",
     Cooldowns="Open a profession to record its cooldowns.",Leveling="Choose a profession and target skill, then build a projection.",
@@ -744,10 +745,10 @@ function A.BuildProfessionPanel(parent)
     end
     v.query:SetScript("OnEnterPressed", search)
     A.HelpTip(v.query,"Professions","Search the current page by name or item ID. Import from an open profession to update recipes. Money fields accept 1g 20s 5c. Saved prices and stock expire after 90 days; queues and rules remain saved.")
-    v.searchButton=button(v, "Search", 390, -116, 100, search)
+    v.searchButton=button(v, A.ActionText.search, 390, -116, 100, search)
     v.options=button(v,"Options",700,-116,140,function() P:OpenOptions(v) end)
     A.HelpTip(v.options,"Page options","Extra actions, recipe settings and the full breakdown. Everyday actions stay below the list.")
-    v.importRecipes=button(v,"Import recipes",865,-116,180,function() A.ImportRecipes();status(true,A.craftingStatus) end)
+    v.importRecipes=button(v,A.ActionText.importProfession,865,-116,180,function() A.ImportRecipes();status(true,A.craftingStatus) end)
     v.levelFilters=button(v,"Level / skill",865,-116,180,function()P:ToggleCraftDEFilters(v)end);v.levelFilters:Hide()
     A.HelpTip(v.levelFilters,"Craft -> DE limits","Limit the output item's required character level and the recipe's profession skill. Use my level sets the character-level maximum. These filters run before choosing the top 25.")
     v.modeButton = button(v, "All recipes", 510, -116, 160, function()
@@ -907,8 +908,8 @@ function A.BuildProfessionPanel(parent)
     v.writBuy.sets:SetScript("OnTextChanged",function()P:CrateSetsChanged(v)end)
     v.writBuy.sets:Hide();v.writBuy.setsLabel:Hide()
     A.HelpTip(v.writBuy.sets,"Crate sets","Each set needs one empty crate plus one chosen filling bundle. Unreserved bags/mail reduce what you need to buy. Change the quantity, then Check prices. Purchases keep the checked price limits; separate auctions need separate clicks.")
-    v.writBuy.check=button(v.writBuy,"Check prices",700,-500,160,function()P:CheckWritPurchase(v)end)
-    v.writBuy.buy=button(v.writBuy,"Buy writ & items",870,-500,170,A.BuyCraftMaterials)
+    v.writBuy.check=button(v.writBuy,A.ActionText.checkPrices,700,-500,160,function()P:CheckWritPurchase(v)end)
+    v.writBuy.buy=button(v.writBuy,A.ActionText.buyNow,870,-500,170,A.BuyCraftMaterials)
     v.writBuy.remainder=button(v.writBuy,"Review remainder",700,-534,160,function()
         local plan=A.craftMaterialOrder
         if plan and plan.priceReview then A.DeclineCraftPriceReview()else A.ReviewCraftRemainder()end
@@ -918,8 +919,8 @@ function A.BuildProfessionPanel(parent)
     end)
     v.writBuy.buyAll=button(v.writBuy,"Buy all at this price",700,-534,160,A.BuyForgedCrateBatch)
     v.writBuy.buyAll:Hide()
-    A.HelpTip(v.writBuy.buyAll,"Buy the lowest-price crate batch","Check prices to enable this button, even when only one crate is available. Buys additional empty crates at the lowest checked price, with no higher-price listings. Separate item auctions need a Buy next auction click each. Receipts are bought separately at the scribe for 15 Favor per crate.")
-    A.HelpTip(v.writBuy.check,"Buy this turn-in","Checks fresh live prices for one writ and the finished items still needed. Old price limits do not apply. Buy writ submits the scroll; Buy turn-in items submits the next purchase. Price changes require a fresh check. The list stays in place.")
+    A.HelpTip(v.writBuy.buyAll,"Buy the lowest-price crate batch","Check prices to enable this button, even when only one crate is available. Buys additional empty crates at the lowest checked price, with no higher-price listings. Separate item auctions need a Buy next click each. Receipts are bought separately at the scribe for 15 Favor per crate.")
+    A.HelpTip(v.writBuy.check,"Buy this turn-in","Checks fresh live prices for one writ and the finished items still needed. Old price limits do not apply. Buy now submits the prepared purchase; Buy next continues with the next required item. Price changes require a fresh check. The list stays in place.")
     v.craftDEFilters=A.BuildRecipeRangeEditor(v,"Craft -> DE",function()
         v.craftDEFiltersOpen,v.selected,v.offset=false,nil,0;P:ConfigureView();A.RefreshProfessions()
     end,function()v.craftDEFiltersOpen=false;A.RefreshProfessions()end)

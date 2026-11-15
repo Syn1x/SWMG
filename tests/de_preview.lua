@@ -26,9 +26,9 @@ test('DE preview uses saved catalogue unit prices with zero AH queries and prese
     A.SaveScan();eq(#A.ScanLog(),1);eq(A.db.scans[M.scope],pointer);eq(A.StorageIdentity(source),hash)
 end)
 
-test('DE tab and Find DE profits are offline while Verify candidates remains an explicit live action',function()
+test('DE tab and Recalculate are offline while Verify candidates remains an explicit live action',function()
     reset();seed();local requests=#T.calls();A.OpenSuite('Disenchant');drain()
-    eq(#A.rows,1);eq(#T.calls(),requests);eq(A.window.scan:GetText(),'Find DE profits')
+    eq(#A.rows,1);eq(#T.calls(),requests);eq(A.window.scan:GetText(),'Recalculate')
     A.window.scan.scripts.OnClick();drain();eq(#T.calls(),requests);check(not S:Busy())
     A.window.options.scripts.OnClick(); T.choose('Verify candidates');check(S:Busy());eq(S.run.method,'candidates');S:Stop('test')
 end)
