@@ -14,7 +14,7 @@ end
 test('essential AH tabs retain every secondary destination through More without queries',function()
     reset();A.OpenSuite('Home');local f=A.suite;local count=0
     for name,tab in pairs(f.tabs)do if tab:IsShown()then count=count+1;check(not f.secondaryTabs[name])end end
-    eq(count,7);check(f.moreTabs:IsShown())
+    eq(count,6);check(f.moreTabs:IsShown());check(not f.tabs.Disenchant:IsShown())
     for _,name in ipairs({'Materials','History','Deals','Ledger','Settings'})do
         A.OpenSuite('Home');check(not f.tabs[name]:IsShown());f.moreTabs.scripts.OnClick();choose(name)
         eq(f.tab,name);check(not A.actionMenu);eq(f.moreTabs:GetText(),name..' +')
@@ -25,7 +25,9 @@ test('four profession tabs retain core pages and First Aid opens through the cra
     reset();A.OpenProfessions('Recipes');local v=A.professionPanel;local count=0
     for _,tab in pairs(v.tabs)do if tab:IsShown()then count=count+1 end end;eq(count,4);check(not v.tools)
     for _,page in ipairs({'First Aid','Queue','Materials'})do check(not v.tabs[page])end
-    for _,page in ipairs({'Craft -> DE','Recipes','Writs'})do v.tabs[page].scripts.OnClick();eq(v.page,page)end
+    v.tabs.Enchanting.scripts.OnClick();eq(A.suite.tab,'Disenchant')
+    A.suite.deNavigation.enchantingTabs['Craft -> DE'].scripts.OnClick();eq(v.page,'Craft -> DE')
+    for _,page in ipairs({'Recipes','Writs'})do v.tabs[page].scripts.OnClick();eq(v.page,page)end
     v.tabs.Crafting.scripts.OnClick();eq(A.suite.tab,'Crafting');local f=A.suite
     local filters=A.FeatureState().filters;filters.craftProfession='Alchemy';A.SetCraftResultMode(false)
     f.craftProfession.scripts.OnClick();local firstAid=0

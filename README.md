@@ -30,6 +30,8 @@ Open the auction house and select SWMG, or type `/sw` to open its window anywher
 
 Open your normal profession window once to import known recipes. SWMG saves them per character and updates them when profession data changes. Choose **All recipes** to explore professions or recipes your character does not know. Check search, profession, level, skill and profit filters if a list appears empty.
 
+Find gear opportunities under **Professions -> Enchanting -> Disenchant**, or compare crafted gear under **Craft -> DE** in the same section. Craft -> DE still includes recipes from every crafting profession.
+
 Use **Pop out** and drag the bottom-right corner to make the window taller. Crafting, Craft -> DE, Recipes and First Aid show more rows as space becomes available; docking restores the standard auction-house layout.
 
 Select a row for details, history and its available actions. Material panels show saved cost estimates marked with `~`; **Check materials** obtains live prices and stock. Material purchasing compares your available inventory with recipe requirements and respects the configured price limits. The game can require a separate click for each protected purchase, posting or cancellation.

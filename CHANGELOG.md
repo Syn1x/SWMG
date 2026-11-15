@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.116-alpha6
+
+- Grouped Disenchant and Craft -> DE under Professions -> Enchanting, removing the separate top-level Disenchant tab.
+- Reused the same profession navigation across both enchanting views and regular crafting, while retaining saved filters, refresh routes and transaction safeguards.
+- Compacted the DE toolbar to make room for navigation without reducing result rows or the material/batch detail area.
+
 ## 0.9.116-alpha5
 
 - Unified saved-price cache tracking across Crafting, Craft -> DE, First Aid, writs, crates, vendor comparisons, saved searches and item values.

@@ -30,7 +30,12 @@ test('Crafting has consistent profession navigation and a direct reviewed queue 
     eq(f.craftMaterials.status:GetText(),M.status)
     eq(P:State().craftQueue[1].count,3);eq(f.tab,'Crafting')
     for _,page in ipairs({'Recipes','Craft -> DE','Writs'})do
-        A.OpenSuite('Crafting');f.craftNavigation.tabs[page].scripts.OnClick();eq(A.professionPanel.page,page)
+        A.OpenSuite('Crafting')
+        if page=='Craft -> DE' then
+            A.enchantingPage=nil;f.craftNavigation.tabs.Enchanting.scripts.OnClick()
+            f.deNavigation.enchantingTabs[page].scripts.OnClick()
+        else f.craftNavigation.tabs[page].scripts.OnClick() end
+        eq(A.professionPanel.page,page)
     end
     check(not f.craftNavigation.tools);check(not f.craftNavigation.tabs.Queue);check(not f.craftNavigation.tabs.Materials)
     A.OpenSuite('Crafting');A.SelectItemRow(f.data[1]);M.pending={state='review'};f.craftQueueAdd.scripts.OnClick()

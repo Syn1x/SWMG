@@ -171,10 +171,10 @@ function A.BuildUI()
     A.window = f
     f:SetSize(1040, 608)
     f:EnableMouse(true)
-    f.scan = button(f, "Find DE profits", 20, -26, 150, function() if A.ApplySettings() ~= false then A.BuildDEPreview(true) end end)
+    f.scan = button(f, "Find DE profits", 20, -66, 150, function() if A.ApplySettings() ~= false then A.BuildDEPreview(true) end end)
     A.HelpTip(f.scan,"Find DE profits","Recalculate possibilities from saved market prices locally. No live auction queries. Check buyout checks a selected item before clicking Buy now.")
-    f.gearRefresh = button(f,"Refresh DE gear",185,-26,170,function() if A.ApplySettings()~=false then A.Scanner:Start("gear") end end)
-    f.options=button(f,"Options",370,-26,165,function()
+    f.gearRefresh = button(f,"Refresh DE gear",185,-66,170,function() if A.ApplySettings()~=false then A.Scanner:Start("gear") end end)
+    f.options=button(f,"Options",370,-66,165,function()
         local function idle()return not A.Scanner:Busy() and not A.Market:Busy() and not A.Market.pending and not A.loadJob and not A.dePreviewJob end
         A.ToggleActionMenu(f,f.options,{
             {text=f.advancedFilters and "Hide advanced filters" or "Advanced filters",action=function()f.advancedFilters=not f.advancedFilters;A.Refresh()end},
@@ -191,7 +191,7 @@ function A.BuildUI()
         GameTooltip:AddLine("Starting-price estimates only. Select a possibility and use Check buyout to check exact listings before buying.",1,.75,.25,true);GameTooltip:Show()
     end)
     f.gearRefresh:SetScript("OnLeave",function()GameTooltip:Hide()end)
-    f.sort = button(f, "Sort: profit", 550, -68, 165, function()
+    f.sort = button(f, "Sort: profit", 550, -100, 165, function()
         A.ChoiceMenu(f,f.sort,{{text="Profit",value="profit"},{text="Return (%)",value="roi"}},A.sortField or "profit",function(value)
             A.sortField=value;A.FeatureState().filters.deSort=value
             A.SortRows(A.rows,value);A.offset=0;A.Refresh()
@@ -199,7 +199,7 @@ function A.BuildUI()
     end)
     A.MarkDropdown(f.sort)
     f.filter = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
-    f.filter:SetSize(310, 24); f.filter:SetPoint("TOPLEFT", 25, -68); f.filter:SetAutoFocus(false)
+    f.filter:SetSize(310, 24); f.filter:SetPoint("TOPLEFT", 25, -100); f.filter:SetAutoFocus(false)
     A.deSearch = A.FeatureState().filters.de or A.deSearch or ""
     A.sortField = A.FeatureState().filters.deSort or A.sortField
     f.filter:SetText(A.deSearch); A.Style(f.filter, "EditBox")
@@ -207,16 +207,16 @@ function A.BuildUI()
     local function filter() f.filter:ClearFocus(); A.deSearch = f.filter:GetText(); A.FeatureState().filters.de = A.deSearch; A.ApplySettings() end
     f.filter:SetScript("OnEnterPressed", filter)
     f.filter:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    button(f, "Search name / ID", 365, -68, 170, filter)
-    A.TextRole(label(f, "Minimum profit", 24, -108, 190),"heading")
+    button(f, "Search name / ID", 365, -100, 170, filter)
+    A.TextRole(label(f, "Minimum profit", 24, -132, 190),"heading")
     f.profitInputs = {}
     local g, s, c = A.CopperToCoins(A.db.settings.minProfit)
     for i, coin in ipairs({{"g", g}, {"s", s}, {"c", c}}) do
         local box = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
         local x = 29 + (i - 1) * 63
-        box:SetPoint("TOPLEFT", x, -128); box:SetSize(43, 24); box:SetAutoFocus(false); box:SetMaxLetters(i == 1 and 9 or 2)
+        box:SetPoint("TOPLEFT", x, -152); box:SetSize(43, 24); box:SetAutoFocus(false); box:SetMaxLetters(i == 1 and 9 or 2)
         box:SetText(tostring(coin[2])); A.Style(box, "EditBox")
-        label(f, coin[1], x + 45, -133, 16)
+        label(f, coin[1], x + 45, -157, 16)
         box:SetScript("OnEnterPressed", function(self) self:ClearFocus(); A.ApplySettings() end)
         box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
         f.profitInputs[i] = box
@@ -229,10 +229,10 @@ function A.BuildUI()
     f.inputs,f.inputLabels = {},{}
     for i, def in ipairs(definitions) do
         local x = 222 + (i - 1) * 198
-        f.inputLabels[i]=A.TextRole(label(f, def[2], x, -108, 195),"heading")
+        f.inputLabels[i]=A.TextRole(label(f, def[2], x, -132, 195),"heading")
         local input = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
         input:SetSize(165, 24)
-        input:SetPoint("TOPLEFT", x + 5, -128)
+        input:SetPoint("TOPLEFT", x + 5, -152)
         input:SetAutoFocus(false)
         A.Style(input, "EditBox")
         input:SetMaxLetters(12)
@@ -242,8 +242,8 @@ function A.BuildUI()
         input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
         f.inputs[#f.inputs + 1] = input
     end
-    f.filterSummary=A.TextRole(label(f,"",420,-121,590),"muted");f.filterSummary:SetHeight(32)
-    f.status = label(f, "", 20, -166, 995)
+    f.filterSummary=A.TextRole(label(f,"",420,-145,590),"muted");f.filterSummary:SetHeight(32)
+    f.status = label(f, "", 20, -178, 995)
     A.TextRole(f.status,"muted");f.status:SetHeight(22)
     f.status:SetJustifyV("TOP")
     f.progress = A.suite and A.suite.progress or A.CreateProgress(f, 20, -188, 995)
@@ -454,7 +454,7 @@ function A.Refresh()
     f.status:SetShown(not busy and not loading)
     if f.statusExpanded~=f.deDetailsExpanded then
         f.statusExpanded=f.deDetailsExpanded;f.status:ClearAllPoints()
-        if f.deDetailsExpanded then f.status:SetPoint("TOPLEFT",20,-166);f.status:SetSize(995,32)
+        if f.deDetailsExpanded then f.status:SetPoint("TOPLEFT",20,-178);f.status:SetSize(995,22)
         else f.status:SetPoint("TOPLEFT",f.itemPane,"TOPLEFT",0,-190);f.status:SetSize(235,110) end
     end
     A.UpdateText(f.status,f.filterError or A.status or "Uses saved prices. Check buyout to verify a live auction.")

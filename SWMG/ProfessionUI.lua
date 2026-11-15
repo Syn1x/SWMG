@@ -1,6 +1,6 @@
 local _, A = ...
 local P = A.Profession
-local pages = {"Crafting", "Craft -> DE", "Recipes", "Writs"}
+local pages = {"Crafting", "Enchanting", "Recipes", "Writs"}
 local primaryActions = {
     ["First Aid"]={[1]=true,[2]=true,[3]=true},
     Writs={},Crates={},
@@ -21,6 +21,36 @@ local function button(parent, text, x, y, w, fn)
     local f = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     f:SetPoint("TOPLEFT", x, y); f:SetSize(w, 26); f:SetText(text); f:SetScript("OnClick", fn)
     return A.Style(f, "Button")
+end
+-- Shared navigation for crafting, enchanting and the profession tools.
+-- Disenchant retains its internal route so scans, quotes and saved filters keep working.
+function A.BuildProfessionNavigation(v, selectPage)
+    v.tabs, v.enchantingTabs = {}, {}
+    for i, name in ipairs(pages) do
+        local page = name
+        v.tabs[name] = button(v, name=="Writs" and "Merchant's Favor" or name,
+            20+(i-1)*125, -76, name=="Writs" and 170 or 115, function() selectPage(page) end)
+        v.tabs[name]:Show()
+    end
+    for i, name in ipairs({"Disenchant", "Craft -> DE"}) do
+        local page = name
+        v.enchantingTabs[name] = button(v, name, 590+(i-1)*135, -76, 125, function() selectPage(page) end)
+        v.enchantingTabs[name]:Hide()
+    end
+end
+function A.RefreshProfessionNavigation(v, page)
+    local enchanting=page=="Disenchant" or page=="Craft -> DE"
+    local parent=enchanting and "Enchanting" or page=="Crates" and "Writs" or page=="First Aid" and "Crafting" or page
+    for name,b in pairs(v.tabs) do
+        local active=name==parent
+        b:SetEnabled(not active and not A.Market.pending)
+        b:GetFontString():SetTextColor(active and .53 or .9,active and .8 or .9,active and .7 or .9)
+    end
+    for name,b in pairs(v.enchantingTabs) do
+        local active=name==page
+        b:SetShown(enchanting);b:SetEnabled(not active and not A.Market.pending)
+        b:GetFontString():SetTextColor(active and .53 or .9,active and .8 or .9,active and .7 or .9)
+    end
 end
 local function input(parent, text, x, y, w)
     local f = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
@@ -221,7 +251,10 @@ end
 function P:SelectPage(page)
     A.CloseActionMenu()
     if A.Market.pending then A.Market:Status("Finish the transaction review before changing views.");return end
+    if page=="Enchanting" then page=A.enchantingPage or "Disenchant" end
+    if page=="Disenchant" then A.OpenProfessions(page);return end
     if page=="Crafting" then A.OpenCraftingProfits();return end
+    if page=="Craft -> DE" then A.enchantingPage=page end
     local v = A.professionPanel; if not v then return end
     v.page, v.offset, v.selected, v.queryText = page or "Recipes", 0, nil, ""
     v.crateFillID=nil
@@ -694,12 +727,7 @@ function A.BuildProfessionPanel(parent)
     if A.professionPanel then return A.professionPanel end
     local v = CreateFrame("Frame", nil, parent); A.professionPanel = v
     v:SetSize(1080, 660); v.faCanvasHeight=660; v:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0); v.page, v.offset = "Recipes", 0; v.tabs, v.rows, v.fields, v.fieldLabels, v.actions = {}, {}, {}, {}, {}
-    local col=0
-    for _, name in ipairs(pages) do
-        local page = name
-        v.tabs[name] = button(v, name=="Writs" and "Merchant's Favor" or name, 20 + col * 125, -76, name=="Writs" and 170 or 115, function() P:SelectPage(page) end)
-        v.tabs[name]:Show();col=col+1
-    end
+    A.BuildProfessionNavigation(v,function(page) P:SelectPage(page) end)
     v.commerceTabs={}
     for i,page in ipairs({"Writs","Crates"})do
         local destination=page
@@ -1060,11 +1088,7 @@ function A.RefreshProfessions()
     if writs and not crates and not P:WritSettings().available and not preparing then
         A.UpdateText(v.empty,"No completed or locked writs match this view.\nOptions > Only available today returns to the available list.")
     end
-    for name,b in pairs(v.tabs) do
-        local active=name==v.page or crates and name=="Writs" or firstAid and name=="Crafting"
-        b:SetEnabled(not active and not A.Market.pending)
-        b:GetFontString():SetTextColor(active and .53 or .9,active and .8 or .9,active and .7 or .9)
-    end
+    A.RefreshProfessionNavigation(v,v.page)
     for page,b in pairs(v.commerceTabs)do
         b:SetShown(writs);b:SetEnabled(page~=v.page and not A.Market.pending and not A.Market:Busy())
         b:GetFontString():SetTextColor(page==v.page and .53 or .9,page==v.page and .8 or .9,page==v.page and .7 or .9)
@@ -1210,8 +1234,15 @@ function A.OpenCraftingProfits()
 end
 function A.OpenProfessions(page, item)
     A.CloseActionMenu()
+    if page=="Enchanting" then page=A.enchantingPage or "Disenchant" end
+    if not page and A.suite and A.suite.tab=="Disenchant" then page="Disenchant" end
     if page=="Crafting" then A.OpenCraftingProfits();return end
     if A.Market.pending then A.Market:Status("Finish the current transaction before changing views."); return end
+    if page=="Disenchant" then
+        A.OpenSuite("Disenchant")
+        if A.professionHost and A.suite and A.suite:IsShown() then A.professionHost:Hide() end
+        return
+    end
     if (A.ahOpen or A.suiteDetached) and P.craftNavigationMessage then
         if P.status==P.craftNavigationMessage then P.status=nil end
         P.craftNavigationMessage=nil
@@ -1239,14 +1270,15 @@ end
 function A.BuildProfessionLinks(f)
     A.RegisterSuiteBuilder(f,"Crafting",function()
         local nav=CreateFrame("Frame",nil,f.panels.Crafting);nav:SetAllPoints(f.panels.Crafting)
-        nav.page,nav.tabs="Crafting",{};f.craftNavigation=nav
-        local col=0
-        for _,name in ipairs(pages)do
-            local page=name
-            nav.tabs[name]=button(nav,name=="Writs" and "Merchant's Favor" or name,20+col*125,-76,name=="Writs" and 170 or 115,function() A.OpenProfessions(page) end)
-            nav.tabs[name]:Show();col=col+1
-        end
+        nav.page="Crafting";f.craftNavigation=nav
+        A.BuildProfessionNavigation(nav,A.OpenProfessions)
         A.RefreshCraftingNavigation()
+    end)
+    A.RegisterSuiteBuilder(f,"Disenchant",function()
+        local nav=CreateFrame("Frame",nil,f.panels.Disenchant);nav:SetAllPoints(f.panels.Disenchant)
+        f.deNavigation=nav
+        A.BuildProfessionNavigation(nav,A.OpenProfessions)
+        A.RefreshProfessionNavigation(nav,"Disenchant")
     end)
     A.RegisterSuiteBuilder(f,"Selling",function()
     f.sellGroupLink = button(f.sellAdvanced, "Selling groups", 580, -607, 135, function() A.OpenProfessions("Groups", f.selected) end)
@@ -1255,8 +1287,5 @@ end
 
 function A.RefreshCraftingNavigation()
     local nav=A.suite and A.suite.craftNavigation;if not nav then return end
-    for name,b in pairs(nav.tabs)do
-        b:SetEnabled(name~="Crafting" and not A.Market.pending)
-        b:GetFontString():SetTextColor(name=="Crafting" and .53 or .9,name=="Crafting" and .8 or .9,name=="Crafting" and .7 or .9)
-    end
+    A.RefreshProfessionNavigation(nav,"Crafting")
 end

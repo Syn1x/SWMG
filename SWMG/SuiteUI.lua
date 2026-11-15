@@ -131,7 +131,7 @@ local function selectTab(tab)
     A.RestoreViewChoices(f,tab)
     for name, panel in pairs(f.panels) do panel:SetShown(name == tab) end
     if A.window then A.window:SetShown(tab == "Disenchant") end
-    if tab == "Disenchant" then A.deValuationDirty = nil; A.UseLatestDEScan()
+    if tab == "Disenchant" then A.enchantingPage="Disenchant"; A.deValuationDirty = nil; A.UseLatestDEScan()
     elseif tab == "Scan" then A.UseLatestMarketScan() end
     if tab == "SellQueue" and A.ahOpen and not M:Busy() and not A.Scanner:Busy() then M:ReadBags() end
     if tab == "Quality" then A.SyncQualityUI() end
@@ -299,6 +299,7 @@ function A.BuildSuite()
     local tabX = 18
     local widths = {50, 48, 78, 66, 74, 92, 78, 66, 55, 100, 58, 76}
     f.secondaryTabs={Materials=true,History=true,Deals=true,Ledger=true,Settings=true}
+    f.nestedTabs={Disenchant=true}
     for i, name in ipairs({"Home", "Scan", "Shopping", "Selling", "My Auctions", "Disenchant", "Materials", "History", "Deals", "Crafting", "Ledger", "Settings"}) do
         local tabName = name
         -- Keep the existing internal key for saved routes and craft callbacks.
@@ -307,7 +308,7 @@ function A.BuildSuite()
         f.tabs[name] = A.CreateSectionTab(f, title, tabX, function()
             if tabName=="Crafting" then A.OpenProfessions() else selectTab(tabName) end
         end, widths[i])
-        if f.secondaryTabs[name] then f.tabs[name]:Hide() else f.tabs[name]:Show();tabX = tabX + widths[i] end
+        if f.secondaryTabs[name] or f.nestedTabs[name] then f.tabs[name]:Hide() else f.tabs[name]:Show();tabX = tabX + widths[i] end
         f.panels[name] = CreateFrame("Frame", nil, f)
         f.panels[name]:SetAllPoints(f)
         f.panels[name]:Hide()
@@ -679,6 +680,7 @@ function A.RefreshSuite()
     end
     A.EnsureSuitePage(f.tab)
     local active=A.WorkflowParents[f.tab] or f.tab
+    if active=="Disenchant" then active="Crafting" end
     for name, b in pairs(f.tabs) do A.SelectSectionTab(b, name==active and not f.secondaryTabs[name], not M.pending) end
     A.SelectSectionTab(f.moreTabs,f.secondaryTabs[active]==true,not M.pending)
     f.moreTabs:SetText(f.secondaryTabs[active] and (active.." +") or "More")
@@ -735,7 +737,7 @@ function A.RefreshSuite()
     f.scanMode:SetText(A.Scanner:ModeLabel(A.scanMode))
     end
     A.UpdateText(f.status,f.tab == "Scan" and (inline and inline.tab=="Scan" and inline.text or A.status or "Saved market prices") or M.status or "")
-    if f.tab == "Disenchant" then A.Refresh(); return end
+    if f.tab == "Disenchant" then A.RefreshProfessionNavigation(f.deNavigation,"Disenchant"); A.Refresh(); return end
     local data, headers, empty, scanPending
     if f.tab == "Scan" then
         data,scanPending=A.ScanViewRows(f.scanQuery)
