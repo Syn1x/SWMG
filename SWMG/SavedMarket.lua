@@ -12,6 +12,13 @@ local function changed()
     A.marketEstimateRevision=(A.marketEstimateRevision or 0)+1
     A.craftCache,A.homeCache,A.dealCache=nil,nil,nil
 end
+function A.ResetMarketPriceCache()
+    -- An explicit refresh is also a recovery point for transient lookup state.
+    -- Rebuild only the latest catalogue in bounded background work; retained
+    -- history, live observations and approved purchase quotes stay untouched.
+    A.savedMarketIndex,A.priceStatsCache=nil,nil
+    changed()
+end
 function A.SavedMarketIndex()
     local source=A.LatestMarketRecord()
     if not source then

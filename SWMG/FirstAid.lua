@@ -5,7 +5,7 @@ function A.FirstAidVisible()
 end
 local function revision()
     return table.concat({M.scope or "",tostring(P:State()),tostring(A.BuiltinRecipes),P.revision,A.recipeRevision or 0,
-        A.archiveRevision or 0,A.historyRevision or 0,A.marketEstimateRevision or 0,A.qualityRevision or 0,
+        A.archiveRevision or 0,A.historyRevision or 0,A.marketEstimateRevision or 0,A.qualityRevision or 0,A.craftRefreshRevision or 0,
         math.floor(time()/60)},"/")
 end
 function P:FirstAidMode()return A.ViewChoice("firstAidMode","All recipes")end

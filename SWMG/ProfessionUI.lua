@@ -151,19 +151,22 @@ function P:RefreshFirstAidUI(v,meta,preparing)
         .."\n"..A.ProfitText("Profit / craft: "..money(row.profit),row.profit).." | Skill: "..(row.requiredSkill or "?")..(row.known and " (known)" or " (unlearned)"))
         or "Select a recipe to compare vendor profit and plan its materials.")
     local plan=A.craftMaterialOrder;local target=tonumber(v.fields[1]:GetText())
+    local priceRevision=A.AnalyticsRevision()
     if not (plan and plan.firstAid and A.FirstAidOrderCurrent(plan))then
         if not A.CraftMaterialMatches(u.preview,row and row.recipe,target) or u.inventoryRevision~=A.inventoryRevision
-            or u.materialRevision~=A.craftMaterialRevision then u.preview=A.CraftMaterialPlan(row and row.recipe,target)end
+            or u.materialRevision~=A.craftMaterialRevision or u.priceRevision~=priceRevision then
+            u.preview=A.CraftMaterialPreview(row and row.recipe,target);u.priceRevision=priceRevision
+        end
         plan=u.preview
     end
     u.inventoryRevision,u.materialRevision=A.inventoryRevision,A.craftMaterialRevision;u.plan=plan
     for i,b in ipairs(u.rows)do local e=plan and plan.entries[i];b:SetShown(e~=nil)
-        if e then A.SetItemIcon(b.icon,e);b.name:SetText(A.ItemLabel(e));b.have:SetText(e.owned);b.buy:SetText(e.need);b.cost:SetText(A.MoneyText(e.cost,"cost"))end
+        if e then A.SetItemIcon(b.icon,e);b.name:SetText(A.ItemLabel(e));b.have:SetText(e.owned);b.buy:SetText(e.need);b.cost:SetText(A.CraftMaterialCostText(e))end
     end
     local text=self.status or self:FirstAidBuyStatus(v)
     if not self.status and plan and plan~=A.craftMaterialOrder and self:FirstAidDraft(v) then
         text=plan.crafts.." crafts | "..A.ProfitText("Est. vendor profit: "..money(row.profit and row.profit*plan.crafts),row.profit)
-            .."\nCheck materials to quote stock within your limit."
+            .."\n~ = saved estimate. Check materials for stock within your limit."
     end
     if plan and plan.priceReview and plan.prepared then text=A.WarningText(A.CraftPriceReviewText(plan))end
     u.feedback:SetText(text);v.status:Hide()
@@ -189,6 +192,7 @@ function P:ConfigureView()
         local limit=self:FirstAidBuyLimit(row)
         local price=row and row.materials[1] and row.materials[1].price
         local cap=limit and price and price>0 and math.min(limit,math.max(1,math.floor(price+20))) or nil
+        v.firstAidAwaitingLimit=row and not cap or nil
         configure(v,{{"Items to make",20},row and {"Max / material (g s c)",cap and A.Money(cap) or ""} or nil})
     elseif page == "Craft -> DE" then
         configure(v, self:OwnDECraft(row) and {{"Craft count for queue", 1}} or {})
@@ -896,6 +900,7 @@ function A.BuildProfessionPanel(parent)
         v.fields[i]:SetScript("OnEnterPressed",function(self) self:ClearFocus();A.RefreshProfessions() end)
         v.fields[i]:SetScript("OnTextChanged",function()
             if v.page=="First Aid" and not v.configuring then
+                if i==2 then v.firstAidAwaitingLimit=nil end
                 local plan=A.craftMaterialOrder
                 if plan and plan.firstAid and not A.FirstAidOrderCurrent(plan)then A.StopCraftMaterialOrder()end
                 P.status=nil
@@ -1136,6 +1141,14 @@ function A.RefreshProfessions()
         A.UpdateText(v.detail,detailText)
         local detailHeight=math.max(600,(v.detail:GetStringHeight() or 0)+16)
         v.detail:SetHeight(detailHeight);v.detailBody:SetHeight(detailHeight)
+    end
+    if firstAid and v.firstAidAwaitingLimit and v.selected and v.fields[2]:GetText()=="" then
+        local limit=P:FirstAidBuyLimit(v.selected)
+        local price=v.selected.materials[1] and v.selected.materials[1].price
+        if limit and price and price>0 then
+            v.configuring=true;v.fields[2]:SetText(A.Money(math.min(limit,math.max(1,math.floor(price+20)))))
+            v.configuring=false;v.firstAidAwaitingLimit=nil
+        end
     end
     local actions = P:Actions(v)
     local slot=0;local visibleActions=primaryActions[v.page]

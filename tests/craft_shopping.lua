@@ -608,5 +608,40 @@ test('reservation cleanup stops reading bags after completed crafting events set
     eq(snapshots,0);eq(#T.calls(),requests);A.BagSnapshot=old
 end)
 
+
+test('craft material previews update from saved prices without authorizing purchases',function()
+    local r=reset();A.RefreshSuite();local ui=A.suite.craftMaterials;local count=#T.calls()
+    M:Remember(T.key(201),'Herb',100,100);M:Remember(T.key(202),'Vial',50,100)
+    A.RefreshCraftMaterialControls(A.suite,false)
+    local plan=ui.plan
+    eq(plan.entries[1].estimate,600);eq(plan.entries[2].estimate,150)
+    eq(plan.entries[1].cost,nil);check(not plan.ready and not ui.buy.enabled)
+    check(ui.rows[1].cost:GetText():find('~',1,true));eq(#T.calls(),count)
+    M:Remember(T.key(201),'Herb',150,100);A.RefreshCraftMaterialControls(A.suite,false)
+    check(ui.plan~=plan);eq(ui.plan.entries[1].estimate,900)
+    local cached=ui.plan
+    for _=1,20 do A.RefreshCraftMaterialControls(A.suite,false)end
+    eq(ui.plan,cached);eq(#T.calls(),count)
+end)
+
+test('material previews retain explicit empty quotes and subtract owned quantities',function()
+    local r=reset();stock[A.Key(T.key(201))]=4
+    M:Remember(T.key(201),'Herb',100,100);M:Remember(T.key(202),'Vial',50,100)
+    local p=A.CraftMaterialPreview(r,3);eq(p.entries[1].need,2);eq(p.entries[1].estimate,200)
+    M:Remember(T.key(201),'Herb',nil,0)
+    p=A.CraftMaterialPreview(r,3);eq(p.entries[1].estimate,nil)
+    eq(p.entries[2].estimate,150);eq(p.entries[1].cost,nil);check(not p.ready);noPurchases()
+end)
+
+test('new saved estimates do not replace a live checked material order or its limits',function()
+    local r=reset();local plan=checkPrices(r)
+    local quote=plan.entries[1].quote;local cost=plan.entries[1].cost;local cap=plan.entries[1].unitMaximum
+    M:Remember(T.key(201),'Herb',1000000,100)
+    A.ResetMarketPriceCache();A.RefreshCraftMaterialControls(A.suite,false)
+    eq(A.suite.craftMaterials.plan,plan);eq(plan.entries[1].quote,quote)
+    eq(plan.entries[1].cost,cost);eq(plan.entries[1].unitMaximum,cap);eq(plan.entries[1].estimate,nil);noPurchases()
+    A.craftMaterialOrder=nil;A.RefreshCraftMaterialControls(A.suite,false)
+    eq(A.suite.craftMaterials.plan.entries[1].estimate,6000000);check(not A.suite.craftMaterials.buy.enabled)
+end)
 A.BagSnapshot,GetMoney=originalBags,originalMoney
 AH.StartCommoditiesPurchase,AH.PlaceBid=originalStart,originalBid

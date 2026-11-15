@@ -349,11 +349,13 @@ function A.RefreshCraftMaterialControls(f,busy)
     local recipe=f.selected and f.selected.recipe
     local target=tonumber(f.craftCount:GetText())
     local plan=A.craftMaterialOrder
+    local priceRevision=A.AnalyticsRevision()
     if plan and (plan.firstAid or plan.writ) then plan=nil end
     if not A.CraftMaterialMatches(plan,recipe,target) then
         if not A.CraftMaterialMatches(v.preview,recipe,target) or v.inventoryRevision~=A.inventoryRevision
-            or v.materialRevision~=A.craftMaterialRevision or v.limitRevision~=A.craftMaterialLimitRevision then
-            v.preview,v.reason=A.CraftMaterialPlan(recipe,target);v.offset=0
+            or v.materialRevision~=A.craftMaterialRevision or v.limitRevision~=A.craftMaterialLimitRevision
+            or v.priceRevision~=priceRevision then
+            v.preview,v.reason=A.CraftMaterialPreview(recipe,target);v.offset=0;v.priceRevision=priceRevision
         end
         plan=v.preview
     elseif not busy and (v.inventoryRevision~=A.inventoryRevision or v.materialRevision~=A.craftMaterialRevision) then
@@ -380,7 +382,7 @@ function A.RefreshCraftMaterialControls(f,busy)
         local e=plan and plan.entries[v.offset+i];row.data=e;row:SetShown(e~=nil)
         if e then
             row.name:SetText(A.ItemLabel(e));row.have:SetText(e.owned);row.buy:SetText(e.need)
-            row.cost:SetText(A.MoneyText(e.cost,"cost"));A.SetItemIcon(row.icon,e)
+            row.cost:SetText(A.CraftMaterialCostText(e));A.SetItemIcon(row.icon,e)
             local text=review and e.unitMaximum and A.CraftMaterialMoneyText(e.unitMaximum) or A.CraftMaterialLimitText(recipe,e.key.itemID)
             v.updatingLimits=true
             if row.limit.recipe~=recipe or row.limit.itemID~=e.key.itemID then
@@ -392,17 +394,18 @@ function A.RefreshCraftMaterialControls(f,busy)
             v.updatingLimits=false;row.limit:SetEnabled(not busy and M.pending==nil and not review)
         end
     end
-    local text=recipe and (v.reason or "Check missing materials at the auction house.") or "Select a recipe to buy its materials."
+    local text=recipe and (v.reason or "~ = saved estimate. Check materials for live prices and stock.") or "Select a recipe to buy its materials."
     if plan then
         local cost,missing,extra=A.CraftMaterialTotals(plan)
-        if v.batchRow~=f.selected or v.batchCrafts~=plan.crafts then
-            v.batchRow,v.batchCrafts=f.selected,plan.crafts;v.batchQuote=A.CraftQuote(recipe,plan.crafts)
+        if v.batchRow~=f.selected or v.batchCrafts~=plan.crafts or v.batchPriceRevision~=priceRevision then
+            v.batchRow,v.batchCrafts,v.batchPriceRevision=f.selected,plan.crafts,priceRevision;v.batchQuote=A.CraftQuote(recipe,plan.crafts)
         end
         local batch=v.batchQuote
         text=plan.crafts.." crafts -> at least "..plan.output.." items | Available to this recipe"
             .."\n"..(plan.checking and "Checking ingredient prices..." or (missing>0 and A.WarningText(missing.." materials need prices / stock")
                 or A.ValueText("Remaining: "..A.Money(cost),"cost",cost)))
             ..(extra>0 and " | "..extra.." extra in whole stacks" or "")
+        if plan~=A.craftMaterialOrder then text=text.."\n~ = saved estimate. Check materials before buying." end
         if batch and batch.profit then text=text.."\n"..A.ProfitText((batch.profit<0 and "Est. batch Loss " or "Est. batch Profit ")..money(math.abs(batch.profit)),batch.profit)end
         if plan.spent>0 then text=text.."\nSpent "..A.Money(plan.spent).."; collect purchases from mail." end
         if plan==A.craftMaterialOrder and M.status then

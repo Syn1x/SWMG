@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.116-alpha4
+
+- Refresh list rebuilds local price lookups and First Aid results even when live queries return no usable prices, while retaining saved scans and history.
+- Crafting and First Aid material panels show saved cost estimates marked with ~ and update when prices change without another recipe click.
+- First Aid fills an initially unavailable default material limit when prices arrive, preserving manually edited limits and quantities.
+- Saved estimates do not authorize purchases or replace checked orders; live stock checks and price limits remain required.
+
 ## 0.9.116-alpha3
 
 - Added a Settings dropdown to choose an existing chat window for auction sale alerts.

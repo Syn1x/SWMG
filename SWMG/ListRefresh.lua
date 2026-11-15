@@ -102,6 +102,7 @@ function A.FinishListRefresh(s, reason)
             else f.offset=0 end
         end
     end
+    A.ResetMarketPriceCache()
     -- Invalidate views once, without replacing any saved full-market snapshot.
     A.craftUseScanOnly,A.craftCandidateReport,A.craftSelectedReport=nil,nil,nil;A.craftCache=nil
     A.craftRefreshRevision=(A.craftRefreshRevision or 0)+1

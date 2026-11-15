@@ -144,4 +144,41 @@ test('First Aid lists the full bundled catalogue without depending on another ad
     for _,row in ipairs(v.data)do check(not seen[row.recipe.id]);seen[row.recipe.id]=true end
     check(seen[7928] and seen[7929] and seen[18630]);eq(#T.calls(),0)
 end)
+test('First Aid recovers an open material panel when saved prices arrive without reload or a new click',function()
+    reset();M.history={};A.db.history={[M.scope]=M.history}
+    local v=view();v.rows[1].scripts.OnClick(v.rows[1])
+    check(v.selected.cost==nil);eq(v.fields[2]:GetText(),'');check(v.firstAidAwaitingLimit)
+    local count=#T.calls()
+    M:Remember(T.key(4306),'Silk Cloth',150,200);A.RefreshProfessions();settle()
+    eq(v.selected.cost,150*v.selected.materials[1].quantity)
+    eq(v.firstAid.plan.entries[1].estimate,150*v.firstAid.plan.entries[1].need)
+    check(v.firstAid.rows[1].cost:GetText():find('~',1,true))
+    eq(P:ParseMoney(v.fields[2]:GetText()),170);check(v.actions[1].enabled)
+    check(not v.actions[2].enabled);eq(#T.calls(),count)
+    local preview=v.firstAid.plan
+    for _=1,20 do A.RefreshProfessions()end
+    eq(v.firstAid.plan,preview)
+end)
+
+test('First Aid never replaces an edited price cap when saved prices recover',function()
+    reset();M.history={};A.db.history={[M.scope]=M.history}
+    local v=view();v.rows[1].scripts.OnClick(v.rows[1])
+    v.fields[2]:SetText('1s');v.fields[2].scripts.OnTextChanged()
+    M:Remember(T.key(4306),'Silk Cloth',150,200);A.RefreshProfessions();settle()
+    eq(P:ParseMoney(v.fields[2]:GetText()),100)
+    v.fields[2]:SetText('');v.fields[2].scripts.OnTextChanged()
+    M:Remember(T.key(4306),'Silk Cloth',180,200);A.RefreshProfessions();settle()
+    eq(v.fields[2]:GetText(),'');check(not v.actions[1].enabled)
+end)
+
+test('First Aid reprices a selected preview after a refresh without changing its quantity or explicit limit',function()
+    reset();local v=view();v.rows[1].scripts.OnClick(v.rows[1])
+    v.fields[1]:SetText('7');v.fields[2]:SetText('1s 60c');A.RefreshProfessions()
+    local old=v.firstAid.plan;local calls=#T.calls()
+    M:Remember(T.key(4306),'Silk Cloth',175,200);A.RefreshProfessions();settle()
+    check(v.firstAid.plan~=old)
+    eq(v.firstAid.plan.entries[1].estimate,175*v.firstAid.plan.entries[1].need)
+    eq(v.fields[1]:GetText(),'7');eq(P:ParseMoney(v.fields[2]:GetText()),160);eq(#T.calls(),calls)
+end)
+
 reset()

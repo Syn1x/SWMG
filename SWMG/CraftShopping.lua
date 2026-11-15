@@ -306,6 +306,20 @@ function A.CraftMaterialPlan(recipe, target)
     updateNeeds(plan)
     return plan
 end
+-- Display-only estimates never make a plan ready or become a purchase quote.
+function A.CraftMaterialPreview(recipe,target)
+    local plan,reason=A.CraftMaterialPlan(recipe,target)
+    if not plan then return nil,reason end
+    for _,e in ipairs(plan.entries)do
+        local q=A.MarketEstimate(e.key)
+        e.estimate=e.need==0 and 0 or not q.ambiguous and q.price and q.price*e.need or nil
+    end
+    return plan
+end
+function A.CraftMaterialCostText(entry)
+    if entry.cost~=nil then return A.MoneyText(entry.cost,"cost") end
+    return (entry.estimate~=nil and "~" or "")..A.MoneyText(entry.estimate,"cost")
+end
 -- Search results are already sorted by unit buyout. Commodities fill across
 -- price levels; indivisible item auctions retain their whole-stack cost.
 function A.CraftMaterialQuote(result, needed, maximum, group, allowExtras)

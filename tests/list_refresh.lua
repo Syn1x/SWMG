@@ -288,4 +288,15 @@ test('both header buttons disable for busy and offline states while empty pages 
     A.ahOpen=true;A.OpenSuite('Home');check(not f.refreshList.enabled and f.updateMarket.enabled)
     local calls=#T.calls();f.refreshList.scripts.OnClick();check(not M:Busy() and not A.Scanner:Busy());eq(#T.calls(),calls)
 end)
+
+test('an unavailable soft refresh rebuilds local price lookups while retaining the saved market and history',function()
+    reset();local source=seed({item(1,true,125)})
+    local cache=A.SavedMarketIndex();check(cache.ready);eq(A.MarketEstimate(T.key(1)).price,125)
+    local before=A.StorageIdentity(source);local revision=A.marketEstimateRevision
+    begin({{key=T.key(1)}});run(function()return {}end)
+    check(A.SavedMarketIndex()~=cache);check(A.marketEstimateRevision>revision)
+    eq(A.MarketEstimate(T.key(1)).price,125);eq(A.StorageIdentity(source),before)
+    check(not M.history[A.Key(T.key(1))]);eq(#requests,3)
+    check(not A.Scanner:Busy() and not M.pending)
+end)
 AH.SearchForItemKeys=original
