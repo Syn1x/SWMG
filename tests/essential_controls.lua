@@ -21,11 +21,13 @@ test('essential AH tabs retain every secondary destination through More without 
     end
     eq(#T.calls(),0)
 end)
-test('three profession tabs retain core pages and First Aid opens through the crafting dropdown',function()
+test('two profession tabs retain nested enchanting and First Aid through the crafting dropdown',function()
     reset();A.OpenProfessions('Recipes');local v=A.professionPanel;local count=0
-    for _,tab in pairs(v.tabs)do if tab:IsShown()then count=count+1 end end;eq(count,3);check(not v.tabs.Recipes);check(not v.tools)
+    for _,tab in pairs(v.tabs)do if tab:IsShown()then count=count+1 end end;eq(count,2);check(not v.tabs.Enchanting);check(not v.tabs.Recipes);check(not v.tools)
     for _,page in ipairs({'First Aid','Queue','Materials'})do check(not v.tabs[page])end
-    v.tabs.Enchanting.scripts.OnClick();eq(A.suite.tab,'Disenchant')
+    v.tabs.Crafting.scripts.OnClick()
+    A.suite.craftProfession.scripts.OnClick();choose('Enchanting')
+    A.suite.craftNavigation.enchantingTabs.Disenchant.scripts.OnClick();eq(A.suite.tab,'Disenchant')
     A.suite.deNavigation.enchantingTabs['Craft -> DE'].scripts.OnClick();eq(v.page,'Craft -> DE')
     for _,page in ipairs({'Writs'})do v.tabs[page].scripts.OnClick();eq(v.page,page)end
     v.tabs.Crafting.scripts.OnClick();eq(A.suite.tab,'Crafting');local f=A.suite

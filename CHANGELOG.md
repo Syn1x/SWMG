@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.126-alpha
+
+- Remove the permanent Enchanting tab beside Crafting. Professions keeps Crafting and Merchant\'s Favor as its main sections.
+- Show Disenchant and Craft -> DE controls when Enchanting is selected in the Crafting profession dropdown, and while viewing those nested tools. Hide them for other professions and unrelated pages.
+- Keep Enchanting available in the dropdown even without imported recipes. Preserve Craft -> DE\'s separate profession filter, saved navigation, offline browsing and transaction guards.
+
 ## 0.9.125-alpha
 
 - Retry delayed auction-mail invoices for up to ten seconds while the mailbox is open, including when using normal mail controls. Stop retry work after completion or closing the mailbox.

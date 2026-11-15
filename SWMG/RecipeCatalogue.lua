@@ -23,6 +23,8 @@ function P:RecipeProfessionChoices(current,discovered,includeFirstAid,caption,fa
         local state=A.FeatureState()
         for name in pairs(state.professionInfo or {})do add(name)end
         add(state.filters.craftProfession)
+        -- Enchanting also opens DE tools, even with no imported/catalogued recipes.
+        add("Enchanting")
     end
     add(current);if includeFirstAid then add("First Aid")end
     for name in pairs(names)do sorted[#sorted+1]=name end;table.sort(sorted)

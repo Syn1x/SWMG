@@ -1,6 +1,6 @@
 local _, A = ...
 local P = A.Profession
-local pages = {"Crafting", "Enchanting", "Writs"}
+local pages = {"Crafting", "Writs"}
 local primaryActions = {
     ["First Aid"]={[1]=true,[2]=true,[3]=true},
     Writs={},Crates={},
@@ -32,15 +32,26 @@ function A.BuildProfessionNavigation(v, selectPage)
             20+(i-1)*125, -76, name=="Writs" and 170 or 115, function() selectPage(page) end)
         v.tabs[name]:Show()
     end
+    v.enchantingTitle = A.TextRole(label(v, "Enchanting", 475, -79, 105, 22), "muted")
+    v.enchantingTitle:SetJustifyH("RIGHT");v.enchantingTitle:Hide()
     for i, name in ipairs({"Disenchant", "Craft -> DE"}) do
         local page = name
-        v.enchantingTabs[name] = button(v, name, 590+(i-1)*135, -76, 125, function() selectPage(page) end)
+        v.enchantingTabs[name] = button(v, name, 590+(i-1)*135, -76, 125, function()
+            if v.enchantingTabs[page]:IsShown() then selectPage(page) end
+        end)
         v.enchantingTabs[name]:Hide()
     end
 end
 function A.RefreshProfessionNavigation(v, page)
     local enchanting=page=="Disenchant" or page=="Craft -> DE"
-    local parent=enchanting and "Enchanting" or page=="Crates" and "Writs" or (page=="First Aid" or page=="Recipes") and "Crafting" or page
+    if page=="Crafting" then
+        local filters=A.FeatureState().filters
+        local profession=filters.craftProfession
+        if A.FavorRecipeView() then profession=filters.craftFavorProfession end
+        enchanting=profession=="Enchanting"
+    end
+    v.enchantingTitle:SetShown(enchanting)
+    local parent=page=="Crates" and "Writs" or (page=="First Aid" or page=="Recipes") and "Crafting" or page
     for name,b in pairs(v.tabs) do
         local active=name==parent
         b:SetEnabled(not active and not A.Market.pending)
@@ -48,7 +59,7 @@ function A.RefreshProfessionNavigation(v, page)
     end
     for name,b in pairs(v.enchantingTabs) do
         local active=name==page
-        b:SetShown(enchanting);b:SetEnabled(not active and not A.Market.pending)
+        b:SetShown(enchanting);b:SetEnabled(enchanting and not active and not A.Market.pending)
         b:GetFontString():SetTextColor(active and .53 or .9,active and .8 or .9,active and .7 or .9)
     end
 end
