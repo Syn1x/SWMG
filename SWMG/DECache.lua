@@ -81,7 +81,7 @@ function A.SavedDEItem(key)
     if saved and valid(saved.at) then return copy(saved.item) end
 end
 function A.RefreshDEMaterialPrices(view)
-    local revision=table.concat({A.archiveRevision or 0,A.historyRevision or 0,A.marketEstimateRevision or 0},":")
+    local revision=A.PriceRevision()
     if view.priceRevision==revision or A.HistoryPending() then return end
     local changed=false
     for id in pairs(view.materials)do

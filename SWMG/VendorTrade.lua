@@ -108,7 +108,7 @@ function A.VendorLocation(q)
     return text
 end
 local function revision()
-    return table.concat({A.vendorRevision or 0,A.archiveRevision or 0,A.historyRevision or 0,A.marketEstimateRevision or 0,
+    return table.concat({A.vendorRevision or 0,A.PriceRevision(),
         A.itemDataRevision or 0,A.qualityRevision or 0,A.db.settings.cut,A.db.settings.haircut},":")
 end
 function A.VendorFlipQuote(q,token)
@@ -179,7 +179,7 @@ function A.DealMode()
     return A.ViewChoice("dealMode")=="Saved searches" and "Saved searches" or "Vendor bargains"
 end
 local function bargainRevision()
-    return table.concat({A.archiveRevision or 0,A.historyRevision or 0,A.marketEstimateRevision or 0,A.qualityRevision or 0,A.workflowRevision or 0},":")
+    return table.concat({A.PriceRevision(),A.qualityRevision or 0,A.workflowRevision or 0},":")
 end
 local function bargainItem(row)
     local key=row and row.key

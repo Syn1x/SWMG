@@ -81,3 +81,16 @@ Normal builds use checked-in Lua datasets, with no network access or external-ad
 Use `--output` to generate a review copy where supported. Review dataset diffs, provenance and tests before replacing bundled data. Never erase unrelated notices when refreshing one dataset. Public source attribution is maintained in `SWMG/THIRD-PARTY-NOTICES.txt`.
 
 The recipe tools deliberately reject other OneForAll versions. Regeneration requires the pinned 6.2.1 source snapshot or the documented captured input; installing a newer OneForAll does not update SWMG's bundled data.
+
+
+## Shared fixes and price refreshes
+
+Apply a reusable improvement to every affected page in the same change. Audit the shared data path, warm list caches, selected details, charts and tooltips before treating a single-page fix as complete.
+
+Saved-price consumers use A.PriceRevision() (realm/character scope, archive changes, live observations and lookup readiness) in their cache identity. Add page-specific settings and inventory revisions where needed. Do not use a clock in a long-running job identity; apply age-based expiry after publication. DE valuation also keys on its actual material prices and observation revisions, so lookup preparation alone does not restart it.
+
+Price changes must recalculate locally from retained observations. Opening another tab must not launch an auction scan. Keep current rows visible while bounded background work prepares replacements, reuse completed results while inputs are unchanged, and update the selected details with the published row.
+
+Historical archive views and checked transaction quotes have separate purposes: preserve their original observations and approvals. A saved estimate must never become an auction ID, a live stock guarantee or purchase authorization. Retain price limits and manual selling drafts.
+
+For price-related changes, run the shared tests in tests/price_refresh.lua along with the existing page and transaction tests. Cover an already-open page, leaving and returning to a warm page, unavailable prices, preserved history, zero unsolicited AH queries and bounded work on a large list.

@@ -53,7 +53,7 @@ local function miniChart(parent, x, y, width, height)
     return plot
 end
 function A.DrawMiniHistory(plot, key)
-    local signature = key and (A.Key(key) .. ":" .. (A.archiveRevision or 0) .. ":" .. (A.historyRevision or 0) .. ":" .. math.floor(time() / 60)) or "none"
+    local signature = key and (A.Key(key) .. ":" .. A.PriceRevision() .. ":" .. math.floor(time() / 60)) or "none"
     if plot.signature == signature then return end
     plot.signature = signature
     for _, line in ipairs(plot.lines) do line:Hide() end

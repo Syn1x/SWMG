@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.116-alpha5
+
+- Unified saved-price cache tracking across Crafting, Craft -> DE, First Aid, writs, crates, vendor comparisons, saved searches and item values.
+- Scan and saved Shopping results now pick up prices checked on other pages; large lists reprice in bounded background work while keeping existing rows visible.
+- Saved DE gear possibilities use newer observed asks and remove unavailable items without another market scan. Explicit archive views and checked auction quotes remain unchanged.
+- Added cross-tab regression coverage and contributor guidance to apply shared fixes to all affected pages.
+
 ## 0.9.116-alpha4
 
 - Refresh list rebuilds local price lookups and First Aid results even when live queries return no usable prices, while retaining saved scans and history.

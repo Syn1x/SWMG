@@ -16,8 +16,7 @@ local function revision()
     table.sort(caps)
     -- Time alone must not cancel a long-running recipe pass. Age-sensitive
     -- results expire after completion; real data changes still invalidate it.
-    return table.concat({M.scope or "", P.revision, A.archiveRevision or 0, A.historyRevision or 0,
-        A.marketEstimateRevision or 0, P:DECatalogueRevision(), A.recipeRevision or 0, A.learningRevision or 0,
+    return table.concat({A.PriceRevision(), P.revision, P:DECatalogueRevision(), A.recipeRevision or 0, A.learningRevision or 0,
         A.qualityRevision or 0, A.inventoryRevision or 0, A.db.settings.cut, A.db.settings.haircut,
         tostring(A.Option("includeAlts")), tostring(A.Option("conservative")),
         tostring(A.Option("useLearned")), A.Option("minDESamples"), table.concat(caps, ",")}, "/")

@@ -101,8 +101,7 @@ local function viewKey(query,pricesOnly)
 end
 local function revision(query,pricesOnly)
     local o=P:WritSettings()
-    return table.concat({M.scope or "",tostring(A.Writs),tostring(P:State().recipes),P.revision,A.recipeRevision or 0,A.historyRevision or 0,
-        A.marketEstimateRevision or 0,A.inventoryRevision or 0,A.craftMaterialRevision or 0,A.qualityRevision or 0,
+    return table.concat({M.scope or "",tostring(A.Writs),tostring(P:State().recipes),P.revision,A.recipeRevision or 0,A.PriceRevision(),A.inventoryRevision or 0,A.craftMaterialRevision or 0,A.qualityRevision or 0,
         A.writQuestRevision or 0,math.floor(time()/60),P.Call(UnitLevel,"player") or 0,query or "",
         viewKey(query,pricesOnly)},"/")
 end

@@ -48,16 +48,18 @@ local function background()
     local insights=A.insightJob and A.InsightsVisible()
     local overview=A.historyOverviewJob and suiteVisible and A.suite.tab=="History"
     local market=A.savedMarketIndex and not A.savedMarketIndex.ready
+    local savedPrices=M.savedPriceJob and not M:Busy() and not M.pending
     local batch=A.deBatchJob or A.deBatchPending
     local storage=A.storageJob or A.storageCleanupNeeded or A.storageQueue and #A.storageQueue>0
     local deals=A.dealJob and (not A.dealJob.preload or suiteVisible and A.suite.tab=="Deals" or A.pendingDealAlerts)
     local home=A.homeJob and (not A.homeJob.preload or suiteVisible and A.suite.tab=="Home")
-    if not (A.loadJob or market or M.savedBrowse or scanView or preview or history or overview or A.deJob or batch
+    if not (A.loadJob or market or M.savedBrowse or savedPrices or scanView or preview or history or overview or A.deJob or batch
         or A.vendorCapture or vendor or bargains or craftDE or writs or crates or firstAid or crafting or deals or home or A.accountJob or storage or A.pendingDealAlerts or A.tabPreload or insights) then return end
     local budget=A.WorkBudget(1200,3)
     if A.loadJob then A.LoadWork(budget) end
     if market then A.SavedMarketWork(budget) end
     if M.savedBrowse then A.SavedBrowseWork(budget) end
+    if savedPrices then A.SavedBrowsePriceWork(budget) end
     if scanView then A.ScanViewWork(budget) end
     if preview then state.preview=cache;A.DEPreviewWork(budget) end
     if history then A.HistoryWork(budget) end

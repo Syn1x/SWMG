@@ -18,7 +18,7 @@ local function deSignature(prices)
 end
 A.DESignature=deSignature
 function A.NewDEPreload(view)
-    return {source=view.offers,prices=view.prices,snapshot=view.snapshot,signature=deSignature(view.prices),
+    return {source=view.offers,prices=view.prices,snapshot=view.snapshot,priceSource=A.LatestMarketRecord(),signature=deSignature(view.prices),
         count=#view.offers,index=1,rows={},unpriced=0,values={},quality={},top={},hidden=0,
         filter=(A.deSearch or ""):lower():match("^%s*(.-)%s*$")}
 end
@@ -43,7 +43,7 @@ function A.Rebuild(force, keepRows)
         A.ClearSelection()
         A.rows, A.unpriced, A.offset = {}, 0, 0
     end
-    A.deJob = {source = A.offers, signature = signature, count = #A.offers, index = 1, rows = {}, unpriced = 0,
+    A.deJob = {source = A.offers, priceSource=A.LatestMarketRecord(), signature = signature, count = #A.offers, index = 1, rows = {}, unpriced = 0,
         values = {}, quality = {}, top = {}, hidden = 0, keepRows = keepRows, byOffer = keepRows and {},
         filter = (A.deSearch or ""):lower():match("^%s*(.-)%s*$")}
     A.DEWork(A.WorkBudget(256, 2))
@@ -60,7 +60,9 @@ function A.DEWork(budget,preload)
     while job.index <= #job.source and budget() do
         A.backgroundWorked = true
         local offer = job.source[job.index]
-        local row, reason = A.Evaluate(offer, preload and job.prices or A.prices, A.db.settings, A.db.priceCaps, job.values)
+        offer=A.RefreshedDEOffer(offer,preload and job.snapshot or A.snapshot,job.priceSource)
+        local row,reason
+        if offer then row,reason=A.Evaluate(offer,preload and job.prices or A.prices,A.db.settings,A.db.priceCaps,job.values)end
         if row and A.Passes(row, A.db.settings) and (job.filter == "" or tostring(row.item.id) == job.filter
             or (row.item.name or ""):lower():find(job.filter, 1, true)) then
             local k = A.Key(row.key)
@@ -293,7 +295,8 @@ frame:SetScript("OnUpdate", function(_, delta)
         refresh = 0
         if A.db then A.WritCountdownTick()end
         if A.db then A.PrunePriceHistory() end
-        if A.FrameVisible(A.suite) and (A.suite.tab == "Home" or A.suite.tab == "Disenchant") and not A.Scanner:Busy()
+        if (A.FrameVisible(A.window) or A.FrameVisible(A.suite) and (A.suite.tab == "Home" or A.suite.tab == "Disenchant"))
+            and not A.Scanner:Busy() and not A.Market:Busy() and not A.Market.pending
             and (A.deValuationDirty or A.deRefreshMinute ~= math.floor(time() / 60)) then
             A.deValuationDirty, A.deRefreshMinute = nil, math.floor(time() / 60); A.Rebuild(nil, true)
         end

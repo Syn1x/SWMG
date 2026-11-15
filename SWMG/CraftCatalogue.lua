@@ -2,8 +2,7 @@ local _, A = ...
 local P = A.Profession
 
 local function signature()
-    return table.concat({P:DECatalogueRevision(), A.archiveRevision or 0, A.historyRevision or 0,
-        A.marketEstimateRevision or 0, A.inventoryRevision or 0, A.qualityRevision or 0,
+    return table.concat({P:DECatalogueRevision(), A.PriceRevision(), A.inventoryRevision or 0, A.qualityRevision or 0,
         A.craftRefreshRevision or 0, A.db.settings.cut, A.db.settings.haircut,
         tostring(A.Option("conservative")), tostring(A.Option("includeAlts")), tostring(A.craftUseScanOnly)}, "/")
 end

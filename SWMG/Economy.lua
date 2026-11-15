@@ -106,10 +106,23 @@ function A.KeyForLink(link, includeHistory)
     end
     return found and A.Market.CopyKey(found) or result, false
 end
+-- Shared identity for every view derived from saved market prices. No clock:
+-- long background jobs must finish even if a minute changes while they run.
+local priceRevisionCache
+function A.PriceRevision()
+    local scope,archive,history,market=A.Market.scope or "",A.archiveRevision or 0,A.historyRevision or 0,A.marketEstimateRevision or 0
+    local c=priceRevisionCache
+    if not c or c.db~=A.db or c.scope~=scope or c.archive~=archive or c.history~=history or c.market~=market then
+        c={db=A.db,scope=scope,archive=archive,history=history,market=market,
+            value=table.concat({tostring(A.db),scope,archive,history,market},":")}
+        priceRevisionCache=c
+    end
+    return c.value
+end
 function A.AnalyticsRevision()
-    return table.concat({A.Market.scope or "", A.archiveRevision or 0, A.historyRevision or 0,
+    return table.concat({A.PriceRevision(),
         A.inventoryRevision or 0, A.recipeRevision or 0, A.learningRevision or 0, A.budgetSpent or 0, A.qualityRevision or 0,
-        tostring(A.Option("includeAlts")), tostring(A.Option("conservative")), A.Option("budget"), math.floor(time() / 60),A.craftRefreshRevision or 0,A.marketEstimateRevision or 0}, ":")
+        tostring(A.Option("includeAlts")), tostring(A.Option("conservative")), A.Option("budget"), math.floor(time() / 60),A.craftRefreshRevision or 0}, ":")
 end
 local function median(values)
     if #values == 0 then return end
@@ -120,7 +133,7 @@ end
 A.Median = median
 function A.PriceStats(key)
     if A.HistoryPending() then return {pending = true, observations = 0, days = 0, days7 = 0, stale = true, depth = "Preparing history"} end
-    local revision = tostring(A.archiveRevision or 0) .. ":" .. tostring(A.historyRevision or 0) .. ":" .. math.floor(time() / 60)
+    local revision = A.PriceRevision() .. ":" .. math.floor(time() / 60)
     local cacheKey = (A.Market.scope or "") .. "/" .. A.Key(key)
     A.priceStatsCache = A.priceStatsCache or {}
     local cached = A.priceStatsCache[cacheKey]
@@ -161,7 +174,7 @@ function A.PriceStats(key)
 end
 function A.LastAuctionPrice(key)
     if A.HistoryPending() then return {pending = true} end
-    local revision = table.concat({A.archiveRevision or 0, A.historyRevision or 0, math.floor(time() / 60)}, ":")
+    local revision = A.PriceRevision() .. ":" .. math.floor(time() / 60)
     local cacheKey = (A.Market.scope or "") .. "/" .. A.Key(key)
     A.lastAuctionCache = A.lastAuctionCache or {}
     local cached = A.lastAuctionCache[cacheKey]
@@ -207,7 +220,7 @@ function A.PriceAge(at)
     return math.floor(minutes / 1440) .. "d old"
 end
 function A.MaterialQuotes()
-    local revision = table.concat({A.archiveRevision or 0, A.historyRevision or 0, A.marketEstimateRevision or 0, A.itemDataRevision or 0, math.floor(time() / 60)}, ":")
+    local revision = table.concat({A.PriceRevision(), A.itemDataRevision or 0, math.floor(time() / 60)}, ":")
     local cached = A.materialQuoteCache
     if cached and cached.revision == revision and cached.prices == A.prices and cached.snapshot == A.snapshot then return cached.result, cached.oldest end
     local result, oldest = {}, nil

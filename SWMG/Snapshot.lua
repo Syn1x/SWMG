@@ -339,15 +339,18 @@ local function scanOrder()
     local order=A.FeatureState().sorts.Scan
     return order and order.field or "defaultName",order and order.descending==true or false
 end
-local function sameScanView(view,text,field,descending)
+local function sameScanView(view,text,field,descending,allowOldPrices)
     return view and view.source==A.marketSnapshot and view.scope==A.Market.scope and view.count==#(A.marketSnapshot or {})
         and view.text==text and view.field==field and view.descending==descending and view.archive==(A.archiveRevision or 0)
+        and (view.explicit==true)==(A.snapshot and A.snapshot.explicitArchive==true or false)
+        and (allowOldPrices or view.explicit or view.prices==A.PriceRevision())
 end
 function A.ScanViewRows(text,defer)
     text=(text or ""):lower():match("^%s*(.-)%s*$")
     local field,descending=scanOrder()
     local cache=A.scanViewCache
     local same=sameScanView(cache,text,field,descending)
+    local compatible=sameScanView(cache,text,field,descending,true)
     if same and (cache.names==(A.itemNameRevision or 0) or GetTime()<(cache.refreshAt or 0)) then
         if not sameScanView(A.scanViewJob,text,field,descending) then A.scanViewJob=nil end
         return cache.rows,false
@@ -355,12 +358,12 @@ function A.ScanViewRows(text,defer)
     if not sameScanView(A.scanViewJob,text,field,descending) then
         A.scanViewJob={source=A.marketSnapshot or {},scope=A.Market.scope,count=#(A.marketSnapshot or {}),index=1,
             text=text,field=field,descending=descending,archive=A.archiveRevision or 0,
-            quoteSource=A.LatestMarketRecord(),explicit=A.snapshot and A.snapshot.explicitArchive,
-            names=A.itemNameRevision or 0,observedNames=A.itemNameRevision or 0,phase="filter",rows={},values={},keys={},background=same}
+            quoteSource=A.LatestMarketRecord(),explicit=A.snapshot and A.snapshot.explicitArchive,prices=A.PriceRevision(),
+            names=A.itemNameRevision or 0,observedNames=A.itemNameRevision or 0,phase="filter",rows={},values={},keys={},background=compatible}
         if not defer and A.scanViewJob.count<=256 then A.ScanViewWork(A.WorkBudget(768,2),true) end
     end
     if not A.scanViewJob then return A.scanViewCache.rows,false end
-    return same and cache.rows or {},not same
+    return compatible and cache.rows or {},not compatible
 end
 local function scanBefore(job,a,b)
     local av,bv=job.values[a],job.values[b]
@@ -395,7 +398,7 @@ function A.ScanViewWork(budget,quiet)
             local n=#job.rows
             if job.width>=n then
                 A.scanViewCache={source=job.source,scope=job.scope,count=job.count,text=job.text,field=job.field,
-                    descending=job.descending,archive=job.archive,rows=job.rows,
+                    descending=job.descending,archive=job.archive,rows=job.rows,prices=job.prices,explicit=job.explicit,
                     names=job.dirtyNames and job.names or (A.itemNameRevision or 0),refreshAt=GetTime()+.5}
                 A.scanViewJob=nil
                 if not quiet and A.FrameVisible(A.suite) and A.suite.tab=="Scan" then A.RefreshSuite() end

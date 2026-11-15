@@ -26,7 +26,7 @@ This build targets WoW Forever interface **16001**. It does not claim compatibil
 
 ## Get started
 
-Open the auction house and select SWMG, or type `/sw` to open its window anywhere. Use **Update market** for a market scan and **Refresh list** for prices relevant to the current list. Saved-price searches and comparisons work away from the auction house; live quotes and transactions require it.
+Open the auction house and select SWMG, or type `/sw` to open its window anywhere. Use **Update market** for a market scan and **Refresh list** for prices relevant to the current list. Saved-price searches and comparisons work away from the auction house; live quotes and transactions require it. Prices refreshed on one page feed the other saved-price lists and comparisons automatically; switching tabs does not require another full scan or reload.
 
 Open your normal profession window once to import known recipes. SWMG saves them per character and updates them when profession data changes. Choose **All recipes** to explore professions or recipes your character does not know. Check search, profession, level, skill and profit filters if a list appears empty.
 

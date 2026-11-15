@@ -31,7 +31,7 @@ local function viewKey(query)
     local o=P:CrateSettings();return table.concat({query or "",o.sort or "Favor",o.tier or "",tostring(o.owned==true),o.purpose or "Favor"},"/")
 end
 local function revision(query)
-    return table.concat({M.scope or "",tostring(A.Crates),A.historyRevision or 0,A.marketEstimateRevision or 0,
+    return table.concat({M.scope or "",tostring(A.Crates),A.PriceRevision(),
         A.inventoryRevision or 0,A.craftMaterialRevision or 0,A.qualityRevision or 0,math.floor(time()/60),P.Call(UnitLevel,"player") or 0,viewKey(query)},"/")
 end
 local function part(id,name,quantity,job)

@@ -122,7 +122,7 @@ function A.SortTableRows(tab, rows)
     if tab=="Crafting" and A.FavorRecipeView() then tab="FavorRecipes" end
     local order = A.FeatureState().sorts[tab]
     if not order then return tab=="My Auctions" and activeAuctionsFirst(rows) or rows end
-    local revision = table.concat({A.archiveRevision or 0, A.historyRevision or 0, A.itemNameRevision or 0}, ":")
+    local revision = table.concat({A.PriceRevision(), A.itemNameRevision or 0}, ":")
     A.sortedTables = A.sortedTables or {}
     local cache = A.sortedTables[tab]
     -- Saved catalogue results are replaced when a search completes. Live

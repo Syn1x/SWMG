@@ -183,6 +183,18 @@ function A.MarketEstimate(key, scanOnly)
     result.mayBeBid=not commodity
     return result
 end
+-- Saved DE possibilities remain estimates; a fresh quote cannot become an
+-- exact auction ID or authorize a purchase. Explicit archive views stay frozen.
+function A.RefreshedDEOffer(offer,snapshot,source)
+    if not offer or not offer.key or not positive(offer.quantity) or not offer.snapshotOnly or not offer.savedEstimate
+        or not snapshot or snapshot.explicitArchive then return offer end
+    local p=A.NewerLivePoint(offer.key,offer.seenAt or snapshot.sourceAt or 0,source)
+    if not p then return offer end
+    if not positive(p.price) or p.quantity==0 then return nil end
+    local updated={};for k,v in pairs(offer)do updated[k]=v end
+    updated.buyout,updated.seenAt=p.price*offer.quantity,p.at
+    return updated
+end
 function A.SavedMarketText()
     local cache=A.SavedMarketIndex()
     if not cache then return "No saved market. Click Update market once." end
@@ -202,7 +214,7 @@ end
 function A.Market:BrowseSaved(text)
     if self:Busy() or self.pending or A.Scanner:Busy() then return end
     text=(text or ""):lower():match("^%s*(.-)%s*$")
-    self.savedBrowseRevision=nil
+    self.savedBrowseRevision,self.savedBrowsePriceRevision,self.savedPriceJob=nil,nil,nil
     self.savedBrowse={query=text,id=tonumber(text) or tonumber(text:match("item:(%d+)")),index=1,phase="market",
         rows={},seen={},names={},nameIDs={},nameIndex=1,waiting=0,scope=self.scope}
     self.rows,self.view,self.selected=self.savedBrowse.rows,"savedCatalogue",nil
@@ -333,11 +345,50 @@ function A.SavedBrowseWork(budget)
     end
     if job.phase=="names" and savedNames(job,budget)then
         M.rows,M.savedBrowse,M.savedBrowseSource,M.savedBrowseRevision=job.rows,nil,source,A.historyRevision
+        M.savedBrowsePriceRevision=A.PriceRevision()
         M:Status(#job.rows.." saved variants (latest scan + 90-day history)."
             ..((job.unavailable or 0)>0 and (" "..job.unavailable.." item names unavailable; try an item link or ID.") or "")
             ..(A.ahOpen and " Check listings for current buyouts." or " Prices are saved observations; live checks need the auction house."))
     elseif job.phase=="names" then
         M.status=#job.rows.." matches so far. Loading item names ("..(#job.nameIDs-(job.unresolved or 0)).."/"..#job.nameIDs.."); no auction queries."
+    end
+end
+function A.RefreshSavedBrowsePrices()
+    local M=A.Market
+    if M.view~="savedCatalogue" or M.savedBrowse or M:Busy() or M.pending then return end
+    local revision=A.PriceRevision()
+    if M.savedBrowsePriceRevision==revision then return end
+    local job=M.savedPriceJob
+    if not job or job.source~=M.rows or job.scope~=M.scope or job.revision~=revision then
+        M.savedPriceJob={source=M.rows,scope=M.scope,revision=revision,index=1,rows={},replacements={}}
+    end
+    if #M.rows<=128 then A.SavedBrowsePriceWork(A.WorkBudget(128,1))end
+end
+function A.SavedBrowsePriceWork(budget)
+    local M=A.Market;local job=M.savedPriceJob;if not job then return end
+    if M.view~="savedCatalogue" or M.savedBrowse or job.source~=M.rows or job.scope~=M.scope or job.revision~=A.PriceRevision() then
+        M.savedPriceJob=nil;return
+    end
+    if M:Busy() or M.pending or A.Scanner:Busy() then return end
+    local cache=A.SavedMarketIndex()
+    if cache and not cache.ready or A.HistoryPending() then return end
+    while budget()do
+        A.backgroundWorked=true
+        local row=job.source[job.index]
+        if not row then
+            M.rows,M.savedPriceJob,M.savedBrowsePriceRevision=job.rows,nil,job.revision
+            M.savedBrowseRevision=A.historyRevision
+            local f=A.suite
+            if f and f.tab=="Shopping" and f.selected then f.selected=job.replacements[f.selected] or f.selected end
+            if A.sortedTables then A.sortedTables.Shopping=nil end
+            return
+        end
+        local q=A.MarketEstimate(row.key);local updated={}
+        for k,v in pairs(row)do updated[k]=v end
+        updated.price,updated.quantity,updated.seen=q.price,q.quantity,q.at
+        updated.starting,updated.checked,updated.historical=q.starting,q.checked,q.historical
+        updated.savedEstimate=true;job.rows[#job.rows+1]=updated;job.replacements[row]=updated
+        job.index=job.index+1
     end
 end
 function A.SavedListRows()

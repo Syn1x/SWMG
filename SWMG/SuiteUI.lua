@@ -756,6 +756,7 @@ function A.RefreshSuite()
         end
         empty = "No materials configured."
     elseif f.tab == "Shopping" then
+        A.RefreshSavedBrowsePrices()
         data = M.view=="saved" and A.SavedListRows() or M.rows
         headers = {"Item", "Qty", M.view=="offers" and "Unit ask" or "Saved ask", M.view == "offers" and "Total" or "Max / unit", "Status"}
         empty=M.view=="savedCatalogue" and M.savedBrowse and "Finding items in saved prices..."

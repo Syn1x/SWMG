@@ -82,6 +82,7 @@ function M:Remember(key, name, price, quantity, batch, observation)
     self.history[k] = h
     if A.OnLiveQuote then A.OnLiveQuote(key) end
     A.historyRevision = (A.historyRevision or 0) + 1
+    A.deValuationDirty=true
 end
 function M:HistoryRows()
     if A.ArchivedHistoryRows then return A.ArchivedHistoryRows() end
