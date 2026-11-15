@@ -161,13 +161,14 @@ for _, event in ipairs({"AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "AUCTION_HOUS
 for _, event in ipairs({"ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN"}) do pcall(frame.RegisterEvent, frame, event) end
 pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_POST_ERROR")
 pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_SHOW_NOTIFICATION")
+pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION")
 for _,event in ipairs({"QUEST_TURNED_IN","QUEST_ACCEPTED","QUEST_REMOVED","DAILY_QUESTS_RESET","PLAYER_LEVEL_UP"})do pcall(frame.RegisterEvent,frame,event)end
 local tradeReceipts={COMMODITY_PURCHASE_SUCCEEDED=true,AUCTION_HOUSE_AUCTION_CREATED=true,
     AUCTION_CANCELED=true,AUCTION_HOUSE_PURCHASE_COMPLETED=true,ITEM_PURCHASED=true,CHAT_MSG_SYSTEM=true}
 frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
-    if event == "AUCTION_HOUSE_SHOW_NOTIFICATION" then
+    if event == "AUCTION_HOUSE_SHOW_NOTIFICATION" or event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then
         if A.db then
-            A.Market:TradeEvent(event,arg,arg2)
+            A.Market:TradeEvent(event,arg,arg2,arg3)
             A.AuctionSaleAlert(event,arg,arg2)
         end
         return
@@ -188,6 +189,7 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
         end
     end
     if A.db then A.Mailbox:Event(event, arg2) end
+    if A.db and event=="OWNED_AUCTIONS_UPDATED" then A.Market:CancelOwnedUpdate() end
     if A.db and A.Market.scope then A.Profession:Event(event, arg, arg2, arg3) end
     if A.db and A.LearningEvent then A.LearningEvent(event, arg, arg2, arg3) end
     if event=="QUEST_TURNED_IN" or event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="DAILY_QUESTS_RESET" or event=="PLAYER_LEVEL_UP"then A.WritQuestChanged(event,arg)end

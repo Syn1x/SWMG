@@ -392,7 +392,26 @@ function M:Confirm()
         end
     end
 end
-function M:TradeEvent(event, arg, message)
+function M:CompleteTrade(p,event,cancelled,arg)
+    if self.pending~=p then return end
+    -- Don't cancel a completed commodity purchase while clearing local state.
+    callState(p,p.removalVerified and "Removal verified" or "Confirmed",event)
+    self.pending = nil
+    if cancelled then self:RemoveCancelledAuction(p.row.auctionID) end
+    A.TradeProgressConfirmed(p)
+    if A.RecordTrade and not p.removalVerified then A.RecordTrade(p, arg) end
+    A.FinishQueuedSale(p)
+    A.RepostTradeCompleted(p)
+    self.serial = self.serial + 1
+    if A.HideReview then A.HideReview() end
+    if p.cancelBatch then A.UndercutCancellationCompleted(p);return end
+    self:Status(p.removalVerified and "Auction no longer listed. Check your mailbox for its return."
+        or cancelled and "Cancellation confirmed. Collect returns from your mailbox."
+        or p.kind=="post" and "Posting confirmed. Updating your bags."
+        or "Purchase confirmed. Collect purchases from your mailbox.")
+    if A.AfterTrade then A.AfterTrade(p.kind, p) end
+end
+function M:TradeEvent(event, arg, message, auctionID)
     local p = self.pending
     if event == "COMMODITY_PRICE_UPDATED" then self:CommodityQuote(arg, message); return end
     if not p then return end
@@ -402,11 +421,17 @@ function M:TradeEvent(event, arg, message)
     -- an unsent review, a purchase, or a sold/expired auction notification.
     local cancelSent=p.action=="CancelAuction" and p.call and p.call.action=="CancelAuction"
     local notifications=Enum and Enum.AuctionHouseNotification
+    local formatted=event=="AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION"
     local removed=event=="CHAT_MSG_SYSTEM" and type(ERR_AUCTION_REMOVED)=="string" and arg==ERR_AUCTION_REMOVED
-        or event=="AUCTION_HOUSE_SHOW_NOTIFICATION" and notifications and notifications.AuctionRemoved~=nil
+        or (event=="AUCTION_HOUSE_SHOW_NOTIFICATION" or formatted) and notifications and notifications.AuctionRemoved~=nil
             and arg==notifications.AuctionRemoved
+    local targetID=p.kind=="cancel" and p.row and p.row.auctionID
+    local exact=targetID and (event=="AUCTION_CANCELED" and arg==targetID
+        or removed and formatted and auctionID==targetID)
+    local generic=event=="AUCTION_CANCELED" and (arg==0 or arg==nil)
+        or removed and (not formatted or auctionID==nil or auctionID==0)
     local cancelled=p.kind=="cancel" and p.state=="waiting"
-        and (event=="AUCTION_CANCELED" and (arg==p.row.auctionID or arg==0 and cancelSent) or removed and cancelSent)
+        and (exact or generic and cancelSent and not self:AmbiguousCancelReceiptBlocked())
     -- Forever's buyout path can use the localized bid acknowledgement. Only
     -- the one submitted PlaceBid buyout may consume this generic receipt.
     local buyout=event=="CHAT_MSG_SYSTEM" and type(ERR_AUCTION_BID_PLACED)=="string" and arg==ERR_AUCTION_BID_PLACED
@@ -420,21 +445,7 @@ function M:TradeEvent(event, arg, message)
         or cancelled or buyout
         or (event == "AUCTION_HOUSE_PURCHASE_COMPLETED" and p.kind == "item" and p.state == "waiting" and arg == p.row.auctionID)
         or (event == "ITEM_PURCHASED" and p.kind == "item" and p.state == "waiting" and arg == p.row.key.itemID) then
-        -- Don't cancel a completed commodity purchase while clearing local state.
-        callState(p,"Confirmed",event)
-        self.pending = nil
-        if cancelled then self:RemoveCancelledAuction(p.row.auctionID) end
-        A.TradeProgressConfirmed(p)
-        if A.RecordTrade then A.RecordTrade(p, arg) end
-        A.FinishQueuedSale(p)
-        A.RepostTradeCompleted(p)
-        self.serial = self.serial + 1
-        if A.HideReview then A.HideReview() end
-        if p.cancelBatch then A.UndercutCancellationCompleted(p);return end
-        self:Status(cancelled and "Cancellation confirmed. Collect returns from your mailbox."
-            or p.kind=="post" and "Posting confirmed. Updating your bags."
-            or "Purchase confirmed. Collect purchases from your mailbox.")
-        if A.AfterTrade then A.AfterTrade(p.kind, p) end
+        self:CompleteTrade(p,event,cancelled,arg)
     elseif event == "AUCTION_HOUSE_SHOW_ERROR" and (p.state == "waiting" or p.state == "quote") then
         local errorText = AuctionHouseUtil and AuctionHouseUtil.GetErrorText and AuctionHouseUtil.GetErrorText(arg)
         self:FailTrade("Auction house error: " .. (errorText and errorText ~= "" and errorText or tostring(arg)))

@@ -8,8 +8,14 @@ end
 function A.RepostEntry(id)
     for _,e in ipairs(A.RepostQueue())do if e.id==id then return e end end
 end
+function M:ForgetAuctionStock(id)
+    -- The optional crafting badge must never interrupt a confirmed trade.
+    if type(A.ForgetAuctionStock)~="function" then return end
+    local ok,why=pcall(A.ForgetAuctionStock,id)
+    self.auctionStockError=not ok and tostring(why) or nil
+end
 function M:RemoveCancelledAuction(id)
-    A.ForgetAuctionStock(id)
+    self:ForgetAuctionStock(id)
     -- Receipt-backed removal keeps other rows and their undercut checks
     -- intact, even when the client's owned-auction cache updates later.
     for i=#self.owned,1,-1 do
@@ -248,12 +254,15 @@ end
 function A.UndercutCancellationCompleted(p)
     local q=p.cancelBatch
     q.confirmed=q.confirmed+1;q.index=q.index+1
+    if p.removalVerified then q.verifiedRemovals=(q.verifiedRemovals or 0)+1 end
     p.row.source.cancelled=true;p.row.source.check="Cancelled";p.row.source.undercut=false
-    if A.cancelUndercutBatch~=q then M:Status("Cancellation confirmed. Batch stopped; collect returns from your mailbox.")
+    if A.cancelUndercutBatch~=q then M:Status(p.removalVerified and "Auction no longer listed. Batch stopped; check your mailbox."
+        or "Cancellation confirmed. Batch stopped; collect returns from your mailbox.")
     elseif q.index>#q.entries then
-        A.StopUndercutCancellation();M:Status("Cancelled all "..q.confirmed.." checked undercut auctions. Collect returns from your mailbox.")
+        A.StopUndercutCancellation();M:Status(q.verifiedRemovals and ("All "..q.confirmed.." checked undercut auctions are no longer listed. Check your mailbox.")
+            or ("Cancelled all "..q.confirmed.." checked undercut auctions. Collect returns from your mailbox."))
     else
         A.TradeProgressStage(q,"Ready for next click","Next: "..A.ItemLabel(q.entries[q.index])..". Click Cancel next.")
-        M:Status("Cancelled "..q.confirmed.." / "..#q.entries..". Next: "..A.ItemLabel(q.entries[q.index])..". Click Cancel next.")
+        M:Status((q.verifiedRemovals and "Removed " or "Cancelled ")..q.confirmed.." / "..#q.entries..". Next: "..A.ItemLabel(q.entries[q.index])..". Click Cancel next.")
     end
 end

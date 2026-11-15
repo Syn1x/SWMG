@@ -164,6 +164,7 @@ local function armor(id, level, quality)
         subclassID = 1, equipLoc = 'INVTYPE_CHEST', bindType = 2, expansionID = 0, name = 'Armor', link = 'item:101'}
 end
 local function reset()
+    A.Market.cancelReceiptGuard=nil
     A.Market.cancelledStock,A.Market.craftAuctionStock=nil,nil
     A.purchaseRevision=0
     A.pageMemory=nil;A.Market.shoppingOrigin=nil

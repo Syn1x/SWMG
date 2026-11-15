@@ -528,3 +528,204 @@ test('a disappeared owned row alone never confirms a cancellation and late notic
         eq(#w.sent,1)
     end)end)
 end)
+
+-- Missing Forever receipts must not leave either cancellation UI waiting.
+local function ownedQueries()
+    local n=0;for _,call in ipairs(T.calls())do if call.name=='owned' then n=n+1 end end;return n
+end
+local function removeLive(w,id)
+    for i=#w.live,1,-1 do if w.live[i].auctionID==id then table.remove(w.live,i)end end
+end
+local function verifyOwned()
+    T.advance(2.1);M:TradeTick();T.event('OWNED_AUCTIONS_UPDATED')
+end
+test('a payload-free cancellation receipt completes single and batch actions only after submission',function()
+    fixture(2,function(w)
+        M:PrepareCancel(M.owned[1]);T.event('AUCTION_CANCELED');check(M.pending);eq(#w.sent,0)
+        click(A.suite.review.confirm.scripts.OnClick);T.event('AUCTION_CANCELED')
+        check(not M.pending);eq(#M.owned,1);eq(#A.FeatureState().ledger,1);eq(ownedQueries(),0)
+    end)
+    fixture(2,function(w)
+        start();T.event('AUCTION_CANCELED');eq(A.cancelUndercutBatch.confirmed,1)
+        T.advance(1);click(A.suite.cancelUndercuts.scripts.OnClick);T.event('AUCTION_CANCELED')
+        check(not A.cancelUndercutBatch and not M.pending);eq(#w.sent,2);eq(#A.FeatureState().ledger,2)
+    end)
+end)
+test('formatted cancellation notifications honor an explicit auction ID and ignore sale and expiry notices',function()
+    fixture(2,function(w)removalNotices(function()
+        M:PrepareCancel(M.owned[1])
+        T.event('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION',1,'Removed',1);check(M.pending)
+        click(A.suite.review.confirm.scripts.OnClick);local p=M.pending
+        for _,notice in ipairs({{1,999},{4,1},{5,1}})do
+            T.event('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION',notice[1],'Test',notice[2]);eq(M.pending,p)
+        end
+        T.event('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION',1,'Removed',1)
+        check(not M.pending);eq(#M.owned,1);eq(#A.FeatureState().ledger,1);eq(#w.sent,1)
+    end)end)
+end)
+test('formatted removal notifications without an ID also release the next batch click',function()
+    fixture(2,function(w)removalNotices(function()
+        start();T.event('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION',1,'Removed')
+        check(not M.pending);eq(A.cancelUndercutBatch.confirmed,1);check(A.suite.cancelUndercuts.enabled)
+        T.advance(1);click(A.suite.cancelUndercuts.scripts.OnClick)
+        T.event('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION',1,'Removed',0)
+        check(not A.cancelUndercutBatch);eq(#w.sent,2)
+    end)end)
+end)
+test('single cancellation without a receipt verifies disappearance and updates the page without recording inferred costs',function()
+    fixture(2,function(w)
+        local source,other=M.owned,M.owned[2]
+        A.SelectItemRow(M.owned[1]);M:PrepareCancel(M.owned[1]);click(A.suite.review.confirm.scripts.OnClick)
+        local p=M.pending;removeLive(w,1)
+        -- An unrelated cache update before our query is not proof of its result.
+        T.event('OWNED_AUCTIONS_UPDATED');eq(M.pending,p);eq(ownedQueries(),0)
+        verifyOwned()
+        eq(ownedQueries(),1);eq(#w.sent,1);check(not M.pending and not M:Busy())
+        eq(M.owned,source);eq(#M.owned,1);eq(M.owned[1],other);check(not A.suite.selected)
+        eq(#A.suite.data,1);check(A.suite.updateMarket.enabled)
+        eq(#A.FeatureState().ledger,0);check(p.removalVerified);eq(p.tradeProgress.spent,0)
+        check(A.suite.status:GetText():find('Auction no longer listed',1,true))
+        T.tick(20);eq(ownedQueries(),1);eq(#w.sent,1)
+    end)
+end)
+test('a whole undercut batch recovers missing receipts without resetting its source or auto cancelling the next entry',function()
+    fixture(3,function(w)
+        start();local batch=A.cancelUndercutBatch;local original=M.owned
+        for id=1,3 do
+            removeLive(w,id);verifyOwned()
+            eq(batch.confirmed,id);eq(batch.verifiedRemovals,id);eq(M.owned,original);eq(#M.owned,3-id)
+            check(not M.pending);eq(#w.sent,id);eq(ownedQueries(),id);eq(#A.FeatureState().ledger,0)
+            if id<3 then
+                check(A.suite.cancelUndercuts.enabled);eq(A.suite.cancelUndercuts:GetText(),'Cancel next ('..(3-id)..')')
+                T.tick(1);eq(#w.sent,id);click(A.suite.cancelUndercuts.scripts.OnClick)
+            end
+        end
+        check(not A.cancelUndercutBatch);eq(batch.tradeProgress.state,'Complete');eq(batch.tradeProgress.done,3)
+        check(M.status:find('no longer listed',1,true))
+    end)
+end)
+test('incomplete owned results and incomplete rows cannot confirm a cancellation',function()
+    fixture(1,function(w)
+        start();local p=M.pending;removeLive(w,1)
+        T.advance(2.1);M:TradeTick();eq(ownedQueries(),1)
+        w.full=false;T.event('OWNED_AUCTIONS_UPDATED');eq(M.pending,p)
+        w.full=true;w.live={{}};T.event('OWNED_AUCTIONS_UPDATED');eq(M.pending,p)
+        w.live={};T.event('OWNED_AUCTIONS_UPDATED');check(not M.pending);eq(#M.owned,0)
+    end)
+end)
+test('an auction still present never receives a false confirmation and verification requests are bounded',function()
+    fixture(1,function(w)
+        start();local p=M.pending
+        for _=1,140 do T.advance(.1);M:TradeTick();if ownedQueries()>0 then T.event('OWNED_AUCTIONS_UPDATED')end end
+        eq(ownedQueries(),2);eq(#w.sent,1);eq(M.pending,p);eq(#M.owned,1);eq(#A.FeatureState().ledger,0)
+        T.advance(2);M:TradeTick();check(not M.pending and not A.cancelUndercutBatch)
+        check(M.status:find('Cancellation not confirmed',1,true));T.tick(20);eq(ownedQueries(),2);eq(#w.sent,1)
+    end)
+end)
+test('verification handles stale first results followed by a fresh removal',function()
+    fixture(1,function(w)
+        start();verifyOwned();check(M.pending);eq(ownedQueries(),1)
+        removeLive(w,1);T.advance(5);M:TradeTick();T.event('OWNED_AUCTIONS_UPDATED')
+        check(not M.pending);eq(ownedQueries(),2);eq(#w.sent,1)
+    end)
+end)
+test('sold or changed auctions stop verification without claiming a successful cancellation',function()
+    for _,sold in ipairs({true,false})do fixture(2,function(w)
+        start();if sold then w.live[1].status=1 else w.live[1].quantity=1 end
+        verifyOwned();check(not M.pending and not A.cancelUndercutBatch)
+        eq(#w.sent,1);eq(#A.FeatureState().ledger,0)
+        if sold then check(M.owned[1].sold);eq(M.owned[1].check,'Sold');check(M.status:find('sold',1,true))
+        else check(M.status:find('changed',1,true))end
+    end)end
+end)
+test('a late generic receipt after verified removal cannot finish the next submitted cancellation',function()
+    fixture(3,function(w)removalNotices(function(notify,chat)
+        start();removeLive(w,1);verifyOwned();click(A.CancelNextUndercut);local nextRequest=M.pending
+        T.event('AUCTION_CANCELED',0);T.event('AUCTION_CANCELED');notify();chat()
+        T.event('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION',1,'Removed')
+        T.event('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION',1,'Removed',1)
+        eq(M.pending,nextRequest);eq(#M.owned,2);eq(A.cancelUndercutBatch.confirmed,1);eq(#A.FeatureState().ledger,0)
+        -- An exact receipt for the actual next ID is still accepted.
+        w.ack(2);check(not M.pending);eq(A.cancelUndercutBatch.confirmed,2);eq(#A.FeatureState().ledger,1)
+        eq(#w.sent,2)
+    end)end)
+end)
+test('normal receipts arriving while verification is outstanding finish once and late owned responses do not affect the next request',function()
+    fixture(3,function(w)
+        start();T.advance(2.1);M:TradeTick();eq(ownedQueries(),1);w.ack(1)
+        check(not M.pending);eq(#A.FeatureState().ledger,1);click(A.CancelNextUndercut)
+        local p=M.pending;T.event('OWNED_AUCTIONS_UPDATED');eq(M.pending,p);eq(A.cancelUndercutBatch.confirmed,1)
+        w.ack(2);eq(#A.FeatureState().ledger,2);eq(#w.sent,2)
+    end)
+end)
+test('owned-query errors and server throttling cannot lock cancellation forever or resend it',function()
+    fixture(1,function(w)
+        local query=AH.QueryOwnedAuctions;local reads=0
+        AH.QueryOwnedAuctions=function()reads=reads+1;error('Test owned-query failure')end
+        local ok,why=pcall(function()
+            start();for _=1,160 do T.advance(.1);M:TradeTick()end
+            check(not M.pending and not A.cancelUndercutBatch);eq(reads,2);eq(#w.sent,1)
+        end)
+        AH.QueryOwnedAuctions=query;check(ok,why)
+    end)
+    fixture(1,function(w)
+        start();T.scan.ready(false);T.advance(3);M:TradeTick();eq(ownedQueries(),0)
+        T.scan.ready(true);M:TradeTick();eq(ownedQueries(),1)
+    end)
+end)
+test('closing the AH or entering combat prevents background verification queries',function()
+    for _,event in ipairs({'AUCTION_HOUSE_CLOSED','PLAYER_REGEN_DISABLED'})do fixture(2,function(w)
+        start();T.event(event);local original=InCombatLockdown
+        if event=='PLAYER_REGEN_DISABLED' then InCombatLockdown=function()return true end end
+        T.advance(3);local ok,why=pcall(M.TradeTick,M);InCombatLockdown=original
+        check(ok,why);eq(ownedQueries(),0)
+        w.ack(1);check(not M.pending and not A.cancelUndercutBatch);eq(#w.sent,1)
+    end)end
+end)
+test('synchronous owned-query results resolve the correct pending request without overwriting completion',function()
+    fixture(1,function(w)
+        local query=AH.QueryOwnedAuctions
+        AH.QueryOwnedAuctions=function(...)query(...);removeLive(w,1);T.event('OWNED_AUCTIONS_UPDATED')end
+        local ok,why=pcall(function()
+            start();T.advance(2.1);M:TradeTick()
+            check(not M.pending);eq(#M.owned,0);eq(ownedQueries(),1);eq(#w.sent,1)
+            check(M.status:find('no longer listed',1,true))
+        end)
+        AH.QueryOwnedAuctions=query;check(ok,why)
+    end)
+end)
+test('cancellation recovery completes before optional owned-stock observers can fail',function()
+    fixture(1,function(w)
+        start();removeLive(w,1);T.advance(2.1);M:TradeTick()
+        local capture=A.Profession.CaptureAuctions
+        A.Profession.CaptureAuctions=function()error('Test optional stock observer failure')end
+        local ok,why=pcall(T.event,'OWNED_AUCTIONS_UPDATED')
+        A.Profession.CaptureAuctions=capture
+        check(not ok and tostring(why):find('optional stock observer',1,true))
+        check(not M.pending and not A.cancelUndercutBatch);eq(#M.owned,0);eq(#w.sent,1)
+    end)
+end)
+
+test('optional crafting-stock failures cannot strand a cancellation receipt or its next batch action',function()
+    for _,fallback in ipairs({false,true})do fixture(2,function(w)
+        start();local stock=A.ForgetAuctionStock
+        A.ForgetAuctionStock=function()error('Test stock badge failure')end
+        local ok,why=pcall(function()
+            if fallback then removeLive(w,1);verifyOwned()else w.ack(1)end
+        end)
+        A.ForgetAuctionStock=stock
+        check(ok,why);check(not M.pending);eq(A.cancelUndercutBatch.confirmed,1)
+        eq(#M.owned,1);check(A.suite.cancelUndercuts.enabled)
+        eq(A.cancelUndercutBatch.tradeProgress.state,'Ready for next click')
+        check(M.auctionStockError:find('Test stock badge failure',1,true))
+        eq(#A.FeatureState().ledger,fallback and 0 or 1);eq(#w.sent,1)
+    end)end
+end)
+test('missing optional crafting-stock integration cannot prevent single cancellation acknowledgement',function()
+    fixture(1,function(w)
+        M:PrepareCancel(M.owned[1]);click(A.suite.review.confirm.scripts.OnClick)
+        local stock=A.ForgetAuctionStock;A.ForgetAuctionStock=nil
+        local ok,why=pcall(w.ack,1);A.ForgetAuctionStock=stock
+        check(ok,why);check(not M.pending);eq(#M.owned,0);eq(#A.FeatureState().ledger,1)
+    end)
+end)

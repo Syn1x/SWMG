@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.129-alpha
+
+- Fix cancellation waits shared by single-auction and undercut-batch actions. Handle cancellation receipts without an ID and formatted removal notifications, while checking IDs when supplied.
+- If the receipt is missing, check your owned auctions after two seconds, with at most two read-only queries. A complete refreshed list can verify removal, clear the waiting state, remove the listing and enable Cancel next.
+- Keep optional crafting-stock update failures from interrupting a confirmed cancellation.
+- Keep remaining undercut checks and row positions intact. Never automatically submit or retry a cancellation; each next auction still requires a click.
+- Reject partial owned results, stop if the auction sold or changed, and retain the bounded timeout if it remains listed. Verified disappearance alone does not invent accounting fees or lost deposits, and late generic receipts cannot confirm the next request.
+
 ## 0.9.128-alpha
 
 - Add a small auction-house icon beside crafting recipes whose output this character already has listed. Hover the recipe to see the listed quantity and when it was last checked.

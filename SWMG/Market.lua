@@ -383,6 +383,8 @@ function M:TradeTick()
         self:Status(pending.call.action.." was interrupted. No confirmation received; check your auctions or mail before retrying.")
     end
     pending=self.pending
+    if pending and GetTime()-pending.at<(pending.timeout or 45) then self:CancelVerificationTick(pending) end
+    pending=self.pending
     if pending and GetTime()-pending.at >= (pending.timeout or 45) then
         self:FailTrade(pending.kind=="cancel"
             and "Cancellation not confirmed. Refresh your auctions before retrying; no automatic retry was sent."

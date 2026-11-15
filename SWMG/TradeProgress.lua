@@ -61,7 +61,7 @@ end
 function A.TradeProgressConfirmed(p)
     local g=p.tradeProgress
     if not valid(g) or p.progressConfirmed then return end
-    p.progressConfirmed=true;g.notice=nil;g.spent=g.spent+(p.total or p.cost or 0)
+    p.progressConfirmed=true;g.notice=nil;g.spent=g.spent+(p.removalVerified and 0 or p.total or p.cost or 0)
     if p.craftOrder then
         local e=g.entries[p.craftOrder.entry]
         local n=p.quantity or p.row and p.row.quantity or 0
@@ -72,7 +72,8 @@ function A.TradeProgressConfirmed(p)
         end
     else g.done=math.min(g.total,g.done+1) end
     g.state=g.done>=g.total and "Complete" or g.stopRequested and "Stopped" or "Ready for next click"
-    g.detail=(p.kind=="cancel" and "Cancellation confirmed. Collect returns from your mailbox."
+    g.detail=(p.removalVerified and "Auction no longer listed. Check your mailbox for its return."
+        or p.kind=="cancel" and "Cancellation confirmed. Collect returns from your mailbox."
         or p.kind=="post" and "Posting confirmed." or "Purchase confirmed. Collect purchases from your mailbox.")
     if g.stopRequested and g.done<g.total then g.detail=g.detail.." Remaining actions stopped." end
     g.awaitingDetail=nil;g.at=time()
