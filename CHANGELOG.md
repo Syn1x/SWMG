@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.116-alpha8
+## 0.9.116-alpha
 
 - Standardized shared actions across auction and profession pages: Check prices, View listings, Search, Recalculate, Price history and Import profession.
 - Crafting, First Aid, writ and crate purchases use Buy now and Buy next consistently. Quoted First Aid quantities, Approve & buy and Buy all at this price retain their distinct meaning.

@@ -4,6 +4,12 @@
 
 The addon folder and manifest are `SWMG/SWMG.toc`; the public name is **Shadow Wizard Money Gang**. Keep the saved-data global and historical integration identifiers stable. Source control should contain runtime source, tests, tools, docs and intended branding assets. Scratch data, backups, saved variables and generated ZIPs are ignored.
 
+## Version format
+
+Use `MAJOR.MINOR.PATCH-alpha` during alpha, `MAJOR.MINOR.PATCH-beta` during beta, and `MAJOR.MINOR.PATCH` for release. Keep the stage suffix unnumbered: no alpha1, alpha2 or beta1. Increment the numeric version for each subsequent update (for example, 0.9.116-alpha to 0.9.117-alpha). Change the stage only when the owner chooses to move to beta or release.
+
+Keep the TOC, current changelog heading, installed copy and generated ZIP version in sync. Preserve historical changelog entries as originally released.
+
 ## Prepare a candidate
 
 1. Update `## Version` in the TOC and add the matching changelog entry.
