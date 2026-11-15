@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.116-beta2
+## 0.9.116-alpha1
 
 - Taller popped-out windows show more crafting, Craft -> DE, recipe and First Aid rows instead of only magnifying the page.
 - Row controls are allocated on demand and reused; paging, scrolling, selected recipes and purchase drafts survive resizing.

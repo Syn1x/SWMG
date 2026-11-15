@@ -30,7 +30,7 @@ Use a small test budget for live transactions. Offline mocks cannot prove server
 
 ## Initial CurseForge submission
 
-Upload the installable ZIP from `dist/` through the project's file page. Select the actual WoW Forever game version and mark this candidate **Beta**; do not select a different game flavor to work around a missing option. Add the public changelog, verify title/logo/description/license, then submit for moderation.
+Upload the installable ZIP from `dist/` through the project's file page. Select the actual WoW Forever game version and mark this candidate **Alpha**; do not select a different game flavor to work around a missing option. Add the public changelog, verify title/logo/description/license, then submit for moderation.
 
 Official file and release-type documentation:
 https://support.curseforge.com/support/solutions/articles/9000197242-file-project-types-and-additional-fields
