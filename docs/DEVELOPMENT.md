@@ -109,3 +109,10 @@ Use A.ActionText for shared action labels. Check prices requests a selected-item
 Use A.MaterialBuyText for material-order purchase labels: Buy now before a confirmed spend, Buy next after it, and Approve & buy for a price-limit review. First Aid includes the quoted purchase quantity. Keep bulk-buy scope explicit with Buy all at this price. Button text must never determine purchase authorization or replace existing transaction checks.
 
 Keep help/status instructions in sync with their button labels. Transaction reviews name the action (Post now, Cancel auction or Start cancelling); Back only dismisses the review.
+
+
+## Market navigation
+
+Update market uses the per-character scan mode selected in More > Settings and never changes the active page. Refresh its shared progress controls without calling OpenSuite or resetting recipe quantities or selling drafts. Moving scan controls must not change scanner transport, throttling or retained data.
+
+Shopping is the normal saved-market browser. The internal Scan page key remains only for the saved-snapshot viewer reached from History > Scan log; it has no top-level tab. Keep its explicit archive isolation and bounded view cache. Load complete scan in Settings restores locally and stays on Settings. Retain the regression coverage in tests/market_navigation.lua.

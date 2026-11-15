@@ -63,7 +63,7 @@ test('interrupted summary retains received pages without replacing last complete
 end)
 
 test('DE refresh ignores summary and bulk modes while market modes remain explicit',function()
-    reset();T.archivePrice(1000);F.enableBulk();A.OpenSuite('Scan');local mode=A.suite.scanMode
+    reset();T.archivePrice(1000);F.enableBulk();A.OpenSuite('Settings');local mode=A.suite.scanMode
     for _,expected in ipairs({'bulk','detailed','default'})do
         mode.scripts.OnClick(mode);T.choose(expected=='default' and S:ModeLabel() or S:ModeLabel(expected));eq(A.scanMode or 'default',expected);eq(mode:GetText(),S:ModeLabel(A.scanMode))
     end

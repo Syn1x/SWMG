@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.117-alpha
+
+- Removed Scan from the top navigation. The Home market shortcut now opens Shopping for saved-price browsing.
+- Moved market scan modes and Load complete scan into More > Settings; the selected scan mode applies to Update market from every page.
+- Market updates stay on the current page and use the shared progress bar, preserving crafting quantities and manual selling drafts.
+- Retained saved-snapshot inspection through More > History > Scan log, with no change to the three-month price-history retention.
+- Added navigation, mode-persistence and local-restore regression checks.
+
 ## 0.9.116-alpha
 
 - Standardized shared actions across auction and profession pages: Check prices, View listings, Search, Recalculate, Price history and Import profession.

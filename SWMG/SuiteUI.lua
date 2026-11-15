@@ -3,7 +3,7 @@ local M = A.Market
 local PAGE = 8
 local pageHelp = {
     Home="Your saved market, selling queue, profession opportunities and recorded profit at a glance. Update market scans the whole AH; the adjacent Refresh list button checks the current filtered items and materials. Opening a page uses saved data.",
-    Scan="Search filters the loaded catalogue by name or item ID. Refresh list checks matching items and re-sorts them; Update market scans the entire AH. View listings checks the selected item. Click a column heading to sort.\n\nUnit asks and catalogue starting asks are different: starting asks can be bids. View listings before buying. The Scan dropdown chooses how much live detail is requested and can restore the last complete saved scan.",
+    Scan="Search filters the loaded catalogue by name or item ID. Refresh list checks matching items and re-sorts them; Update market scans the entire AH. View listings checks the selected item. Click a column heading to sort.\n\nUnit asks and catalogue starting asks are different: starting asks can be bids. View listings before buying. Scan modes and Load complete scan are in More > Settings. Search current saved prices in Shopping; this view also displays snapshots opened from History.",
     Shopping="Search searches your latest market and 90-day price history, including away from the auction house. Missing names load gradually; a link or item ID also works. History rows show an older observation, not current stock. Select an item, then View listings at the auction house for current buyouts. Select a live listing, enter a quantity and maximum, then Buy now.\n\nSave to list creates or updates an item target. Use list opens or creates a named list. A maximum of 0 uses the ask. Buy now purchases the selected quantity or whole auction without a confirmation popup.",
     Selling="Select a bag item, then set quantity and unit price in gold, silver and copper. Review posting lets you review a manual price. Undercut & post subtracts the Undercut / item amount from the lowest checked other-seller unit buyout and sends the selected posting on your click. The amount defaults to 10 copper and is saved for this character. Set 0 to match the lowest whole-copper price. Editing the amount does not change your manual unit price.\n\nIf that check is missing or over 30 seconds old, Check & undercut checks only this item; click again to post. No posting starts from a search callback. Price floors, protected items and selling-group limits still apply. Warnings and server-required confirmations remain separate reviews.\n\nAdvanced contains price floor, saved settings, price suggestions and queue tools. Equipment posts one item at a time.",
     ["My Auctions"]="Refresh auctions loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nEqual prices are not undercuts. Commodity prices are verified against your own live listings. Cancel all undercut reviews the freshly checked undercuts together. Start cancelling sends the first; Cancel next handles the rest from one button, with one click per auction. Stop ends the batch. Tied, protected, sold and unchecked auctions are excluded. Cancellations lose the deposit. Collect mail before reposting.",
@@ -14,7 +14,7 @@ local pageHelp = {
     Crafting="Compare every matching craft using saved market prices. All margins includes losses and unknown prices; scroll the list or use the page arrows. Profitable applies your optional minimum. Options > This character shows your learned recipes; All recipes includes the built-in catalogue and imported alts. Level / skill, search and profession filters still apply.\n\nRefresh list checks outputs and ingredients for recipes matching the current filters, including offscreen rows. Choose All margins to include losses. The adjacent Update market button refreshes the whole AH. Grouped item lookups are used where supported; prices are shared with the other pages. Catalogue prices are estimates and some starting asks may be bids; Check prices verifies one recipe against current listings. Opening a profession or learning a recipe updates your known recipes automatically. Options > Import profession can retry. Live checks are optional.\n\nEstimates include the configured AH fee, but exclude crafter fees, lost deposits and sale-speed assumptions. Tools, skill and cooldown requirements still apply.",
     Ledger="Records purchases, sales, fees and costs. Enter a sale's total cost basis to calculate realized profit. Missing costs stay unknown. Cost basis uses recorded purchases in FIFO order. Profit / Loss and Sales report summarize the recorded outcomes.\n\nUnsold purchases and DE materials do not establish realized profit. Recorded cash includes settled mail and is not a live wallet balance. Chart times reflect when activity was recorded; mail may be imported after the sale. Records expire after 90 days.",
     Workbench="Disenchant from your bags; recognized results are logged automatically. Protect blocks SWMG posting and selling queues for the exact variant. It does not block the game's disenchant/vendor actions or other addons.\n\nCost uses recorded purchases in FIFO order. Transfers or unrecorded purchases may need reconciliation. Collected materials are estimated values, not realized profit until sold.",
-    Settings="Settings control tooltip values, observed DE yields, price safeguards and appearance. Bank and alt inventory are remembered snapshots. Profiles, data quality and diagnostics are available below.",
+    Settings="Settings control tooltip values, observed DE yields, price safeguards and appearance. Bank and alt inventory are remembered snapshots. Market scan mode and Load complete scan are here; Update market stays on the current page. Profiles, data quality and diagnostics are available below.",
     Profession="Search the current profession page, then select a row to see details and available actions. Money fields accept amounts such as 1g 20s 5c.\n\nOpen professions to refresh learned recipes and cooldowns. Yellow and green skill-up percentages are planning assumptions. Saved market prices are estimates; live checks are explicit.",
 }
 function A.SuiteHelp(tab)
@@ -297,10 +297,10 @@ function A.BuildSuite()
     f:SetSize(1080, 660); f.faCanvasHeight=660; f:EnableMouse(true)
     f.tabs, f.panels = {}, {}
     local tabX = 18
-    local widths = {50, 48, 78, 66, 74, 92, 78, 66, 55, 100, 58, 76}
+    local widths = {50, 78, 66, 74, 92, 78, 66, 55, 100, 58, 76}
     f.secondaryTabs={Materials=true,History=true,Deals=true,Ledger=true,Settings=true}
     f.nestedTabs={Disenchant=true}
-    for i, name in ipairs({"Home", "Scan", "Shopping", "Selling", "My Auctions", "Disenchant", "Materials", "History", "Deals", "Crafting", "Ledger", "Settings"}) do
+    for i, name in ipairs({"Home", "Shopping", "Selling", "My Auctions", "Disenchant", "Materials", "History", "Deals", "Crafting", "Ledger", "Settings"}) do
         local tabName = name
         -- Keep the existing internal key for saved routes and craft callbacks.
         -- Its top-level button now opens the complete professions workspace.
@@ -341,7 +341,7 @@ function A.BuildSuite()
     f.updateMarket:SetPoint("TOPRIGHT",-22,-14);f.updateMarket:SetSize(120,25);f.updateMarket:SetText("Update market")
     local updateLevel=f:GetFrameLevel();f.updateMarket:SetFrameLevel((type(updateLevel)=="number" and updateLevel or 0)+20);A.Style(f.updateMarket,"Button")
     f.updateMarket:SetScript("OnClick",A.UpdateEntireMarket)
-    A.HelpTip(f.updateMarket,"Update market","Refresh the entire auction market and open Scan to show progress. On Scan, the scan-mode dropdown controls the update method. Available at the auction house when no other auction task is running.")
+    A.HelpTip(f.updateMarket,"Update market","Refresh the entire auction market while staying on this page. Progress appears in the shared bar above. Choose the scan mode in More > Settings. Available at the auction house when no other auction task is running.")
     f.refreshList=CreateFrame("Button",nil,f,"UIPanelButtonTemplate")
     f.refreshList:SetPoint("TOPRIGHT",-150,-14);f.refreshList:SetSize(120,25);f.refreshList:SetText("Refresh list")
     f.refreshList:SetFrameLevel((type(updateLevel)=="number" and updateLevel or 0)+20);A.Style(f.refreshList,"Button")
@@ -437,27 +437,7 @@ function A.BuildSuite()
         local row = f.selected
         if row then selectTab("Shopping"); M:OpenListings(row) end
     end)
-    f.scanMode = button(p, A.Scanner:ModeLabel(A.scanMode), 478, -127, 175, function()
-        local current=A.scanMode;if current=="summary" then current=nil end
-        local entries={}
-        local busy=A.Scanner:Busy() or M:Busy() or M.pending
-        for _,choice in ipairs({{text=A.Scanner:ModeLabel()},{text=A.Scanner:ModeLabel("bulk"),value="bulk"},
-            {text=A.Scanner:ModeLabel("detailed"),value="detailed"}})do
-            local value=choice.value
-            entries[#entries+1]={text=choice.text,selected=current==value,disabled=busy,action=function()
-                if A.Scanner:Busy() or M:Busy() or M.pending then return end
-                A.scanMode=value;A.SaveViewChoice("scanMode",value);A.RefreshSuite()
-            end}
-        end
-        entries[#entries+1]={text="Load complete scan",disabled=busy,action=function()
-            if A.Scanner:Busy() or M:Busy() or M.pending then return end
-            if not A.LoadScan() then A.status="No compatible complete scan saved for this character, or a task is busy."end
-            A.RefreshSuite()
-        end}
-        A.ToggleActionMenu(p,f.scanMode,entries,"ForeverScanChoices")
-    end)
-    A.MarkDropdown(f.scanMode)
-    A.HelpTip(f.scanMode,"Scan options",function() return A.Scanner:ModeDescription(A.scanMode).."\nLoad complete scan restores the last complete saved snapshot without querying the AH." end)
+
     end)
     A.RegisterSuiteBuilder(f,"Materials",function()
     local p = f.panels.Materials
@@ -732,10 +712,6 @@ function A.RefreshSuite()
     local inline=f.inlineStatus
     f.status:SetShown(f.tab ~= "Disenchant" and f.tab ~= "Crafting" and f.tab~="Selling"
         and (f.tab~="Scan" or inline and inline.tab=="Scan" and not A.Scanner:Busy()))
-    if f.tab=="Scan" then
-    f.scanMode:SetEnabled(not busy)
-    f.scanMode:SetText(A.Scanner:ModeLabel(A.scanMode))
-    end
     A.UpdateText(f.status,A.TradeProgressText(f.tab,f.tab == "Scan" and (inline and inline.tab=="Scan" and inline.text or A.status or "Saved market prices") or M.status or ""))
     if f.tab == "Disenchant" then A.RefreshProfessionNavigation(f.deNavigation,"Disenchant"); A.Refresh(); return end
     local data, headers, empty, scanPending

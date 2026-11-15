@@ -669,7 +669,7 @@ test('auction-house buttons open all main tabs without slash-command registratio
     reset(); M.history = {}; bagInfo = {itemID = 101, hyperlink = 'item:101'}; setupItem(101, 2, 4, 10)
     check(not SlashCmdList.FOREVERAUCTION); check(not SLASH_FOREVERAUCTION1); check(not SLASH_FOREVERAUCTION2)
     A.OpenSuite('Home')
-    for _, tab in ipairs({'Home', 'Scan', 'Shopping', 'Selling', 'My Auctions', 'Disenchant', 'Materials', 'Deals', 'Crafting', 'Ledger', 'Settings', 'History'}) do
+    for _, tab in ipairs({'Home', 'Shopping', 'Selling', 'My Auctions', 'Disenchant', 'Materials', 'Deals', 'Crafting', 'Ledger', 'Settings', 'History'}) do
         A.suite.tabs[tab].scripts.OnClick(); eq(A.suite.tab, tab=='Crafting' and 'Profession' or tab); check(A.suite:IsShown()); A.RefreshSuite()
     end
     eq(A.suite.tab, 'History'); SlashCmdList.FOREVERDISENCHANT(''); eq(A.suite.tab, 'Disenchant')
@@ -820,8 +820,8 @@ test('scan progress reports unknown catalogue totals and measured query completi
     eq(A.Scanner:Progress(), 1)
 end)
 test('saved-scan failures and material selection remain visible during refresh', function()
-    reset(); A.OpenSuite('Scan'); A.suite.scanMode.scripts.OnClick(); chooseMenu('Load complete scan')
-    check(A.suite.status:GetText():find('No compatible complete scan', 1, true))
+    reset(); A.OpenSuite('Settings'); A.suite.scanMode.scripts.OnClick(); chooseMenu('Load complete scan')
+    check(A.suite.settingsStatus:GetText():find('No compatible complete scan', 1, true))
     A.OpenSuite('Materials')
     local display = A.suite.rows[1]; local id = display.data.key.itemID
     display.scripts.OnClick(display); eq(A.suite.capID:GetText(), tostring(id))
@@ -877,7 +877,7 @@ test('explicit targeted scans retain every catalogue row but query only DE gear 
     local herbSaved = A.FilterSnapshot('2447')[1]
     eq(herbSaved.browsePrice, 70); check(not herbSaved.checked); check(not herbSaved.price)
     check(A.db.scans[M.scope])
-    A.OpenSuite('Scan'); A.suite.scanMode.scripts.OnClick(A.suite.scanMode)
+    A.OpenSuite('Settings'); A.suite.scanMode.scripts.OnClick(A.suite.scanMode)
     chooseMenu('Scan: Bulk');eq(A.scanMode, 'bulk'); A.suite.scanMode.scripts.OnClick(A.suite.scanMode);chooseMenu('Scan: Exhaustive'); eq(A.scanMode, 'detailed')
     A.suite.scanMode.scripts.OnClick(A.suite.scanMode);chooseMenu('Scan: Market'); check(not A.scanMode)
 end)
@@ -1207,6 +1207,7 @@ assert(loadfile('tests/craft_de_filters.lua'))(featureHarness)
 assert(loadfile('tests/crafting_filters.lua'))(featureHarness)
 assert(loadfile('tests/own_skill_filters.lua'))(featureHarness)
 assert(loadfile('tests/dropdowns.lua'))(featureHarness)
+assert(loadfile('tests/market_navigation.lua'))(featureHarness)
 assert(loadfile('tests/craft_consistency.lua'))(featureHarness)
 assert(loadfile('tests/craft_shopping.lua'))(featureHarness)
 assert(loadfile('tests/craft_material_limits.lua'))(featureHarness)

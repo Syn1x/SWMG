@@ -33,12 +33,17 @@ local function complete(respond)
     error('Candidate scan did not finish: '..tostring(S.run and S.run.phase))
 end
 
-test('market Home action is summary-only even after an advanced scan mode was selected',function()
-    reset();F.enableBulk();A.OpenSuite('Home');A.scanMode='bulk'
-    A.suite.updateMarket.scripts.OnClick();eq(S.run.method,'summary');check(not S.run.useBulk);T.tick();eq(count('browse'),1)
-    F.browse({},true);T.event('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED');T.tick();eq(count('bulk'),0);eq(count('search'),0)
-    A.scanMode=nil;A.OpenSuite('Scan');eq(A.suite.scanMode:GetText(),'Scan: Market')
-    A.suite.updateMarket.scripts.OnClick();eq(S.run.method,'summary')
+test('market updates use the Settings scan mode on Home and keep that page open',function()
+    for _,choice in ipairs({'Scan: Market','Scan: Bulk','Scan: Exhaustive'})do
+        reset();F.enableBulk();A.OpenSuite('Settings')
+        A.suite.scanMode.scripts.OnClick();if choice=='Scan: Market' then A.CloseActionMenu()else T.choose(choice)end
+        local expected=choice=='Scan: Bulk' and 'bulk' or choice=='Scan: Exhaustive' and 'detailed' or 'summary'
+        A.InitFeatures();eq(A.scanMode or 'summary',expected)
+        A.OpenSuite('Home');local requests=#T.calls()
+        A.suite.updateMarket.scripts.OnClick();eq(S.run.method,expected=='bulk' and 'targeted' or expected);eq(A.suite.tab,'Home')
+        eq(S.run.useBulk,expected=='bulk');eq(#T.calls(),requests)
+        T.tick();eq(count('browse'),1);S:Stop('test')
+    end
 end)
 
 test('DE candidates reuse the saved catalogue and refresh materials before profitable gear only',function()

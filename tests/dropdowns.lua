@@ -44,7 +44,7 @@ test('recipe and craft DE dropdowns jump directly to any access mode without cha
 end)
 
 test('scan and posting dropdowns change settings only and preserve busy transaction guards',function()
-    reset();A.OpenSuite('Scan');local f=A.suite
+    reset();A.OpenSuite('Settings');local f=A.suite
     f.scanMode.scripts.OnClick();check(not A.scanMode);choose('Scan: Exhaustive');eq(A.scanMode,'detailed');check(not A.Scanner:Busy())
     f.scanMode.scripts.OnClick();choose('Scan: Market');check(not A.scanMode);check(not f.scanMode.faMenuAbove)
     A.OpenSuite('Selling');f.durationIndex=2;f.duration.scripts.OnClick();eq(f.durationIndex,2)

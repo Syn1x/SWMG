@@ -220,9 +220,11 @@ end
 function A.UpdateEntireMarket()
     if not M:Ready() then return false end
     A.listRefreshStatus=nil
-    A.Scanner:Start(A.suite and A.suite.tab=='Scan' and A.scanMode or nil)
-    if A.Scanner:Busy() then A.OpenSuite('Scan');return true end
-    return false
+    A.Scanner:Start(A.scanMode)
+    -- Do not navigate away or reset page drafts just to show scan progress.
+    local started=A.Scanner:Busy()
+    if A.suite then A.RefreshSuite() end
+    return started
 end
 function A.UpdateListRefreshButton()
     local f=A.suite;if not f or not f.refreshList then return end

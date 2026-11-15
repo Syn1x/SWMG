@@ -142,7 +142,7 @@ test('Update market is the explicit shared full-scan action and offline crafting
     reset();recipe(1,101);seed();A.OpenSuite('Crafting');local calls=#T.calls()
     A.ahOpen=false;A.RefreshSuite();check(not A.suite.updateMarket.enabled);check(not A.suite.craftPriceAll.enabled)
     A.suite.craftFind.scripts.OnClick();eq(#A.suite.data,1);eq(#T.calls(),calls)
-    A.ahOpen=true;A.RefreshSuite();A.suite.updateMarket.scripts.OnClick();check(S:Busy());eq(S.run.method,'summary');eq(A.suite.tab,'Scan')
+    A.ahOpen=true;A.RefreshSuite();A.suite.updateMarket.scripts.OnClick();check(S:Busy());eq(S.run.method,'summary');eq(A.suite.tab,'Crafting')
     T.tick();eq(T.calls()[#T.calls()].name,'browse');S:Stop('test')
 end)
 

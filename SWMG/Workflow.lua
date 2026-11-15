@@ -1,6 +1,7 @@
 local _, A = ...
 local M = A.Market
-A.WorkflowParents = {Workbench = "Disenchant", Performance = "Ledger", ProfitLoss = "Ledger", Diagnostics = "Settings", Profession = "Crafting", VendorFlips = "Deals"}
+-- Scan is an internal saved-snapshot viewer, reached through History, not a navigation tab.
+A.WorkflowParents = {Scan = "History", Workbench = "Disenchant", Performance = "Ledger", ProfitLoss = "Ledger", Diagnostics = "Settings", Profession = "Crafting", VendorFlips = "Deals"}
 local function net(gross) return gross and math.floor(gross * (1 - A.db.settings.cut / 100) * (1 - A.db.settings.haircut / 100)) end
 function A.IsProtected(key) return key and A.FeatureState().protected[A.Key(key)] == true end
 function A.SetProtected(key, value)

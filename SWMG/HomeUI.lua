@@ -46,7 +46,7 @@ function A.BuildHomeUI(f)
     local p=f.panels.Home;local v={};f.home=v
     large(label(p,"Your auction day",24,-66,680,28,gold),22)
     v.cards={}
-    for i,c in ipairs({{"Today's realized profit","ProfitLoss"},{"Market variants","Scan"},{"Selling queue","SellQueue"},{"Profitable recipes","Crafting"}}) do
+    for i,c in ipairs({{"Today's realized profit","ProfitLoss"},{"Market variants","Shopping"},{"Selling queue","SellQueue"},{"Profitable recipes","Crafting"}}) do
         local card=surface(p,24+(i-1)*262,-151,246,88)
         card.title=label(card,c[1],14,-10,222,20,muted);card.value=label(card,"Preparing...",14,-33,222,25,gold);card.note=label(card,"",14,-62,222,20,muted)
         large(card.value,22)

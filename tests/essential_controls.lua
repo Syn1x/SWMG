@@ -14,7 +14,7 @@ end
 test('essential AH tabs retain every secondary destination through More without queries',function()
     reset();A.OpenSuite('Home');local f=A.suite;local count=0
     for name,tab in pairs(f.tabs)do if tab:IsShown()then count=count+1;check(not f.secondaryTabs[name])end end
-    eq(count,6);check(f.moreTabs:IsShown());check(not f.tabs.Disenchant:IsShown())
+    eq(count,5);check(not f.tabs.Scan);check(f.moreTabs:IsShown());check(not f.tabs.Disenchant:IsShown())
     for _,name in ipairs({'Materials','History','Deals','Ledger','Settings'})do
         A.OpenSuite('Home');check(not f.tabs[name]:IsShown());f.moreTabs.scripts.OnClick();choose(name)
         eq(f.tab,name);check(not A.actionMenu);eq(f.moreTabs:GetText(),name..' +')

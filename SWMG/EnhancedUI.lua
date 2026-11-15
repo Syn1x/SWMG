@@ -205,7 +205,7 @@ function A.FeatureTabData(tab)
             local rows,summary,pending=A.VendorBargainRows()
             return rows,{"Item","Stock","Saved ask","Vendor / item","Profit / item"},pending and "Comparing saved prices with vendor values locally..."
                 or summary.loading>0 and "Some vendor values are loading. Recalculate after item data arrives."
-                or "No saved asks below known vendor values. Update market on Scan when needed."
+                or "No saved asks below known vendor values. Use Update market when needed."
         end
         local rows = A.FindDeals()
         return rows, {"Deal / item", "Need", "Unit ask", "Discount", A.ActionText.search}, (A.dealJob or A.HistoryPending()) and "Analyzing saved market deals..." or "Create a saved search below. Deals need at least three observed days and a unit quote under 24 hours old."
@@ -729,6 +729,9 @@ function A.BuildEnhancedUI(f, columns)
     end)
     A.RegisterSuiteBuilder(f,"Settings",function() A.BuildSettingsUI(f) end)
 end
+local function scanOptionsBusy()
+    return A.Scanner:Busy() or M:Busy() or M.pending or A.cancelUndercutBatch or A.loadJob
+end
 function A.BuildSettingsUI(f)
     local p = f.panels.Settings
     A.TextRole(label(p, "Preferences", 25, -70, 1000, 28),"title")
@@ -759,6 +762,32 @@ function A.BuildSettingsUI(f)
     A.MarkDropdown(f.saleChatWindow, true)
     A.HelpTip(f.saleChatWindow, function() return "Sale alerts: " .. select(2, A.SaleChatWindow()) end,
         "Choose an existing chat window for sale alerts. Saved per character. If that tab is closed, alerts use the default chat window. Other SWMG messages keep their usual destination.")
+    A.TextRole(label(p, "Market scans",25,-345,490,22),"heading")
+    f.scanMode = button(p, A.Scanner:ModeLabel(A.scanMode), 555, -342, 490, function()
+        local current=A.scanMode;if current=="summary" then current=nil end
+        local entries={}
+        local busy=scanOptionsBusy()
+        for _,choice in ipairs({{text=A.Scanner:ModeLabel()},{text=A.Scanner:ModeLabel("bulk"),value="bulk"},
+            {text=A.Scanner:ModeLabel("detailed"),value="detailed"}})do
+            local value=choice.value
+            entries[#entries+1]={text=choice.text,selected=current==value,disabled=busy,action=function()
+                if scanOptionsBusy() then return end
+                A.scanMode=value;A.SaveViewChoice("scanMode",value);A.RefreshSuite()
+            end}
+        end
+        entries[#entries+1]={text="Load complete scan",disabled=busy,action=function()
+            if scanOptionsBusy() then return end
+            if A.LoadScan() then
+                f.settingsStatus:SetText("Last complete saved scan selected. Browse saved prices in Shopping or snapshots in More > History.")
+            else
+                f.settingsStatus:SetText("No compatible complete scan saved for this character, or a task is busy.")
+            end
+            A.RefreshSuite()
+        end}
+        A.ToggleActionMenu(p,f.scanMode,entries,"ForeverScanChoices")
+    end)
+    A.MarkDropdown(f.scanMode)
+    A.HelpTip(f.scanMode,"Scan options",function() return A.Scanner:ModeDescription(A.scanMode).."\nApplies to Update market on every page. Changing the mode does not start a scan. Load complete scan restores the last complete saved snapshot locally; it does not query the AH or change pages." end)
     local fields = {{"uiScale", "UI scale (%)", 100,"70-100%. Resize the pop-out window for more space."},
         {"glowSpeed", "Glow speed (%)", 100,"25-300%. Controls the tab and progress-bar animation speed."},
         {"glowBrightness", "Glow brightness (%)", 100,"10-100%. Controls the satin RGB on tabs and progress bars."},
@@ -789,6 +818,9 @@ end
 function A.RefreshSettings()
     local f = A.suite; if not f or not f.optionButtons then return end
     for key, btn in pairs(f.optionButtons) do btn:SetText((A.Option(key) and "ON  " or "OFF  ") .. btn.optionTitle) end
+    if f.scanMode then
+        f.scanMode:SetText(A.Scanner:ModeLabel(A.scanMode));f.scanMode:SetEnabled(not scanOptionsBusy())
+    end
     if f.saleChatWindow then f.saleChatWindow:SetText("Sale alerts: " .. select(2, A.SaleChatWindow())) end
     f.settingsBudget:SetText("Spent this session: " .. A.MoneyText(A.budgetSpent or 0,"cost") .. " | Budget: " .. (A.Option("budget") == 0 and "Unlimited" or A.MoneyText(A.Option("budget"),"cost")))
 end

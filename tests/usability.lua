@@ -79,8 +79,8 @@ test('report ranges and selling queue filters use explicit choices without aucti
     eq(q.filterButton:GetText(),'Needs price');eq(#T.calls(),0);check(not M.pending)
 end)
 test('scan recovery stays local and delayed scan-mode menu actions respect busy work',function()
-    reset();A.OpenSuite('Scan');local f=A.suite
+    reset();A.OpenSuite('Settings');local f=A.suite
     f.scanMode.scripts.OnClick();local choice=option('Scan: Exhaustive');M.job={};choice.scripts.OnClick(choice);check(not A.scanMode)
-    M.job=nil;f.scanMode.scripts.OnClick();T.choose('Load complete scan');check(f.status:GetText():find('No compatible complete scan',1,true));eq(#T.calls(),0)
+    M.job=nil;f.scanMode.scripts.OnClick();T.choose('Load complete scan');check(f.settingsStatus:GetText():find('No compatible complete scan',1,true));eq(#T.calls(),0)
 end)
 reset()
