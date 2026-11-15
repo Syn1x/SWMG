@@ -8,6 +8,18 @@ end
 function A.RepostEntry(id)
     for _,e in ipairs(A.RepostQueue())do if e.id==id then return e end end
 end
+function M:RemoveCancelledAuction(id)
+    -- Receipt-backed removal keeps other rows and their undercut checks
+    -- intact, even when the client's owned-auction cache updates later.
+    for i=#self.owned,1,-1 do
+        local row=self.owned[i]
+        if row.auctionID==id then
+            row.cancelled,row.check,row.undercut=true,"Cancelled",false
+            table.remove(self.owned,i)
+        end
+    end
+    if A.suite and A.suite.selected and A.suite.selected.auctionID==id then A.suite.selected=nil end
+end
 function M:OwnedAuction(id)
     for i=1,AH.GetNumOwnedAuctions()do local r=AH.GetOwnedAuctionInfo(i);if r and r.auctionID==id then return r end end
 end
@@ -236,8 +248,6 @@ function A.UndercutCancellationCompleted(p)
     local q=p.cancelBatch
     q.confirmed=q.confirmed+1;q.index=q.index+1
     p.row.source.cancelled=true;p.row.source.check="Cancelled";p.row.source.undercut=false
-    for i=#M.owned,1,-1 do if M.owned[i].auctionID==p.row.auctionID then table.remove(M.owned,i)end end
-    if A.suite and A.suite.selected and A.suite.selected.auctionID==p.row.auctionID then A.suite.selected=nil end
     if A.cancelUndercutBatch~=q then M:Status("Cancellation confirmed. Batch stopped; collect returns from your mailbox.")
     elseif q.index>#q.entries then
         A.StopUndercutCancellation();M:Status("Cancelled all "..q.confirmed.." checked undercut auctions. Collect returns from your mailbox.")

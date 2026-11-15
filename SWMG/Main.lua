@@ -166,15 +166,18 @@ local tradeReceipts={COMMODITY_PURCHASE_SUCCEEDED=true,AUCTION_HOUSE_AUCTION_CRE
     AUCTION_CANCELED=true,AUCTION_HOUSE_PURCHASE_COMPLETED=true,ITEM_PURCHASED=true,CHAT_MSG_SYSTEM=true}
 frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
     if event == "AUCTION_HOUSE_SHOW_NOTIFICATION" then
-        if A.db then A.AuctionSaleAlert(event, arg, arg2) end
+        if A.db then
+            A.Market:TradeEvent(event,arg,arg2)
+            A.AuctionSaleAlert(event,arg,arg2)
+        end
         return
     end
-    if event == "CHAT_MSG_SYSTEM" and A.db then A.AuctionSaleAlert(event, arg) end
     A.uiRevision=(A.uiRevision or 0)+1
     -- Confirm accounting before optional profession/mail observers or UI
     -- redraws can throw and discard this one-time server receipt.
     local receipt=A.db and tradeReceipts[event]
     if receipt then A.Market:TradeEvent(event,arg,arg2) end
+    if event == "CHAT_MSG_SYSTEM" and A.db then A.AuctionSaleAlert(event,arg) end
     if A.db then A.Mailbox:Event(event, arg2) end
     if A.db and A.Market.scope then A.Profession:Event(event, arg, arg2, arg3) end
     if A.db and A.LearningEvent then A.LearningEvent(event, arg, arg2, arg3) end

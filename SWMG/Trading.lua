@@ -394,11 +394,17 @@ function M:TradeEvent(event, arg, message)
     local p = self.pending
     if event == "COMMODITY_PRICE_UPDATED" then self:CommodityQuote(arg, message); return end
     if not p then return end
-    -- Forever can acknowledge a player cancellation with ID 0. Associate
-    -- that sentinel only with our single submitted cancellation, never a
-    -- review or another purchase/post. Exact-ID receipts remain supported.
-    local cancelled=event=="AUCTION_CANCELED" and p.kind=="cancel" and p.state=="waiting"
-        and (arg==p.row.auctionID or arg==0 and p.action=="CancelAuction" and p.call and p.call.action=="CancelAuction")
+    -- Depending on the client, cancellation acknowledgement arrives as an
+    -- auction ID, the zero-ID sentinel, or the explicit AuctionRemoved notice.
+    -- Generic notices belong only to our one submitted cancellation, never
+    -- an unsent review, a purchase, or a sold/expired auction notification.
+    local cancelSent=p.action=="CancelAuction" and p.call and p.call.action=="CancelAuction"
+    local notifications=Enum and Enum.AuctionHouseNotification
+    local removed=event=="CHAT_MSG_SYSTEM" and type(ERR_AUCTION_REMOVED)=="string" and arg==ERR_AUCTION_REMOVED
+        or event=="AUCTION_HOUSE_SHOW_NOTIFICATION" and notifications and notifications.AuctionRemoved~=nil
+            and arg==notifications.AuctionRemoved
+    local cancelled=p.kind=="cancel" and p.state=="waiting"
+        and (event=="AUCTION_CANCELED" and (arg==p.row.auctionID or arg==0 and cancelSent) or removed and cancelSent)
     -- Forever's buyout path can use the localized bid acknowledgement. Only
     -- the one submitted PlaceBid buyout may consume this generic receipt.
     local buyout=event=="CHAT_MSG_SYSTEM" and type(ERR_AUCTION_BID_PLACED)=="string" and arg==ERR_AUCTION_BID_PLACED
@@ -415,6 +421,7 @@ function M:TradeEvent(event, arg, message)
         -- Don't cancel a completed commodity purchase while clearing local state.
         callState(p,"Confirmed",event)
         self.pending = nil
+        if cancelled then self:RemoveCancelledAuction(p.row.auctionID) end
         A.TradeProgressConfirmed(p)
         if A.RecordTrade then A.RecordTrade(p, arg) end
         A.FinishQueuedSale(p)
@@ -422,7 +429,8 @@ function M:TradeEvent(event, arg, message)
         self.serial = self.serial + 1
         if A.HideReview then A.HideReview() end
         if p.cancelBatch then A.UndercutCancellationCompleted(p);return end
-        self:Status("Server confirmed the action. Refresh this view before the next transaction.")
+        self:Status(cancelled and "Cancellation confirmed. Collect returns from your mailbox."
+            or "Server confirmed the action. Refresh this view before the next transaction.")
         if A.AfterTrade and (A.ahOpen or p.craftOrder) then A.AfterTrade(p.kind, p) end
     elseif event == "AUCTION_HOUSE_SHOW_ERROR" and (p.state == "waiting" or p.state == "quote") then
         local errorText = AuctionHouseUtil and AuctionHouseUtil.GetErrorText and AuctionHouseUtil.GetErrorText(arg)

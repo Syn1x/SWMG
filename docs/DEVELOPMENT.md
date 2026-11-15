@@ -104,6 +104,8 @@ Keep final counts visible through local refreshes and tab changes while allowing
 
 Run Market:TradeTick before optional background work in the main update loop. Cancellation requests check server throttle readiness before entering the waiting state and expire after 15 seconds without a matched receipt. Timeout recovery releases the UI and reports an unconfirmed action; it must not retry, infer success or record a ledger entry. Do not wrap protected auction calls in pcall or move them into a timer. Attribute another addon's blocked-action event only when it matches the API currently executing synchronously in our own call.
 
+Cancellation receipts include AUCTION_CANCELED (exact ID or the zero-ID sentinel), AUCTION_HOUSE_SHOW_NOTIFICATION with Enum.AuctionHouseNotification.AuctionRemoved, and CHAT_MSG_SYSTEM with ERR_AUCTION_REMOVED. Generic removal notices require one waiting CancelAuction call. Dispatch these before optional chat observers; sold/expired notices and disappearance from owned results are not cancellation receipts. Remove the confirmed auction ID from the existing owned list before UI refresh, preserving remaining rows and undercut checks. Single cancellations must not clear and re-query that list merely to remove their confirmed row.
+
 ## Action wording
 
 Use A.ActionText for shared action labels. Check prices requests a selected-item or recipe quote; View listings opens the listing comparison; Search filters or searches the current view. Keep Refresh list for the current list, Update market for the full market scan and Recalculate for local saved-data calculations.

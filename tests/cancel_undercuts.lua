@@ -418,3 +418,113 @@ test('a throttle change at batch submission leaves Cancel next available for a n
         eq(A.cancelUndercutBatch.confirmed,1)
     end)
 end)
+
+local function removalNotices(fn)
+    local enum,removed=Enum.AuctionHouseNotification,ERR_AUCTION_REMOVED
+    Enum.AuctionHouseNotification={AuctionRemoved=1,AuctionSold=4,AuctionWon=2,AuctionExpired=5}
+    ERR_AUCTION_REMOVED='Test localized auction removed.'
+    local function notify()T.event('AUCTION_HOUSE_SHOW_NOTIFICATION',Enum.AuctionHouseNotification.AuctionRemoved)end
+    local function chat()T.event('CHAT_MSG_SYSTEM',ERR_AUCTION_REMOVED)end
+    local ok,why=xpcall(function()fn(notify,chat)end,debug.traceback)
+    Enum.AuctionHouseNotification,ERR_AUCTION_REMOVED=enum,removed
+    check(ok,why)
+end
+
+test('single cancellation accepts removal notices and immediately removes only the confirmed listing',function()
+    for _,source in ipairs({'notification','chat','exact','zero'})do
+        fixture(3,function(w)removalNotices(function(notify,chat)
+            local row,other=M.owned[1],M.owned[2];local owned=M.owned
+            A.SelectItemRow(row);M:PrepareCancel(row);click(A.suite.review.confirm.scripts.OnClick)
+            -- The native owned cache may still include the just-cancelled row.
+            if source=='notification'then notify()elseif source=='chat'then chat()
+            else T.event('AUCTION_CANCELED',source=='exact' and 1 or 0)end
+            check(not M.pending);eq(M.lastTradeCall.state,'Confirmed');eq(#M.owned,2)
+            eq(M.owned,owned);eq(M.owned[1],other);eq(other.check,'Undercut');check(other.undercut)
+            check(not A.suite.selected);eq(#A.suite.data,2);check(not M:Busy())
+            eq(#A.FeatureState().ledger,1);eq(A.FeatureState().ledger[1].kind,'Cancellation')
+            T.tick(16);eq(#T.calls(),1);eq(#w.sent,1)
+            check(not A.suite.status:GetText():find('Not confirmed',1,true))
+        end)end)
+    end
+end)
+
+test('duplicate cancellation receipt formats record and remove an auction only once',function()
+    fixture(2,function(w)removalNotices(function(notify,chat)
+        M:PrepareCancel(M.owned[1]);click(A.suite.review.confirm.scripts.OnClick)
+        notify();chat();T.event('AUCTION_CANCELED',0);T.event('AUCTION_CANCELED',1);notify()
+        eq(#A.FeatureState().ledger,1);eq(#M.owned,1);eq(M.owned[1].auctionID,2)
+        eq(#w.sent,1);eq(#T.calls(),1);check(not M.pending);check(not M:Busy())
+    end)end)
+end)
+
+test('removal notices cannot confirm unsent reviews purchases postings sales or unrelated chat',function()
+    fixture(2,function(w)removalNotices(function(notify,chat)
+        M:PrepareCancel(M.owned[1]);local p=M.pending
+        notify();chat();eq(M.pending,p);eq(#M.owned,2);eq(#w.sent,0)
+        p.state='waiting';notify();chat();eq(M.pending,p)
+        p.state='review';click(A.suite.review.confirm.scripts.OnClick)
+        for _,kind in ipairs({2,4,5,999})do T.event('AUCTION_HOUSE_SHOW_NOTIFICATION',kind,'Another item')end
+        T.event('AUCTION_HOUSE_SHOW_NOTIFICATION');T.event('CHAT_MSG_SYSTEM','Unrelated message')
+        eq(M.pending,p);eq(#A.FeatureState().ledger,0)
+        for _,kind in ipairs({'item','commodity','post'})do
+            p.kind=kind;notify();chat();eq(M.pending,p)
+        end
+        p.kind='cancel';local notification=Enum.AuctionHouseNotification
+        Enum.AuctionHouseNotification=nil;T.event('AUCTION_HOUSE_SHOW_NOTIFICATION',1);eq(M.pending,p)
+        Enum.AuctionHouseNotification=notification
+        notify();check(not M.pending);eq(#A.FeatureState().ledger,1)
+    end)end)
+end)
+
+test('removal notices advance a cancellation batch and its repost entries without another query or submission',function()
+    fixture(3,function(w)removalNotices(function(notify,chat)
+        A.QueueUndercuts();start();local batch=A.cancelUndercutBatch
+        for id=1,3 do
+            table.remove(w.live,1)
+            if id%2==1 then notify()else chat()end
+            eq(batch.confirmed,id);eq(#M.owned,3-id);eq(A.RepostQueue()[id].stage,'Collect return')
+            check(not M.pending);eq(#w.sent,id);eq(#T.calls(),id)
+            if id<3 then
+                T.tick(1);check(A.suite.cancelUndercuts.enabled);eq(#w.sent,id)
+                click(A.suite.cancelUndercuts.scripts.OnClick)
+            end
+        end
+        check(not A.cancelUndercutBatch);eq(#A.FeatureState().ledger,3)
+    end)end)
+end)
+
+test('synchronous removal notices preserve confirmation and remove the selected listing before the API returns',function()
+    fixture(1,function(w)removalNotices(function(notify)
+        local cancel=AH.CancelAuction
+        AH.CancelAuction=function(id)cancel(id);notify()end
+        A.SelectItemRow(M.owned[1]);M:PrepareCancel(M.owned[1]);click(A.suite.review.confirm.scripts.OnClick)
+        check(not M.pending and not A.suite.selected);eq(#M.owned,0);eq(#A.suite.data,0)
+        eq(M.lastTradeCall.state,'Confirmed');eq(#A.FeatureState().ledger,1)
+        check(not A.suite.review:IsShown());eq(#w.sent,1)
+    end)end)
+end)
+
+test('cancellation receipts update the list before an optional chat observer can fail',function()
+    for _,source in ipairs({'notification','chat'})do
+        fixture(1,function(w)removalNotices(function(notify,chat)
+            M:PrepareCancel(M.owned[1]);click(A.suite.review.confirm.scripts.OnClick)
+            local alert=A.AuctionSaleAlert
+            A.AuctionSaleAlert=function()error('Simulated optional sale alert error')end
+            local ok,why=pcall(source=='notification' and notify or chat)
+            A.AuctionSaleAlert=alert
+            check(not ok and tostring(why):find('Simulated optional sale alert error',1,true))
+            check(not M.pending);eq(#M.owned,0);eq(#A.suite.data,0)
+            eq(M.lastTradeCall.state,'Confirmed');eq(#A.FeatureState().ledger,1);eq(#w.sent,1)
+        end)end)
+    end
+end)
+
+test('a disappeared owned row alone never confirms a cancellation and late notices cannot revive a timeout',function()
+    fixture(1,function(w)removalNotices(function(notify,chat)
+        M:PrepareCancel(M.owned[1]);click(A.suite.review.confirm.scripts.OnClick)
+        w.live={};T.event('OWNED_AUCTIONS_UPDATED');check(M.pending);eq(#A.FeatureState().ledger,0)
+        T.tick(16);check(not M.pending);eq(#A.FeatureState().ledger,0)
+        notify();chat();eq(#A.FeatureState().ledger,0);eq(M.lastTradeCall.state,'Not confirmed')
+        eq(#w.sent,1)
+    end)end)
+end)

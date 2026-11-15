@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.119-alpha
+
+- Recognize the auction-house AuctionRemoved notification and localized auction-removal chat message for a submitted cancellation, alongside auction-ID receipts.
+- Remove confirmed cancellations from the Auctions list immediately, retaining other listings and their undercut checks without an extra owned-auction query.
+- Apply the same receipt handling to single cancellations, undercut batches and repost queues; duplicate notices cannot record the completed action again.
+- Process cancellation acknowledgements before optional chat alerts. Sold, expired and unrelated notifications never confirm a cancellation.
+- Added regression coverage for alternate and synchronous receipts, list updates, duplicate notices, observer errors and unconfirmed timeouts.
+
 ## 0.9.118-alpha
 
 - Check server readiness before submitting single-auction cancellations; a busy server leaves the review available for another click.

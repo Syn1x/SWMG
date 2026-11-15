@@ -249,8 +249,9 @@ function A.AfterTrade(kind, trade)
         if trade and trade.queueID then A.NextSellItem() end
         -- The receipt can precede the bag update. Reconcile again after it settles.
         M.bagsDirty = true
-    elseif kind == "cancel" then M:LoadOwned(false)
-    else M.rows, M.result = {}, nil end
+    -- Confirmed cancellations already remove their exact row in Trading.
+    -- Keep the remaining checks visible without a redundant owned query.
+    elseif kind ~= "cancel" then M.rows, M.result = {}, nil end
     A.RefreshSuite()
 end
 -- Register lightweight page factories; controls are created once on first use.
