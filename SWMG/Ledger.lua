@@ -9,6 +9,40 @@ function A.AddLedger(entry)
 end
 -- Live sale notices are informational only. Settled mail remains the source
 -- of truth for proceeds, quantities and realized profit.
+local function chatWindowLimit()
+    local constants = Constants and Constants.ChatFrameConstants
+    local count = tonumber(NUM_CHAT_WINDOWS or constants and constants.MaxChatWindows) or 10
+    return count == count and math.max(0, math.min(50, math.floor(count))) or 10
+end
+local function saleChatFrame(id)
+    if type(id) ~= "number" or id ~= id or id < 1 or id > chatWindowLimit() or id ~= math.floor(id) then return end
+    local frame = _G["ChatFrame" .. id]
+    if not frame or type(frame.AddMessage) ~= "function" or frame.isTemporary or type(GetChatWindowInfo) ~= "function" then return end
+    local name, _, _, _, _, _, shown, _, docked = GetChatWindowInfo(id)
+    local function active(value) return value == true or type(value) == "number" and value > 0 end
+    -- Docked tabs remain valid even when another tab is selected.
+    if type(name) ~= "string" or name:match("^%s*$")
+        or not (active(shown) or active(docked) or active(frame.isDocked)) then return end
+    return frame, name .. " (" .. id .. ")"
+end
+function A.SaleChatChoices()
+    local choices = {{value = 0, text = "Default chat"}}
+    for id = 1, chatWindowLimit() do
+        local frame, name = saleChatFrame(id)
+        if frame then choices[#choices + 1] = {value = id, text = name} end
+    end
+    return choices
+end
+function A.SaleChatWindow()
+    local id = A.ViewChoice("saleChatWindow", 0)
+    if id ~= 0 then
+        local frame, name = saleChatFrame(id)
+        if frame then return frame, name end
+        return DEFAULT_CHAT_FRAME, "Default chat (selected tab unavailable)"
+    end
+    return DEFAULT_CHAT_FRAME, "Default chat"
+end
+
 local saleFormat, salePattern
 local function saleFromSystem(message)
     local format = ERR_AUCTION_SOLD_S
@@ -52,7 +86,7 @@ function A.AuctionSaleAlert(event, arg, item)
     end
     if #receipts >= 64 then table.remove(receipts, 1) end
     receipts[#receipts + 1] = {name = name, event = event, at = now}
-    A.Print("|cff5fe3a1Sold:|r " .. item)
+    A.Print("|cff5fe3a1Sold:|r " .. item, A.SaleChatWindow())
 end
 
 function A.CostLots(key, quantity, consume)

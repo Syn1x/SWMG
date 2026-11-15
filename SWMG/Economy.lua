@@ -48,6 +48,7 @@ local function reportScope(value)
         or type(value)=="string" and A.db.features and A.db.features[value]~=nil
 end
 local viewChoices={
+    saleChatWindow=function(value)return type(value)=="number" and value==value and value>=0 and value<=50 and value==math.floor(value)end,
     scanMode={summary=true,bulk=true,detailed=true},craftDEAccess={["All recipes"]=true,["This character"]=true,["Known alts"]=true},
     recipeMode={All=true,Learned=true,Missing=true,Favorites=true},workbenchMode={bags=true,results=true},
     salesView={[true]=true,[false]=true},historyBasis={unit=true,starting=true},historyPartial={[true]=true,[false]=true},

@@ -116,4 +116,110 @@ test("reading and rereading settled sale mail never repeats live sale chat alert
     end)
 end)
 
+local function chatFixture(run)
+    fixture(function(messages)
+        local names = {"GetChatWindowInfo", "NUM_CHAT_WINDOWS"}
+        for i = 1, 6 do names[#names + 1] = "ChatFrame" .. i end
+        local old = {}; for _, name in ipairs(names) do old[name] = _G[name] end
+        local scope = A.Market.scope
+        local windows = {
+            [1] = {name = "General", shown = true},
+            [2] = {name = "Combat Log", shown = true},
+            [3] = {name = "Auctions", shown = false, docked = 1},
+            [4] = {name = "Closed tab", shown = false, docked = 0},
+            [5] = {name = "Whisper", shown = true, temporary = true},
+        }
+        local output = {[1] = messages}
+        NUM_CHAT_WINDOWS = 6
+        for i = 1, 6 do
+            output[i] = output[i] or {}
+            local inbox = output[i]
+            _G["ChatFrame" .. i] = windows[i] and {isTemporary = windows[i].temporary,
+                AddMessage = function(_, text) inbox[#inbox + 1] = text end} or nil
+        end
+        ChatFrame1 = DEFAULT_CHAT_FRAME
+        GetChatWindowInfo = function(id)
+            local w = windows[id]
+            if w then return w.name, 12, 1, 1, 1, 1, w.shown, false, w.docked end
+        end
+        local ok, err = xpcall(function() run(messages, output, windows) end, debug.traceback)
+        A.CloseActionMenu()
+        for _, name in ipairs(names) do _G[name] = old[name] end
+        A.Market.scope = scope; A.InitFeatures()
+        if not ok then error(err) end
+    end)
+end
+
+test("sale chat choices include inactive docked tabs and exclude closed temporary and missing windows", function()
+    chatFixture(function()
+        local choices = A.SaleChatChoices()
+        eq(#choices, 4); eq(choices[1].value, 0); eq(choices[1].text, "Default chat")
+        eq(choices[4].value, 3); eq(choices[4].text, "Auctions (3)")
+        eq(#T.calls(), 0)
+    end)
+end)
+test("sale chat dropdown routes only sale alerts and retains selection after initialization", function()
+    chatFixture(function(messages, output)
+        A.OpenSuite("Settings")
+        local dropdown = A.suite.saleChatWindow
+        check(dropdown and dropdown.faDropdown)
+        dropdown.scripts.OnClick(); T.choose("Auctions (3)")
+        eq(A.ViewChoice("saleChatWindow"), 3)
+        eq(A.suite.saleChatWindow:GetText(), "Sale alerts: Auctions (3)")
+        A.InitFeatures(); eq(A.ViewChoice("saleChatWindow"), 3)
+        modern(); legacy()
+        eq(#output[3], 1); eq(#messages, 0)
+        check(output[3][1]:find(item, 1, true))
+        A.Print("Regular addon message"); eq(#messages, 1); eq(#output[3], 1)
+        eq(#T.calls(), 0)
+        dropdown.scripts.OnClick(); T.choose("Default chat"); modern()
+        eq(#messages, 2); eq(#output[3], 1)
+    end)
+end)
+test("sale chat destination is saved per character instead of changing other characters", function()
+    chatFixture(function(messages, output)
+        local scope = A.Market.scope
+        check(A.SaveViewChoice("saleChatWindow", 3))
+        A.Market.scope = scope .. "-Alt"; A.InitFeatures()
+        eq(A.ViewChoice("saleChatWindow", 0), 0); modern()
+        eq(#messages, 1); eq(#output[3], 0)
+        A.Market.scope = scope; A.InitFeatures(); modern()
+        eq(A.ViewChoice("saleChatWindow"), 3); eq(#output[3], 1)
+    end)
+end)
+test("renamed selected chat windows retain delivery and update their displayed names", function()
+    chatFixture(function(messages, output, windows)
+        check(A.SaveViewChoice("saleChatWindow", 3))
+        windows[3].name = "Sales log"
+        A.OpenSuite("Settings")
+        eq(A.suite.saleChatWindow:GetText(), "Sale alerts: Sales log (3)")
+        modern(); eq(#output[3], 1); eq(#messages, 0)
+    end)
+end)
+test("missing or closed sale chat tabs safely fall back without overwriting the saved selection", function()
+    chatFixture(function(messages, output, windows)
+        A.SaveViewChoice("saleChatWindow", 3)
+        windows[3].docked = 0
+        modern(); eq(#messages, 1); eq(#output[3], 0)
+        A.OpenSuite("Settings"); check(A.suite.saleChatWindow:GetText():find("unavailable", 1, true))
+        windows[3].docked = 1; ChatFrame3 = nil
+        modern(); eq(#messages, 2); eq(A.ViewChoice("saleChatWindow"), 3)
+        ChatFrame3 = {isTemporary = true, AddMessage = function() error("Temporary chat must not receive saved alerts") end}
+        modern(); eq(#messages, 3)
+    end)
+end)
+test("invalid saved sale chat preferences and missing chat APIs fall back to the default window", function()
+    chatFixture(function(messages)
+        for _, value in ipairs({-1, 1.5, 51, math.huge, "3"}) do
+            check(not A.SaveViewChoice("saleChatWindow", value))
+        end
+        A.SaveViewChoice("saleChatWindow", 3)
+        A.FeatureState().filters.views.saleChatWindow = 0/0
+        modern(); eq(#messages, 1)
+        A.SaveViewChoice("saleChatWindow", 3); GetChatWindowInfo = nil
+        eq(#A.SaleChatChoices(), 1); modern(); eq(#messages, 2)
+        eq(#T.calls(), 0)
+    end)
+end)
+
 T.reset()

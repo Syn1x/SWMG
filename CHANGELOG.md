@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.116-alpha3
+
+- Added a Settings dropdown to choose an existing chat window for auction sale alerts.
+- The destination is saved per character, supports inactive docked tabs, and falls back to default chat if the selected window is unavailable.
+
 ## 0.9.116-alpha2
 
 - Added chat alerts for server-confirmed auction sales, including away from the auction house.

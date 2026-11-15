@@ -42,7 +42,7 @@ Disenchant values are probability-weighted estimates. Fees, the price buffer and
 
 History is retained for a rolling three months. Supply charts show observed auction availability, not confirmed sales volume. Realized profit depends on recorded proceeds and known costs; untracked costs cannot establish a reliable realized margin.
 
-Sale chat alerts are enabled by default and work away from the AH while you are online. Toggle them under More -> Settings -> Auction sale chat alerts. They report confirmed sales without estimating proceeds; collecting sale mail does not repeat the alert.
+Sale chat alerts are enabled by default and work away from the AH while you are online. Toggle them under More -> Settings -> Auction sale chat alerts, and use the Sale alerts dropdown to choose the receiving chat window. The destination is saved per character and falls back to default chat if the selected tab is unavailable. They report confirmed sales without estimating proceeds; collecting sale mail does not repeat the alert.
 
 ## Updating and saved data
 

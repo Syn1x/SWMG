@@ -747,6 +747,14 @@ function A.BuildSettingsUI(f)
     end
     A.HelpTip(f.optionButtons.saleAlerts, "Auction sale chat alerts",
         "Prints a chat message when the server confirms a sale while you are online, even away from the auction house. Mail collection does not repeat alerts. Sale amounts and profit come from settled mail.")
+    f.saleChatWindow = button(p, "", 555, -306, 490, function()
+        A.ChoiceMenu(p, f.saleChatWindow, A.SaleChatChoices(), A.ViewChoice("saleChatWindow", 0), function(id)
+            A.SaveViewChoice("saleChatWindow", id); A.RefreshSettings()
+        end, "ForeverSaleChatChoices")
+    end)
+    A.MarkDropdown(f.saleChatWindow, true)
+    A.HelpTip(f.saleChatWindow, function() return "Sale alerts: " .. select(2, A.SaleChatWindow()) end,
+        "Choose an existing chat window for sale alerts. Saved per character. If that tab is closed, alerts use the default chat window. Other SWMG messages keep their usual destination.")
     local fields = {{"uiScale", "UI scale (%)", 100,"70-100%. Resize the pop-out window for more space."},
         {"glowSpeed", "Glow speed (%)", 100,"25-300%. Controls the tab and progress-bar animation speed."},
         {"glowBrightness", "Glow brightness (%)", 100,"10-100%. Controls the satin RGB on tabs and progress bars."},
@@ -777,5 +785,6 @@ end
 function A.RefreshSettings()
     local f = A.suite; if not f or not f.optionButtons then return end
     for key, btn in pairs(f.optionButtons) do btn:SetText((A.Option(key) and "ON  " or "OFF  ") .. btn.optionTitle) end
+    if f.saleChatWindow then f.saleChatWindow:SetText("Sale alerts: " .. select(2, A.SaleChatWindow())) end
     f.settingsBudget:SetText("Spent this session: " .. A.MoneyText(A.budgetSpent or 0,"cost") .. " | Budget: " .. (A.Option("budget") == 0 and "Unlimited" or A.MoneyText(A.Option("budget"),"cost")))
 end

@@ -2,8 +2,8 @@ local addonName, A = ...
 A.rows, A.offers, A.prices, A.marketSnapshot = {}, {}, {}, {}
 A.sortField, A.offset = "profit", 0
 
-function A.Print(message)
-    DEFAULT_CHAT_FRAME:AddMessage("|cff8be9dfShadow Wizard Money Gang:|r " .. message)
+function A.Print(message, chatFrame)
+    (chatFrame or DEFAULT_CHAT_FRAME):AddMessage("|cff8be9dfShadow Wizard Money Gang:|r " .. message)
 end
 
 local function deSignature(prices)
