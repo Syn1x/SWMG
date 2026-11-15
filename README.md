@@ -34,6 +34,8 @@ Under **Professions -> Crafting**, choose **Enchanting** from the profession dro
 
 Use **Pop out** and drag the bottom-right corner to make the window taller. Crafting, Craft -> DE and First Aid show more rows as space becomes available; docking restores the standard auction-house layout.
 
+A small auction-house icon beside a crafting recipe means this character already has its output listed. Hover the recipe for the listed quantity and last check time. Opening Crafting at the auction house updates your owned listings once; away from the AH, the indicator uses saved listings, which may have sold since the last check.
+
 Crafting **Options** contains recipe favorites, source notes and restock settings. **More > Accounting** combines Overview, Transactions, Sales and Characters with shared date and character filters. Material valuation caps are under Enchanting **Options**; Vendor -> AH is a mode in **Deals**. Profession lists support scrolling, and pages remember your position and selection during the session. **Back** from item listings returns to the page that opened them.
 
 Select a row for details, history and its available actions. Material panels show saved cost estimates marked with `~`; **Check prices** obtains live prices and stock. Material purchasing compares your available inventory with recipe requirements and respects the configured price limits. The game can require a separate click for each protected purchase, posting or cancellation. Purchase and cancellation feedback shows server-confirmed progress, waiting states and the next action. Last results remain visible during the session, including after switching tabs; a sent request is not counted as completed until confirmed.

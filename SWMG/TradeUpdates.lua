@@ -118,7 +118,7 @@ function M:RefreshDirtyOwned()
     local dirty=self.ownedDirty
     if not dirty then return end
     if dirty.db~=A.db or dirty.scope~=self.scope then self.ownedDirty=nil;return end
-    if not A.ahOpen or InCombatLockdown() or not A.FrameVisible(A.suite) or A.suite.tab~="My Auctions"
+    if not A.ahOpen or InCombatLockdown() or not A.FrameVisible(A.suite) or (A.suite.tab~="My Auctions" and A.suite.tab~="Crafting")
         or self:Busy() or self.pending or A.Scanner:Busy() or A.cancelUndercutBatch then return end
     self.ownedDirty=nil
     self:LoadOwned(false,true)

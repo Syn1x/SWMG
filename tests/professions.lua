@@ -239,7 +239,7 @@ test('bank and mail stock snapshots exclude paid mail and expired auctions', fun
     P:CaptureMail(); eq(P:Stock(key(10940), false).mail, 3)
     local oldN, oldInfo = C_AuctionHouse.GetNumOwnedAuctions, C_AuctionHouse.GetOwnedAuctionInfo
     C_AuctionHouse.GetNumOwnedAuctions = function() return 2 end
-    C_AuctionHouse.GetOwnedAuctionInfo = function(i) return {itemKey = key(10940), quantity = 4, status = i - 1} end
+    C_AuctionHouse.GetOwnedAuctionInfo = function(i) return {auctionID = i, itemKey = key(10940), quantity = 4, status = i - 1} end
     P:CaptureAuctions(); eq(P:Stock(key(10940), false).auctions, 4)
     C_AuctionHouse.GetNumOwnedAuctions, C_AuctionHouse.GetOwnedAuctionInfo = oldN, oldInfo
 end)

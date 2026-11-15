@@ -9,6 +9,7 @@ function A.RepostEntry(id)
     for _,e in ipairs(A.RepostQueue())do if e.id==id then return e end end
 end
 function M:RemoveCancelledAuction(id)
+    A.ForgetAuctionStock(id)
     -- Receipt-backed removal keeps other rows and their undercut checks
     -- intact, even when the client's owned-auction cache updates later.
     for i=#self.owned,1,-1 do

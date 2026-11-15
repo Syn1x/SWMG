@@ -189,6 +189,7 @@ function A.CraftCatalogueWork(budget, preload)
 end
 function A.AppendCraftCatalogueTooltip(tooltip, row)
     if not row or not row.recipe then return end
+    A.AppendCraftAuctionTooltip(tooltip,row)
     if row.favorMeta then
         tooltip:AddLine(row.favorCost.." Merchant's Favor",1,.82,.35,true)
         tooltip:AddLine(P:FavorVendorText(row.favorMeta),.6,.85,1,true)

@@ -813,7 +813,10 @@ function A.RefreshSuite()
         if r then
             if f.tab == "Materials" and f.selected and A.Key(f.selected.key) == A.Key(r.key) then f.selected = r end
             local name = f.tab == "Ledger" and A.LedgerLabel(r) or A.ItemLabel(r)
-            if f.tab == "Crafting" and not A.RecipeDiscovery() then name = A.Profession:CraftAccessTag(r) .. name end
+            if f.tab == "Crafting" then
+                if not A.RecipeDiscovery() then name = A.Profession:CraftAccessTag(r) .. name end
+                name = A.CraftAuctionLabel(r,name)
+            end
             if A.SameRow and A.SameRow(f.selected, r) then f.selected = r end
             A.SelectReadableRow(display,f.selected==r)
             local extra, status = "", ""

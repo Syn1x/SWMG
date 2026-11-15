@@ -50,17 +50,6 @@ function P:CaptureMail()
     end
     self:SaveStock("mail", counts)
 end
-function P:CaptureAuctions()
-    local api, counts = C_AuctionHouse or {}, {}
-    if not api.GetNumOwnedAuctions or not api.GetOwnedAuctionInfo then return end
-    for i = 1, api.GetNumOwnedAuctions() do
-        local r = api.GetOwnedAuctionInfo(i)
-        if r and r.itemKey and (r.quantity or 0) > 0 and (not r.status or r.status == 0) then
-            local k = A.Key(r.itemKey); counts[k] = (counts[k] or 0) + r.quantity
-        end
-    end
-    self:SaveStock("auctions", counts)
-end
 function P:CaptureVendor()
     if A.CaptureVendorOffers then A.CaptureVendorOffers() end
 end

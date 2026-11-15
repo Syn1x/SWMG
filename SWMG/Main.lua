@@ -247,6 +247,7 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
     elseif event == "SKILL_LINES_CHANGED" then A.RefreshCraftingSkills()
     elseif event == "AUCTION_HOUSE_SHOW" then
         A.ahOpen = true
+        A.Market.ownedDirty={db=A.db,scope=A.Market.scope}
         A.Scanner:InstallHooks()
         A.Market:InstallHooks()
         A.AttachAuctionButton()

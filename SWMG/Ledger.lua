@@ -61,7 +61,6 @@ local function saleFromSystem(message)
     return salePattern and message:match(salePattern)
 end
 function A.AuctionSaleAlert(event, arg, item)
-    if not A.Option("saleAlerts") then A.saleAlertReceipts = nil; return end
     if event == "AUCTION_HOUSE_SHOW_NOTIFICATION" then
         local notifications = Enum and Enum.AuctionHouseNotification
         if not notifications or not notifications.AuctionSold or arg ~= notifications.AuctionSold then return end
@@ -72,6 +71,8 @@ function A.AuctionSaleAlert(event, arg, item)
     local name = item:match("|h%[(.-)%]|h") or item
     name = name:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%s*(.-)%s*$")
     if name == "" then return end
+    A.Market.ownedDirty={db=A.db,scope=A.Market.scope}
+    if not A.Option("saleAlerts") then A.saleAlertReceipts = nil; return end
     local now, receipts = GetTime(), A.saleAlertReceipts or {}
     A.saleAlertReceipts = receipts
     for i = #receipts, 1, -1 do
@@ -155,12 +156,11 @@ function A.RecordTrade(p, auctionID)
             quantity = quantity, remaining = quantity, unitCost = p.total / quantity, cash = -p.total, source = "Server confirmed"})
         A.budgetSpent = (A.budgetSpent or 0) + p.total
     elseif p.kind == "post" then
-        local inventory = A.db.inventory and A.db.inventory[A.Market.scope]
-        if inventory then inventory.auctions = nil end
         local entry = A.AddLedger({kind = "Posting", key = A.Market.CopyKey(row.key), name = row.name, link = row.link,
             quantity = p.quantity, cash = -p.deposit, deposit = p.deposit, auctionID = auctionID, source = "Server confirmed"})
         state.posts[#state.posts + 1] = {auctionID = auctionID, ledgerID = entry.id, key = entry.key, name = row.name,
             link = row.link, remaining = p.quantity, price = p.price, deposit = p.deposit, at = time(), status = "Active"}
+        A.RecordPostedAuction(p,auctionID)
     elseif p.kind == "cancel" then
         local lost
         for _, post in ipairs(state.posts) do

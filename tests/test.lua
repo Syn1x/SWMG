@@ -164,6 +164,7 @@ local function armor(id, level, quality)
         subclassID = 1, equipLoc = 'INVTYPE_CHEST', bindType = 2, expansionID = 0, name = 'Armor', link = 'item:101'}
 end
 local function reset()
+    A.Market.cancelledStock,A.Market.craftAuctionStock=nil,nil
     A.purchaseRevision=0
     A.pageMemory=nil;A.Market.shoppingOrigin=nil
     A.Market.shoppingBack=nil
@@ -1245,6 +1246,7 @@ assert(loadfile('tests/recipe_persistence.lua'))(featureHarness)
 assert(loadfile('tests/price_refresh.lua'))(featureHarness)
 assert(loadfile('tests/trade_progress.lua'))(featureHarness)
 assert(loadfile('tests/trade_updates.lua'))(featureHarness)
+assert(loadfile('tests/craft_auction_stock.lua'))(featureHarness)
 assert(loadfile('tests/current_refresh.lua'))(featureHarness)
 assert(loadfile('tests/shopping_navigation.lua'))(featureHarness)
 assert(loadfile('tests/navigation_cleanup.lua'))(featureHarness)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.128-alpha
+
+- Add a small auction-house icon beside crafting recipes whose output this character already has listed. Hover the recipe to see the listed quantity and when it was last checked.
+- Reuse cached owned-auction data, with one queued refresh when visiting Crafting at the auction house. Update stock after posting, cancellation and owned-auction changes; exclude sold and expired listings.
+- Keep saved indicators available away from the auction house, with their age shown in the tooltip. Cache output counts so scrolling and changing recipes do not trigger individual auction searches.
+
 ## 0.9.127-alpha
 
 - Change Disenchant and Craft -> DE profit-chance choices from 5/10/20 to 1/5/10 across the lists, batch plans, details and tooltips.
