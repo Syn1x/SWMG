@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.121-alpha
+
+- Make Refresh list check the live Shopping listings currently on screen, including empty results, while retaining quantities, price ceilings and surviving selections.
+- Refresh active and sold Auctions from the same header action; reload Selling bags before refreshing their prices.
+- Refresh the exact item displayed in a price-history view without replacing a hidden list or changing pages.
+- Keep existing rows visible during requests, reapply the selected sort on completion, and retain previous results on failures or Stop.
+- Preserve filtered profession-list refreshes and shared saved prices. Refresh callbacks never purchase, post or cancel.
+- Added regression coverage for empty results, exact variants, tab changes, manual drafts, timeouts and transaction guards.
+
 ## 0.9.120-alpha
 
 - Automatically refresh the purchased item's live listings after confirmed Shopping and Disenchant purchases, retaining order quantities and price ceilings.

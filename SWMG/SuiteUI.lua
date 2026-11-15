@@ -339,7 +339,8 @@ function A.BuildSuite()
     f.refreshList:SetScript("OnClick",A.RefreshCurrentList)
     A.HelpTip(f.refreshList,"Refresh list",function()
         local context,reason=A.ListRefreshContext()
-        return "Refresh filtered items and their related materials, including offscreen rows. When finished, reapply this page's selected sort and return to the top. Prices are shared across pages. Requires an open auction house."
+        return (context and context.description or "Refresh filtered items and their related materials, including offscreen rows.")
+            .." When finished, reapply this page's selected sort and return to the top. Prices are shared across pages. Requires an open auction house."
             ..(not context and ("\n\n"..reason) or "")
     end)
     -- Native Buy / Sell / Auctions remain in the AH's own bottom row.
@@ -730,7 +731,7 @@ function A.RefreshSuite()
         headers = {"Item", "Qty", M.view=="offers" and "Unit ask" or "Saved ask", M.view == "offers" and "Total" or "Max / unit", "Status"}
         empty=M.view=="savedCatalogue" and M.savedBrowse and "Finding items in saved prices..."
             or M:Busy() and "Checking listings... Results appear when the server responds."
-            or M.view=="offers" and "No available listings returned for this item.\nRefresh listings checks it again, or use Search to choose another item."
+            or M.view=="offers" and "No available listings returned for this item.\nRefresh list checks it again, or use Search to choose another item."
             or M.view=="saved" and "This shopping list is empty.\nSearch, select an item and choose Save to list."
             or "No recorded items match this search.\nTry an item name, link or ID. Prices come from your retained scans and live checks."
         f.listCaption:SetText("Active list: " .. M.listName .. " | " .. #A.db.lists[M.listName] .. " items")
@@ -910,7 +911,7 @@ local function showHistoryBody(mode)
     for _, panel in pairs(f.panels) do panel:Hide() end
     f.tablePanel:Hide(); if A.window then A.window:Hide() end; f.status:Hide(); A.UpdateProgress(f.progress)
     v.mode = mode; v.pricePanel:SetShown(mode == "item"); v.logPanel:SetShown(mode == "log")
-    v:Show()
+    v:Show();A.UpdateListRefreshButton()
 end
 function A.HideItemHistory(noRefresh)
     local f = A.suite

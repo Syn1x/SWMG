@@ -12,8 +12,23 @@ function A.ListRefreshContext()
     local f, v = A.suite, A.professionPanel
     if not f then return nil, 'Open an item list first.' end
     if f.itemView and f.itemView:IsShown() then
-        if f.itemView.mode=='item' and f.itemView.item then return {rows={f.itemView.item},label='Item'} end
+        if f.itemView.mode=='item' and f.itemView.item then
+            return {kind='item',rows={f.itemView.item},key=M.CopyKey(f.itemView.item.key),label='Item',
+                item=f.itemView.item,viewer=f.itemView,description="Check the exact item shown in this price-history view."}
+        end
         return nil, 'Select an item list first.'
+    end
+    if f.tab=='My Auctions' then
+        return {kind='owned',rows=M.owned,label='Auctions',description="Refresh your active and sold auctions, even when the list is empty."}
+    end
+    if f.tab=='Shopping' and M.view=='offers' then
+        local result=M.result
+        if not result or not result.key then return nil,'Choose an item with View listings first.' end
+        return {kind='offers',rows=M.rows,result=result,key=M.CopyKey(result.key),label='Shopping',
+            description="Refresh all live listings for the item being viewed, including an empty result."}
+    end
+    if f.tab=='Selling' then
+        return {kind='selling',rows=f.data or {},label='Selling',description="Reload your sellable bag items and refresh their market prices. Manual posting prices stay unchanged."}
     end
     local rows, label, preparing
     if f.tab=='Profession' and v and professionPages[v.page] then
@@ -25,7 +40,6 @@ function A.ListRefreshContext()
         preparing=f.tab=='Scan' and (A.loadJob or A.scanViewJob and not A.scanViewJob.background)
             or f.tab=='Crafting' and f.craftPreparing or f.tab=='History' and f.historyPreparing
             or f.tab=='Shopping' and M.savedBrowse
-        if f.tab=='Shopping' and M.view=='offers' then return nil,'Use View listings to check individual buyouts.' end
     else return nil,'Choose a market or profession item list.' end
     if preparing then return nil,'Wait for this list to finish loading.' end
     if not rows or #rows==0 then return nil,'No items match this list. Adjust its filters first.' end
@@ -204,10 +218,49 @@ function A.ListRefreshTick(s)
         s.keyIndex=s.keyIndex+1
     end
 end
+function A.FinishViewRefresh(context,reason)
+    local text=context.label..(reason and (': '..reason) or ': List updated')
+    progress(context,text);M:Status(text)
+end
+local function refreshView(context)
+    local f=A.suite
+    progress(context,context.label..': refreshing current view...')
+    if context.kind=='owned' then
+        local selected=f.selected
+        M:LoadOwned(false,true,function(rows,reason)
+            if rows and A.suite==f and f.tab=='My Auctions' then
+                f.selected=nil;f.offset=0;A.sortedTables=nil
+                for _,row in ipairs(rows)do
+                    if selected and row.auctionID==selected.auctionID then f.selected=row;break end
+                end
+            end
+            A.FinishViewRefresh(context,not rows and (reason or 'Refresh failed; previous rows kept') or nil)
+        end)
+    else
+        M:Search(context.key,function(result,reason)
+            if result then
+                if context.kind=='offers' then A.ReplaceShoppingListings(context.result,result,true)
+                elseif A.suite==f and f.itemView==context.viewer and context.viewer:IsShown()
+                    and context.viewer.mode=='item' and context.viewer.item==context.item then
+                    A.RenderHistoryChart()
+                end
+            end
+            A.FinishViewRefresh(context,not result and (reason or 'Refresh failed; previous rows kept') or nil)
+        end,false,true)
+    end
+    if M.job then M.job.viewRefresh=context;return true end
+    return false
+end
 function A.RefreshCurrentList()
     if not M:Ready() then return false end
     local context,reason=A.ListRefreshContext()
     if not context then M:Status(reason);return false end
+    if context.kind=='owned' or context.kind=='offers' or context.kind=='item' then return refreshView(context) end
+    if context.kind=='selling' then
+        M.bagsDirty,M.bagRefreshAt=true,nil;M:RefreshDirtyBags()
+        context.rows=A.suite.data or {}
+        if #context.rows==0 then A.FinishViewRefresh(context);return true end
+    end
     local s={listRefresh=true,label=context.label,rows=context.rows,count=context.count or #context.rows,row=1,
         tab=A.suite and A.suite.tab,page=A.professionPanel and A.professionPanel.page,
         phase='collect',seen={},keys={},pendingKeys={},entries={},display={},view=M.view,total=0,done=0,updated=0,missing=0,skipped=0,
@@ -228,6 +281,6 @@ function A.UpdateEntireMarket()
 end
 function A.UpdateListRefreshButton()
     local f=A.suite;if not f or not f.refreshList then return end
-    local ready=A.ahOpen and not M:Busy() and not M.pending and not A.Scanner:Busy() and not A.cancelUndercutBatch
+    local ready=A.ahOpen and not InCombatLockdown() and not M:Busy() and not M.pending and not A.Scanner:Busy() and not A.cancelUndercutBatch
     f.refreshList:Show();f.refreshList:SetEnabled(ready and A.ListRefreshContext()~=nil or false)
 end

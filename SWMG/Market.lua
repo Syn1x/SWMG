@@ -124,6 +124,7 @@ function M:ClearTrade()
 end
 function M:Stop(reason)
     local listRefresh=self.sequence and self.sequence.listRefresh and self.sequence
+    local viewRefresh=self.job and self.job.viewRefresh
     if A.StopUndercutCancellation then A.StopUndercutCancellation() end
     if A.StopCraftMaterialOrder then A.StopCraftMaterialOrder() end
     if self.sequence and self.sequence.craftCandidates then
@@ -139,6 +140,7 @@ function M:Stop(reason)
     end
     self:ClearTrade()
     if listRefresh then A.FinishListRefresh(listRefresh,reason or "Stopped");return end
+    if viewRefresh then A.FinishViewRefresh(viewRefresh,reason or "Stopped");return end
     self:Status(reason or "Stopped. Refresh before trading.")
 end
 function M:Queue(name, ...)
@@ -356,7 +358,9 @@ function M:Tick()
         -- item or commodity queries. Bounded polling sends no auction requests.
         if GetTime()<job.metadataPoll then return end
         job.metadataPoll=GetTime()+.2
-        if AH.GetItemKeyInfo(job.key) then self:Search(job.key,job.callback,true)
+        if AH.GetItemKeyInfo(job.key) then
+            self:Search(job.key,job.callback,true)
+            if self.job then self.job.viewRefresh=job.viewRefresh end
         elseif GetTime()>=job.metadataUntil then self:Fail("Item details unavailable; check prices again")end
         return
     end
@@ -395,14 +399,15 @@ function M:ScanList()
         end, true)
     end, function(seq) self:Status("List checked: " .. #list .. " items; " .. seq.failures .. " unavailable.") end)
 end
-function M:LoadOwned(checkPrices,keepRows)
+function M:LoadOwned(checkPrices,keepRows,completed)
     if not self:Ready() then return end
     self.ownedDirty=nil
     if not keepRows then self.owned = {} end
-    self:Begin("owned", function(rows)
-        if not rows then return end
+    self:Begin("owned", function(rows,reason)
+        if not rows then if completed then completed(nil,reason) end;return end
         self.owned = rows
         self:Status(#rows .. " owned auctions loaded.")
+        if completed then completed(rows) end
         if checkPrices then self:CheckUndercuts() end
     end)
     self:Queue("QueryOwnedAuctions", {})

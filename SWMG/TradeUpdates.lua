@@ -13,14 +13,30 @@ function A.PurchasedAuctionHidden(offer,snapshot)
         and offer.auctionID and s.ids[offer.auctionID]
 end
 local function forgetOffer(result,id)
-    if not result or not id then return end
+    if not result then return end
     for i=#result.rows,1,-1 do
         local row=result.rows[i]
-        if row.auctionID==id or A.PurchasedAuctionHidden(row) then
+        if id and row.auctionID==id or A.PurchasedAuctionHidden(row) then
             if result.byID then result.byID[row.auctionID]=nil end
             table.remove(result.rows,i)
         end
     end
+end
+function A.ReplaceShoppingListings(expected,fresh,resetScroll)
+    local f=A.suite
+    if not f or f.tab~="Shopping" or M.view~="offers" or M.result~=expected then return false end
+    local selected=f.selected
+    forgetOffer(fresh)
+    local choice
+    for _,row in ipairs(fresh.rows)do
+        if row.available>0 and not row.own then choice=choice or row end
+        if selected and (row.auctionID and row.auctionID==selected.auctionID
+            or row.commodity and selected.commodity and row.price==selected.price) then choice=row;break end
+    end
+    M.rows,M.result=fresh.rows,fresh
+    f.selected=choice
+    if resetScroll then A.sortedTables=nil;f.offset=0 end
+    return true
 end
 function A.UpdatePurchaseLists(p)
     local f=A.suite
@@ -51,19 +67,7 @@ function A.UpdatePurchaseLists(p)
         if not fresh then
             M:Status("Purchase confirmed; listings could not refresh. "..(reason or "Check prices before buying again."));return
         end
-        if shopping then
-            local selected=f.selected
-            forgetOffer(fresh,p.kind=="item" and p.row.auctionID)
-            M.rows,M.result=fresh.rows,fresh
-            local choice
-            for _,row in ipairs(fresh.rows)do
-                if row.available>0 and not row.own then
-                    choice=choice or row
-                    if selected and (row.auctionID and row.auctionID==selected.auctionID
-                        or row.commodity and selected.commodity and row.price==selected.price) then choice=row;break end
-                end
-            end
-            f.selected=choice -- Do not reset quantity, price ceiling or scroll position.
+        if shopping then A.ReplaceShoppingListings(result,fresh)
         else A.Rebuild(nil,true) end
         M:Status("Purchase confirmed. Listings updated; collect purchases from your mailbox.")
     end)

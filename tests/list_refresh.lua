@@ -205,9 +205,10 @@ test('Shopping and Selling show refreshed prices without retaining old live labe
     A.suite.tab='Shopping';M.view='savedCatalogue';local row={key=T.key(1),price=900,quantity=1,historical=true}
     M.rows={row};A.suite.data=M.rows;check(A.RefreshCurrentList());run()
     eq(row.price,101);eq(row.quantity,12);check(not row.historical);check(row.checked)
-    A.OpenSuite('Selling');A.SetSellPrice(1234);local signature=A.suite.sellPrice:Signature()
-    local bag={key=T.key(2),price=888,livePriceAt=time(),quantity=5};M.bags={bag};A.suite.data=M.bags
-    check(A.RefreshCurrentList());run();eq(bag.price,102);check(not bag.livePriceAt);eq(bag.quantity,5)
+    T.bag({itemID=2,hyperlink='item:2',stackCount=1});A.OpenSuite('Selling')
+    local bag=M.bags[1];A.SelectItemRow(bag);bag.price,bag.livePriceAt=888,time()
+    A.SetSellPrice(1234);local signature=A.suite.sellPrice:Signature()
+    check(A.RefreshCurrentList());run();eq(bag.price,102);check(not bag.livePriceAt);eq(bag.quantity,1)
     eq(A.suite.sellPrice:Signature(),signature);check(not M.pending)
 end)
 test('profession context uses its current filtered rows and blocks preparing or hidden page data',function()
