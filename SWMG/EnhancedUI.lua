@@ -628,23 +628,12 @@ function A.BuildEnhancedUI(f, columns)
     A.MarkDropdown(f.craftMode)
     A.HelpTip(f.craftMode,"Crafting results","All margins includes losses and unknown prices. Profitable applies your minimum profit. Learn recipes finds profitable recipe items absent from your imported learned book, within the selected profession skill. It also shows the recipe purchase price and estimated crafts to recover that cost. Merchant's Favor shows all unlearned Favor recipes, including losses and higher-skill recipes, with vendor locations and unlock costs.")
     f.craftProfession = button(p, "All professions", 680, -127, 195, function()
-        local state = A.FeatureState(); local _, summary = A.CraftingRows(state.filters.crafting)
-        local favor=A.FavorRecipeView()
+        local state=A.FeatureState();local favor=A.FavorRecipeView()
         local vendorFirstAid=not favor and not A.RecipeDiscovery()
-        local choices={{text=A.RecipeDiscovery() and not favor and "Choose profession" or "All professions"}}
-        local names,sorted={},{}
-        for _,name in ipairs(summary.professions)do names[name]=true end
-        if vendorFirstAid and (state.filters.craftAccess or "All recipes")=="All recipes" then
-            -- Read only the small profession index, not every recipe. The
-            -- dropdown stays usable while bounded price analysis is pending.
-            for name,list in pairs(A.Profession:DERecipeSource() or {})do
-                if type(list)=="table" and next(list) then names[name]=true end
-            end
-        end
-        if vendorFirstAid then names["First Aid"]=true end
-        for name in pairs(names)do sorted[#sorted+1]=name end;table.sort(sorted)
-        for _,name in ipairs(sorted)do choices[#choices+1]={text=name,value=name}end
-        A.ChoiceMenu(p,f.craftProfession,choices,favor and state.filters.craftFavorProfession or not favor and state.filters.craftProfession,function(value)
+        local current=favor and state.filters.craftFavorProfession or not favor and state.filters.craftProfession
+        local caption=A.RecipeDiscovery() and not favor and "Choose profession" or "All professions"
+        local choices=A.Profession:RecipeProfessionChoices(current,f.craftStats and f.craftStats.professions,vendorFirstAid,caption,favor)
+        A.ChoiceMenu(p,f.craftProfession,choices,current,function(value)
             if vendorFirstAid and value=="First Aid" then A.OpenProfessions("First Aid");return end
             if favor then state.filters.craftFavorProfession=value else state.filters.craftProfession=value end
             M.status=nil;f.selected,f.offset=nil,0;A.RefreshSuite()

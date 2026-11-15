@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.124-alpha
+
+- Fix the Crafting profession dropdown collapsing to All professions and First Aid when learned/favorite-filtered recipe results are empty or still loading.
+- Share the full profession index between Crafting and First Aid, preserving the selected profession and existing recipe-access/search filters. Keep learning and Merchant's Favor choices available while their results prepare.
+- Open profession menus without running recipe analysis, decoding recipe data or querying the auction house.
+
 ## 0.9.123-alpha
 
 - Use the shared header for list refreshes, removing duplicate Crafting, embedded First Aid, and Auctions refresh buttons.

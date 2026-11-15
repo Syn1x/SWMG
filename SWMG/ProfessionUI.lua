@@ -80,9 +80,8 @@ local function buildFirstAid(v)
     u.refresh=button(u,"Refresh list",20,-127,135,A.RefreshCurrentList)
     u.access=button(u,"All recipes",365,-127,145,function()P:FirstAidChoices(v,true)end);A.MarkDropdown(u.access)
     u.profession=button(u,"First Aid",680,-127,195,function()
-        local choices={{text="All professions"}};local names={}
-        for name in pairs(P:DERecipeSource() or {})do names[#names+1]=name end;table.sort(names)
-        for _,name in ipairs(names)do choices[#choices+1]={text=name,value=name}end
+        local summary=A.suite and A.suite.craftStats
+        local choices=P:RecipeProfessionChoices("First Aid",summary and summary.professions,true)
         A.ChoiceMenu(v,u.profession,choices,"First Aid",function(name)
             if name=="First Aid"then return end
             A.FeatureState().filters.craftProfession=name;A.OpenCraftingProfits()

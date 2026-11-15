@@ -6,6 +6,30 @@ local P = A.Profession
 function P:DERecipeSource()
     return type(A.BuiltinRecipes) == "table" and A.BuiltinRecipes or nil
 end
+-- Profession navigation must not depend on filtered/profitable rows or wait
+-- for their worker. Only read the small profession indexes here; never decode
+-- recipes or trigger price analysis just to open a dropdown.
+function P:RecipeProfessionChoices(current,discovered,includeFirstAid,caption,favor)
+    local names,sorted={},{}
+    local function add(name)
+        if type(name)=="string" and #name>0 and #name<=80 then names[name]=true end
+    end
+    local source=favor and A.FavorVendors or self:DERecipeSource()
+    for name,list in pairs(source or {})do
+        if type(list)=="table" and next(list) then add(name)end
+    end
+    for _,name in ipairs(discovered or {})do add(name)end
+    if not favor then
+        local state=A.FeatureState()
+        for name in pairs(state.professionInfo or {})do add(name)end
+        add(state.filters.craftProfession)
+    end
+    add(current);if includeFirstAid then add("First Aid")end
+    for name in pairs(names)do sorted[#sorted+1]=name end;table.sort(sorted)
+    local choices={{text=caption or "All professions"}}
+    for _,name in ipairs(sorted)do choices[#choices+1]={text=name,value=name}end
+    return choices
+end
 function P:DecodeDERecipe(raw)
     if type(raw) == "table" then return raw end
     if type(raw) ~= "string" then return end
