@@ -581,6 +581,7 @@ end
 function A.StopCraftMaterialOrder()
     local p=A.craftMaterialOrder
     if p then
+        A.TradeProgressStop(p)
         p.auto=false;p.checking=false;p.ready=false;p.prepared=nil;p.approvedRemaining=nil
         p.status="Paused. Check materials again to continue."
     end
@@ -665,11 +666,13 @@ function A.BuyCraftMaterials()
     if A.Profession.craftRun then M:Status("Wait for the current craft and bag update before buying materials.");return end
     local plan=A.craftMaterialOrder
     if not plan or not current(plan) then M:Status("Choose a recipe and check its material prices first.");return end
+    A.MaterialProgress(plan)
+    A.TradeProgressStage(plan,"Ready for next click")
     if updateNeeds(plan) or not plan.ready then pause("Materials changed or are not fully priced. Check materials again.");return end
-    local ok,why=affordable(plan);if not ok then M:Status(why);return end
+    local ok,why=affordable(plan);if not ok then A.TradeProgressStage(plan,"Stopped",why);M:Status(why);return end
     local cost=A.CraftMaterialTotals(plan)
-    if cost==0 then M:Status("Materials covered. Collect any purchases from mail.");return end
-    if not plan.approvedRemaining and (not plan.checked or time()-plan.checked>60) then plan.ready=false;M:Status("Material prices are over a minute old. Check prices again.");return end
+    if cost==0 then A.TradeProgressStage(plan,"Complete","Materials covered. Collect any purchases from mail.");M:Status("Materials covered. Collect any purchases from mail.");return end
+    if not plan.approvedRemaining and (not plan.checked or time()-plan.checked>60) then plan.ready=false;A.TradeProgressStage(plan,"Stopped","Material prices are over a minute old. Check prices again.");M:Status("Material prices are over a minute old. Check prices again.");return end
     if not C_AuctionHouse.IsThrottledMessageSystemReady() then M:Status("Server busy. Nothing bought; click Buy again when ready.");return end
     if plan.priceReview then
         if plan.firstAid then
@@ -714,6 +717,7 @@ function A.SendCraftMaterial()
         M:Status("Server busy. Nothing bought; click Buy again when ready.");return
     end
     local spent=plan.spent
+    plan.tradeProgress.stopRequested=nil
     plan.prepared=nil
     if prepared.quote.commodity then
         M:Buy(prepared.quote.choice,prepared.quote.quantity,prepared.entry.unitMaximum or math.ceil(prepared.quote.highest),prepared.total,context)
@@ -731,12 +735,14 @@ function A.NextCraftMaterial()
     local e;for _,entry in ipairs(plan.entries)do if entry.need>0 then e=entry;break end end
     if not e then
         plan.auto=false;plan.prepared=nil;plan.approvedRemaining=nil
+        A.TradeProgressStage(plan,"Complete")
         plan.status=(plan.requestedCrafts and plan.crafts<plan.requestedCrafts and
             ("Materials for "..plan.crafts.." of "..plan.requestedCrafts.." crafts covered; the rest were not bought. ") or plan.forged and (plan.target.." empty crate(s) purchased. Receipts cost "..(15*plan.target).." Favor at the scribe. ") or plan.crateBatch and (plan.crafts.." crate sets purchased / covered. ") or plan.crate and "Crate and filling items purchased / covered. " or plan.writ and "Writ and turn-in items purchased / covered. " or "All materials purchased / covered. ")
             .."Collect purchases from your mailbox.";M:Status(plan.status);return
     end
     plan.prepared=nil
     local ceiling=e.cost
+    A.TradeProgressStage(plan,"Checking next item",A.ItemLabel(e)..": checking price and availability.")
     M:Search(e.key,function(result,reason)
         if not plan.auto or not current(plan) then A.StopCraftMaterialOrder();return end
         if updateNeeds(plan) then pause("Bag contents changed. Check materials again.");return end
@@ -764,6 +770,7 @@ function A.NextCraftMaterial()
         if plan.priceReview then
             plan.status="Remainder: "..A.Money(A.CraftMaterialTotals(plan))..". Review the proposed prices, then Approve & buy or Keep limits."
         end
+        A.TradeProgressStage(plan,"Ready for next click",plan.status)
         M:Status(plan.status)
     end,false,plan.writ~=nil)
 end
@@ -788,6 +795,7 @@ function A.CraftMaterialTradeCompleted(p)
     if e.unitMaximum and e.need>0 and (e.approvedQuantity==0 or not e.remainingCap or e.remainingCap<=0 or e.cost==0)then
         plan.auto,plan.ready,plan.prepared,plan.approvedRemaining=false,false,nil,nil
         plan.status=plan.status.." "..e.need.." still needed; this capped batch is finished. Check materials for another batch."
+        A.TradeProgressStage(plan,"Stopped",plan.status)
         M:Status(plan.status);return
     end
     if current(plan) and plan.auto then A.NextCraftMaterial() else plan.auto=false;M:Status(plan.status) end

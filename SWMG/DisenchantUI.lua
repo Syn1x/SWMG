@@ -454,10 +454,10 @@ function A.Refresh()
     f.status:SetShown(not busy and not loading)
     if f.statusExpanded~=f.deDetailsExpanded then
         f.statusExpanded=f.deDetailsExpanded;f.status:ClearAllPoints()
-        if f.deDetailsExpanded then f.status:SetPoint("TOPLEFT",20,-178);f.status:SetSize(995,22)
+        if f.deDetailsExpanded then f.status:SetPoint("TOPLEFT",20,-178);f.status:SetSize(995,30)
         else f.status:SetPoint("TOPLEFT",f.itemPane,"TOPLEFT",0,-190);f.status:SetSize(235,110) end
     end
-    A.UpdateText(f.status,f.filterError or A.status or "Uses saved prices. Check buyout to verify a live auction.")
+    A.UpdateText(f.status,f.filterError or A.TradeProgressText("Disenchant",A.status or "Uses saved prices. Check buyout to verify a live auction."))
     f.detail:SetShown(f.deDetailsExpanded==true and A.selected~=nil)
     f.age:Hide()
     A.offset = math.max(0, math.min(A.offset or 0, math.max(0, #A.rows - ROWS)))

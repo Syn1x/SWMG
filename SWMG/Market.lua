@@ -13,6 +13,7 @@ local function valid(n, minimum, maximum)
 end
 function M:Status(text)
     self.status = text
+    if A.CaptureTradeProgressStatus then A.CaptureTradeProgressStatus(text) end
     if A.suite then
         local row=A.suite.selected
         A.suite.inlineStatus={tab=A.suite.tab,row=row,recipeID=row and row.recipe and row.recipe.id,text=text}
@@ -113,6 +114,7 @@ function M:AddWatch(row, quantity, maximum)
 end
 function M:ClearTrade()
     local pending = self.pending
+    if pending then A.TradeProgressStop(pending) end
     self.ownTrade=false
     if pending and (pending.cancelBatch or pending.kind=="cancelUndercuts") then A.StopUndercutCancellation() end
     if pending and pending.craftOrder then A.StopCraftMaterialOrder() end
@@ -321,6 +323,7 @@ function M:Tick()
     local pending=self.pending
     if pending and pending.call and pending.call.state=="Calling" then
         pending.call.state="Call interrupted"
+        A.TradeProgressStage(pending,"Not confirmed","The call was interrupted. No confirmation received; check your auctions or mail before retrying.")
         -- Submission unwound before the normal post-call UI update. Retain
         -- the pending receipt, but retire the old approval controls now.
         if pending.craftOrder then A.ShowCraftPurchaseState(pending)

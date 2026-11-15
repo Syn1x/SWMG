@@ -417,6 +417,7 @@ function A.RefreshCraftMaterialControls(f,busy)
             text=plan.crafts.." / "..plan.requestedCrafts.." crafts within limits\n"..text
         end
     end
+    if plan then text=A.TradeProgressText("Crafting",text,plan) end
     for _,e in ipairs(plan and plan.entries or {})do
         local limit=A.CraftMaterialLimitText(recipe,e.key.itemID)
         local value=limit~="Auto" and A.Profession:ParseMoney(limit)

@@ -506,6 +506,7 @@ function P:RefreshWritPurchase(v)
     elseif P.status then text=P.status end
     if not A.ahOpen then text="Saved prices. Visit an auction house to buy."end
     if forged then text=text.."\nThis button buys only the empty crate."end
+    if plan and not plan.priceReview then text=A.TradeProgressText(v.page,text,plan) end
     A.UpdateText(prices.status,text)
 end
 function P:WritPurchaseText(row)

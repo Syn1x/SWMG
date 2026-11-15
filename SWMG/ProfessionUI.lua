@@ -198,6 +198,7 @@ function P:RefreshFirstAidUI(v,meta,preparing)
         text=plan.crafts.." crafts | "..A.ProfitText("Est. vendor profit: "..money(row.profit and row.profit*plan.crafts),row.profit)
             .."\n~ = saved estimate. Check materials for stock within your limit."
     end
+    if plan then text=A.TradeProgressText("First Aid",text,plan) end
     if plan and plan.priceReview and plan.prepared then text=A.WarningText(A.CraftPriceReviewText(plan))end
     u.feedback:SetText(text);v.status:Hide()
     v.count:SetText((#v.data>0 and v.offset+1 or 0).."-"..math.min(v.offset+(v.visibleRows or 8),#v.data).." of "..#v.data)

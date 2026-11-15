@@ -736,7 +736,7 @@ function A.RefreshSuite()
     f.scanMode:SetEnabled(not busy)
     f.scanMode:SetText(A.Scanner:ModeLabel(A.scanMode))
     end
-    A.UpdateText(f.status,f.tab == "Scan" and (inline and inline.tab=="Scan" and inline.text or A.status or "Saved market prices") or M.status or "")
+    A.UpdateText(f.status,A.TradeProgressText(f.tab,f.tab == "Scan" and (inline and inline.tab=="Scan" and inline.text or A.status or "Saved market prices") or M.status or ""))
     if f.tab == "Disenchant" then A.RefreshProfessionNavigation(f.deNavigation,"Disenchant"); A.Refresh(); return end
     local data, headers, empty, scanPending
     if f.tab == "Scan" then

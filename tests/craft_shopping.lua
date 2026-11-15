@@ -643,5 +643,38 @@ test('new saved estimates do not replace a live checked material order or its li
     A.craftMaterialOrder=nil;A.RefreshCraftMaterialControls(A.suite,false)
     eq(A.suite.craftMaterials.plan.entries[1].estimate,6000000);check(not A.suite.craftMaterials.buy.enabled)
 end)
+
+test('material progress counts server receipts and survives completion refreshes and tab changes',function()
+    local r=reset();stock[A.Key(T.key(201))]=2;local plan=checkPrices(r)
+    approveOrder();local g=plan.tradeProgress
+    eq(g.total,2);eq(g.done,0);eq(g.unitTotal,7);eq(g.units,0);eq(g.state,'Waiting for quote')
+    local pending=M.pending;local quote=pending.craftOrder.entry.quote
+    T.event('COMMODITY_PRICE_UPDATED',quote.highest,quote.cost)
+    eq(g.done,0);eq(g.state,'Waiting for server')
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(g.done,1);eq(g.units,4);eq(g.spent,500)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(g.done,1);eq(g.spent,500)
+    settle();eq(g.state,'Ready for next click')
+    check(T.plain(A.suite.craftMaterials.status:GetText()):find('1/2 materials',1,true))
+    buyNext();confirmCommodity();eq(g.done,2);eq(g.units,7);eq(g.spent,650);eq(g.state,'Complete')
+    local queries=calls('search');A.OpenSuite('Scan');A.OpenSuite('Crafting')
+    local row;for _,candidate in ipairs(A.suite.data)do if candidate.recipe.id==11 then row=candidate end end
+    A.SelectItemRow(row);A.suite.craftCount:SetText('3');A.RefreshSuite()
+    check(T.plain(A.suite.craftMaterials.status:GetText()):find('Complete',1,true))
+    check(T.plain(A.suite.craftMaterials.status:GetText()):find('2/2 materials',1,true))
+    eq(calls('search'),queries);eq(calls('startPurchase'),2)
+end)
+
+test('material timeout and Stop retain counts without claiming an unconfirmed purchase',function()
+    local r=reset();local plan=checkPrices(r);approveOrder();local g=plan.tradeProgress
+    local quote=M.pending.craftOrder.entry.quote
+    T.event('COMMODITY_PRICE_UPDATED',quote.highest,quote.cost)
+    M:Stop('Stopped by you');eq(g.done,0);eq(g.state,'Waiting for server')
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(g.done,1);eq(g.state,'Stopped');check(not plan.auto)
+    eq(calls('startPurchase'),1);check(T.plain(A.suite.craftMaterials.status:GetText()):find('1/2 materials',1,true))
+    r=reset();plan=checkPrices(r);approveOrder();g=plan.tradeProgress
+    T.advance(46);M:Tick();eq(g.done,0);eq(g.spent,0);eq(g.state,'Not confirmed')
+    check(A.suite.craftMaterials.status:GetText():find('Action timed out',1,true));check(not plan.auto)
+end)
+
 A.BagSnapshot,GetMoney=originalBags,originalMoney
 AH.StartCommoditiesPurchase,AH.PlaceBid=originalStart,originalBid

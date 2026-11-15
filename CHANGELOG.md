@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.116-alpha7
+
+- Added shared purchase and cancellation feedback showing confirmed progress, the current item, waiting states, the next click and stop reasons in existing status areas.
+- Material orders track completed material types and required quantities covered, including First Aid, writs and crates. Cancellation batches retain confirmed auction counts and fees.
+- Last action results remain visible through local refreshes and tab changes during the session; newer feedback remains readable alongside them.
+- Progress advances only on matched server receipts. Duplicate events, timeouts and stopping a batch cannot claim unconfirmed actions succeeded or submit the next trade.
+- Added transaction, partial-failure, character-isolation and shared-feedback regression checks. No saved-history data or auction query behavior changed.
+
 ## 0.9.116-alpha6
 
 - Grouped Disenchant and Craft -> DE under Professions -> Enchanting, removing the separate top-level Disenchant tab.

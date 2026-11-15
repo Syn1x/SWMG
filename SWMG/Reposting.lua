@@ -158,6 +158,7 @@ local function batchEntryValid(q,e,live)
         and AH.GetCancelCost(e.auctionID)==e.cost
 end
 function A.StopUndercutCancellation()
+    A.TradeProgressStop(A.cancelUndercutBatch)
     A.cancelUndercutBatch=nil
 end
 function A.PrepareCancelUndercuts()
@@ -186,6 +187,8 @@ function A.PrepareCancelUndercuts()
     if #q.entries>3 then lines[#lines+1]="...and "..(#q.entries-3).." more checked undercut auctions." end
     lines[#lines+1]="One click per auction. Collect returns from your mailbox."
     A.cancelUndercutBatch=q
+    A.CancelProgress(q)
+    A.TradeProgressStage(q,"Review cancellation","Review the checked auctions, then click Start cancelling.")
     M.pending={kind="cancelUndercuts",state="review",batch=q,at=GetTime()}
     M:Review(table.concat(lines,"\n"))
     return q
@@ -196,6 +199,7 @@ function A.CancelNextUndercut()
     if not M:Ready(true)then return end
     if (AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady())
         or q.lastSent and GetTime()-q.lastSent<.8 then
+        A.TradeProgressStage(q,"Ready for next click","Server busy. Nothing sent; click Cancel next again when ready.")
         M:Status("Server busy. Nothing sent; click Cancel next again when ready.");return
     end
     local e=q.entries[q.index]
@@ -238,6 +242,7 @@ function A.UndercutCancellationCompleted(p)
     elseif q.index>#q.entries then
         A.StopUndercutCancellation();M:Status("Cancelled all "..q.confirmed.." checked undercut auctions. Collect returns from your mailbox.")
     else
+        A.TradeProgressStage(q,"Ready for next click","Next: "..A.ItemLabel(q.entries[q.index])..". Click Cancel next.")
         M:Status("Cancelled "..q.confirmed.." / "..#q.entries..". Next: "..A.ItemLabel(q.entries[q.index])..". Click Cancel next.")
     end
 end

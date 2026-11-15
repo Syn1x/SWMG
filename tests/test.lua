@@ -164,6 +164,7 @@ local function armor(id, level, quality)
         subclassID = 1, equipLoc = 'INVTYPE_CHEST', bindType = 2, expansionID = 0, name = 'Armor', link = 'item:101'}
 end
 local function reset()
+    A.tradeProgress=nil
     A.saleAlertReceipts = nil
     A.craftMaterialLimits,A.craftMaterialLimitRevision=nil,0
     A.Profession.writCache,A.Profession.writJob,A.writQuestRevision=nil,nil,0
@@ -1236,4 +1237,5 @@ assert(loadfile('tests/sale_alerts.lua'))(featureHarness)
 assert(loadfile('tests/list_refresh.lua'))(featureHarness)
 assert(loadfile('tests/recipe_persistence.lua'))(featureHarness)
 assert(loadfile('tests/price_refresh.lua'))(featureHarness)
+assert(loadfile('tests/trade_progress.lua'))(featureHarness)
 print(string.format('\n%d tests passed under %s. Live WoW validation is still required.', passed, _VERSION))

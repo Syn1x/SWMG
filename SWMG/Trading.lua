@@ -10,6 +10,7 @@ end
 local function beginCall(p,action)
     local call={action=action,state="Calling",at=time()}
     p.action,p.call,M.lastTradeCall=action,call,call
+    A.TradeProgressBegin(p,action)
     if type(AH[action])~="function" then
         M:FailTrade("This client does not provide "..action..". Nothing submitted.")
         return
@@ -61,6 +62,7 @@ function M:FailTrade(reason, trade)
     callState(p,"Not confirmed",reason)
     self:ClearTrade()
     if p and p.craftOrder then A.StopCraftMaterialOrder() end
+    A.TradeProgressFailed(p,reason)
     self:Status(reason)
     if p and p.craftOrder then A.ShowCraftPurchaseState(p,reason) end
 end
@@ -403,6 +405,7 @@ function M:TradeEvent(event, arg, message)
         -- Don't cancel a completed commodity purchase while clearing local state.
         callState(p,"Confirmed",event)
         self.pending = nil
+        A.TradeProgressConfirmed(p)
         if A.RecordTrade then A.RecordTrade(p, arg) end
         A.FinishQueuedSale(p)
         A.RepostTradeCompleted(p)

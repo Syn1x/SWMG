@@ -21,7 +21,7 @@ The TOC is the authoritative load order. All runtime modules receive the same ad
 | DE data and valuation | DisenchantData, Overrides, Engine, Inventory, DEBatch |
 | Auction transport and scans | Scanner, Market, SharedMarket, ListRefresh |
 | Saved observations and prices | ArchiveStorage, Snapshot, DECache, DEPreview, SavedMarket, HistoryIndex |
-| Quotes, orders and trade confirmation | Trading, CraftShopping, SellingQueue, Reposting |
+| Quotes, orders and trade confirmation | Trading, TradeProgress, CraftShopping, SellingQueue, Reposting |
 | Crafting models and catalogue | Crafting, Professions, RecipeCatalogue, CraftCatalogue, CraftDE |
 | Recipe/Favor/writ/crate comparisons | RecipeDiscovery, FavorRecipes, Writs, Crates, FirstAid |
 | Inventory, accounts and accounting | Inventory, Ledger, Accounts, Mailbox, VendorTrade |
@@ -94,3 +94,9 @@ Price changes must recalculate locally from retained observations. Opening anoth
 Historical archive views and checked transaction quotes have separate purposes: preserve their original observations and approvals. A saved estimate must never become an auction ID, a live stock guarantee or purchase authorization. Retain price limits and manual selling drafts.
 
 For price-related changes, run the shared tests in tests/price_refresh.lua along with the existing page and transaction tests. Cover an already-open page, leaving and returning to a warm page, unavailable prices, preserved history, zero unsolicited AH queries and bounded work on a large list.
+
+## Transaction feedback
+
+TradeProgress is session-only presentation state, scoped to the active character and page. It may observe existing transaction states and matched receipts; it must never send, retry, authorize or infer a transaction. Keep protected auction calls in their existing physical-click chain, and avoid refreshing controls before those calls. Progress counts represent confirmed actions and required material quantities covered, not inferred success from a missing listing or an updated bag.
+
+Keep final counts visible through local refreshes and tab changes while allowing newer validation feedback to remain readable. Reuse the existing page status areas and the common color roles. Test duplicate replies, partial fills, stale prices, timeouts, a late receipt after Stop, and character changes. No progress records belong in SavedVariables.
