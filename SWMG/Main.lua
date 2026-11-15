@@ -267,6 +267,8 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
 end)
 local elapsed, refresh = 0, 0
 frame:SetScript("OnUpdate", function(_, delta)
+    -- Receipt timeouts must run even if optional saved-data work fails.
+    if A.db and A.Market.pending then A.Market:TradeTick() end
     A.BackgroundTick()
     elapsed, refresh = elapsed + delta, refresh + delta
     if elapsed >= .1 then

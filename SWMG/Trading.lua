@@ -341,6 +341,15 @@ function M:Confirm()
             args = {p.row.location, p.duration, 1, p.price, p.price}
         end
     elseif p.kind == "cancel" then
+        if AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady() then
+            local message="Server busy. Nothing cancelled; click Cancel auction again when ready."
+            if p.cancelBatch then
+                message="Server busy. Nothing cancelled; click Cancel next again when ready."
+                self.pending=nil;A.HideReview()
+                A.TradeProgressStage(p.cancelBatch,"Ready for next click",message)
+            else A.ReviewNotice(message) end
+            self:Status(message);return
+        end
         local live = self:OwnedAuction(p.row.auctionID)
         if p.repostID and A.IsProtected(p.row.key) then self:ClearTrade(); self:Status("This repost item is now protected; cancellation stopped."); return end
         if not self:SameOwnedAuction(p.row,live) or not AH.CanCancelAuction(p.row.auctionID)
@@ -351,6 +360,7 @@ function M:Confirm()
     end
     if not action then return end
     p.state, p.at = "waiting", GetTime()
+    p.timeout=p.kind=="cancel" and 15 or 45
     A.RepostSent(p)
     if p.kind == "post" and p.queueID then
         local entry = A.SellQueueEntry(p.queueID)
@@ -421,14 +431,16 @@ function M:TradeEvent(event, arg, message)
         self:FailTrade("The server rejected this posting. Refresh bags and auctions before trying again.")
     elseif event == "UI_ERROR_MESSAGE" and (p.state == "waiting" or p.state == "quote") and auctionUIError(message or arg) then
         self:FailTrade("Client error: " .. tostring(message or arg))
-    elseif (event=="ADDON_ACTION_BLOCKED" or event=="ADDON_ACTION_FORBIDDEN") and arg==addonName then
+    elseif (event=="ADDON_ACTION_BLOCKED" or event=="ADDON_ACTION_FORBIDDEN")
+        and (arg==addonName or p.call and p.call.state=="Calling") then
         local action=p.action or p.kind=="commodity" and (p.state=="quote" and "StartCommoditiesPurchase" or "ConfirmCommoditiesPurchase")
             or p.kind=="item" and "PlaceBid"
             or p.kind=="cancel" and "CancelAuction"
         local unknown=message=="UNKNOWN()" or message=="UNKNOWN"
         if action and type(message)=="string" and (message:find(action,1,true)
             or unknown and p.call and p.call.state=="Calling") then
-            self:FailTrade("WoW blocked "..action..". "..(p.kind=="cancel" and "Cancellation" or p.kind=="post" and "Posting" or "Purchase").." not confirmed; reload the UI before trying again.")
+            local source=arg~=addonName and (" ("..tostring(arg)..")") or ""
+            self:FailTrade("WoW blocked "..action..source..". "..(p.kind=="cancel" and "Cancellation" or p.kind=="post" and "Posting" or "Purchase").." not confirmed; reload the UI before trying again.")
         end
     end
 end

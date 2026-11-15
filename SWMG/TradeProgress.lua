@@ -108,7 +108,12 @@ function A.TradeProgressText(context,fallback,owner)
     local units=g.kind=="materials" and "materials" or (g.kind=="cancellations" or g.kind=="cancellation") and "auctions" or g.kind=="posting" and "listings" or "purchases"
     local role=g.state=="Complete" and "positive"
         or (g.state=="Stopped" or g.state=="Not confirmed" or g.state=="Ready for next click") and "warning" or "value"
-    local summary=A.ValueText(g.state,role,true).." | "..g.done.."/"..g.total.." "..units
+    local state=g.state
+    local pending=M.pending
+    if pending and pending.kind=="cancel" and pending.state=="waiting" and pending.tradeProgress==g then
+        state=state.." ("..math.max(0,math.ceil((pending.timeout or 45)-(GetTime()-pending.at))).."s)"
+    end
+    local summary=A.ValueText(state,role,true).." | "..g.done.."/"..g.total.." "..units
     if g.kind=="materials" and g.unitTotal>0 and g.state~="Complete" then
         summary=summary.." | "..g.units.."/"..g.unitTotal.." items covered"
     elseif g.spent>0 and g.kind~="posting" then

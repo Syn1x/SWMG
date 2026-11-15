@@ -316,7 +316,7 @@ function M:SearchEvent(commodity, keyOrID)
     self:Remember(key, result.name, result.minimum, quantity)
     self:Complete(result)
 end
-function M:Tick()
+function M:TradeTick()
     -- This flag protects only the synchronous quote-start hook. Clear it
     -- after a Lua error unwinds a direct call, without losing a late receipt.
     self.ownTrade=false
@@ -330,9 +330,15 @@ function M:Tick()
         elseif A.HideReview then A.HideReview() end
         self:Status(pending.call.action.." was interrupted. No confirmation received; check your auctions or mail before retrying.")
     end
-    if self.pending and GetTime() - self.pending.at > 45 then
-        self:FailTrade("Action timed out. Check your bags and auctions before trying again.")
+    pending=self.pending
+    if pending and GetTime()-pending.at >= (pending.timeout or 45) then
+        self:FailTrade(pending.kind=="cancel"
+            and "Cancellation not confirmed. Refresh your auctions before retrying; no automatic retry was sent."
+            or "Action timed out. Check your bags and auctions before trying again.")
     end
+end
+function M:Tick()
+    self:TradeTick()
     if (self.job or self.sequence) and (not A.ahOpen or InCombatLockdown()) then self:Stop("Auction task stopped"); return end
     if self.sequence and self.sequence.listRefresh and self.sequence.phase~="queries" then
         A.ListRefreshTick(self.sequence);return

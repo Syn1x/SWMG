@@ -102,6 +102,8 @@ TradeProgress is session-only presentation state, scoped to the active character
 Keep final counts visible through local refreshes and tab changes while allowing newer validation feedback to remain readable. Reuse the existing page status areas and the common color roles. Test duplicate replies, partial fills, stale prices, timeouts, a late receipt after Stop, and character changes. No progress records belong in SavedVariables.
 
 
+Run Market:TradeTick before optional background work in the main update loop. Cancellation requests check server throttle readiness before entering the waiting state and expire after 15 seconds without a matched receipt. Timeout recovery releases the UI and reports an unconfirmed action; it must not retry, infer success or record a ledger entry. Do not wrap protected auction calls in pcall or move them into a timer. Attribute another addon's blocked-action event only when it matches the API currently executing synchronously in our own call.
+
 ## Action wording
 
 Use A.ActionText for shared action labels. Check prices requests a selected-item or recipe quote; View listings opens the listing comparison; Search filters or searches the current view. Keep Refresh list for the current list, Update market for the full market scan and Recalculate for local saved-data calculations.

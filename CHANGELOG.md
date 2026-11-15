@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.118-alpha
+
+- Check server readiness before submitting single-auction cancellations; a busy server leaves the review available for another click.
+- Show a 15-second cancellation countdown and release waiting controls if no confirmation arrives, without retrying or recording an unconfirmed cancellation.
+- Run transaction timeout recovery before optional background work, so a background error cannot prevent recovery.
+- Report blocked auction actions that occur during SWMG's direct request even when WoW attributes the block to another addon.
+- Added regression checks for busy servers, missing receipts, background errors and blocked cancellation requests.
+
 ## 0.9.117-alpha
 
 - Removed Scan from the top navigation. The Home market shortcut now opens Shopping for saved-price browsing.
