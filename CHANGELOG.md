@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.151-alpha
+
+- Add a seven-day profit bar chart above the History sales list, including today, with green profits, red losses, and exact amounts on hover.
+- Calculate known sale profit after AH fees and recorded item costs. Flag and exclude unknown costs, use local recorded dates, and follow the selected character scope independently of the list date range.
+- Update the chart from the existing budgeted account report without additional AH requests or saved-data storage. Keep sales rows and sorting controls aligned as the window resizes.
+
 ## 0.9.150-alpha
 
 - Post and cancel directly from their page buttons without SWMG confirmation popups. Any extra posting click required by the server uses the same inline button.

@@ -89,4 +89,121 @@ test('auction history reuses a budgeted report and shows more sales when the win
     A.OpenSuite('Home');A.OpenSuite('SaleHistory');drain();eq(f.selected,selected)
     A.SetCanvasHeight(f,660);eq(#T.calls(),0)
 end)
+
+local function knownSale(proceeds,cost,at)
+    local e=sale(proceeds,at);check(A.SetLedgerCost(e,cost));return e
+end
+local function chart(f)return f.panels.SaleHistory.salesChart end
+local function weekAt(week,i)return math.min(week.to,week.buckets[i].at)end
+
+test('seven-day profit bars total net proceeds minus known item costs without refund or fee duplication',function()
+    reset();local week=A.NewSaleProfitWeek(time())
+    knownSale(950,400,weekAt(week,7));knownSale(100,300,weekAt(week,6));knownSale(100,100,weekAt(week,5))
+    sale(10000,weekAt(week,7))
+    for _,kind in ipairs({'Purchase','Posting','Cancellation','Expiration','Service','Vendor sale','Transfer in'})do
+        A.AddLedger({kind=kind,at=time(),profit=99999,cash=99999,quantity=1})
+    end
+    local f=open();local v=chart(f);local w=v.week
+    eq(#v.bars,7);eq(w.profit,350);eq(w.valued,3);eq(w.unknown,1);eq(w.sales,4)
+    eq(w.buckets[7].profit,550);eq(w.buckets[6].profit,-200);eq(w.buckets[5].profit,0)
+    eq(v.bars[7].role,'positive');eq(v.bars[6].role,'negative');eq(v.bars[5].role,'muted')
+    check(v.bars[7].height>v.bars[6].height);check(v.bars[6].base<v.bars[7].base)
+    check(v.bars[7].value:GetText():find('*',1,true));check(v.note:GetText():find('unknown costs',1,true))
+    eq(#T.calls(),0)
+end)
+
+test('weekly chart includes all seven calendar dates regardless of the history list date range',function()
+    reset();local week=A.NewSaleProfitWeek(time())
+    knownSale(100,10,weekAt(week,1));knownSale(200,20,weekAt(week,7))
+    knownSale(999,0,week.buckets[1].at-86400);knownSale(999,0,time()+60)
+    A.SetAccountingFilters('character',1);local f=open();eq(#f.data,1);eq(chart(f).week.profit,270)
+    eq(chart(f).week.buckets[1].sales,1);eq(chart(f).week.buckets[7].sales,1)
+    A.SetAccountingFilters(nil,90);drain();eq(#f.data,3);eq(chart(f).week.profit,270)
+    eq(#T.calls(),0)
+end)
+
+test('daily profit chart follows character scope and updates when costs or sales change',function()
+    reset();local own=knownSale(100,20)
+    local alt=primary:gsub('[^/]+$','Player-ProfitChartOther')
+    M.scope=alt;A.InitFeatures();A.Profession:State();knownSale(300,100)
+    M.scope=primary;A.InitFeatures();local f=open();eq(chart(f).week.profit,80)
+    A.SetAccountingFilters('all',30);drain();eq(chart(f).week.profit,280)
+    check(A.SetLedgerCost(own,150));drain();eq(chart(f).week.profit,150)
+    knownSale(100,0);drain();eq(chart(f).week.profit,250)
+    A.SetAccountingFilters('character',30);drain();eq(chart(f).week.profit,50)
+    eq(#T.calls(),0)
+end)
+
+test('empty and unknown-cost days are never presented as invented profits',function()
+    reset();local f=open();local v=chart(f)
+    eq(v.week.sales,0);check(v.note:GetText():find('No recorded sales',1,true))
+    for _,bar in ipairs(v.bars)do check(not bar.fill:IsShown());eq(T.plain(bar.value:GetText()),'--')end
+    sale(10000);drain();eq(v.week.valued,0);eq(v.week.unknown,1);eq(v.bars[7].role,'warning')
+    eq(T.plain(v.bars[7].value:GetText()),'Unknown');check(not v.bars[7].fill:IsShown())
+    check(T.plain(v.total:GetText()):find('Unknown',1,true));eq(#T.calls(),0)
+end)
+
+test('daily chart reuses budgeted account aggregation and does no ledger rescan on redraw',function()
+    reset();for i=1,1000 do knownSale(i,0)end
+    check(not A.AccountReport(30,primary));A.AccountWork(A.WorkBudget(5,100))
+    eq(A.accountJob.index,6);eq(A.accountJob.result.saleProfitWeek.sales,5)
+    local f=open();local w=chart(f).week;eq(w.sales,1000)
+    local original=A.AccumulateSaleProfitWeek;local visits=0
+    A.AccumulateSaleProfitWeek=function(...)visits=visits+1;return original(...)end
+    local ok,err=pcall(function()for _=1,30 do A.RefreshSuite();eq(chart(f).week,w)end end)
+    A.AccumulateSaleProfitWeek=original;check(ok,err);eq(visits,0);eq(#T.calls(),0)
+end)
+
+test('history chart leaves room for rows and sorting controls across resizing and page changes',function()
+    reset();for i=1,60 do knownSale(i,0)end
+    local f=open();A.SetCanvasHeight(f,660);A.RefreshSuite();local small=f.visibleRows
+    eq(f.tableTopInset,124);eq(f.rows[1].point[3],-323);eq(f.headers[1].point[3],-297)
+    eq(f.headerButtons[1].point[3],-288);eq(f.tableHeader.point[3],-288)
+    check(323+(small-1)*28+28<A.SuiteTableFooter(f))
+    local chosen=f.data[2];A.SelectItemRow(chosen)
+    A.SetCanvasHeight(f,1000);A.RefreshSuite();check(f.visibleRows>small);eq(f.selected.entry,chosen.entry)
+    check(323+(f.visibleRows-1)*28+28<A.SuiteTableFooter(f))
+    A.OpenSuite('Shopping');eq(f.tableTopInset,0);eq(f.rows[1].point[3],-199);eq(f.headerButtons[1].point[3],-164)
+    A.OpenSuite('SaleHistory');drain();eq(f.tableTopInset,124);eq(f.selected.entry,chosen.entry)
+    A.SetCanvasHeight(f,660);eq(#T.calls(),0)
+end)
+
+test('profit chart refreshes at midnight without deleting or adding any sale records',function()
+    reset();knownSale(100,10);local f=open();local w=chart(f).week;local ledger=A.FeatureState().ledger
+    T.advance(86400);drain();check(chart(f).week~=w)
+    eq(chart(f).week.buckets[6].profit,90);eq(chart(f).week.buckets[7].sales,0)
+    local kept=A.FeatureState().ledger;eq(#kept,1);eq(kept[1].id,ledger[1].id);eq(kept[1].at,ledger[1].at)
+    eq(kept[1].profit,ledger[1].profit);eq(#T.calls(),0)
+end)
+
+test('calendar buckets stay distinct around both daylight saving transitions',function()
+    local original=date
+    for _,shift in ipairs({3600,-3600})do
+        local transition=1700000000
+        date=function(format,stamp)return os.date('!'..format,stamp+(stamp>=transition and shift or 0))end
+        local ok,err=pcall(function()
+            for hour=0,47 do
+                local now=transition+hour*3600;local w=A.NewSaleProfitWeek(now);local seen={}
+                for _,b in ipairs(w.buckets)do check(not seen[b.key]);seen[b.key]=true end
+                eq(w.buckets[7].key,date('%Y-%m-%d',now))
+                A.AccumulateSaleProfitWeek(w,{kind='Sale',at=now,profit=23,proceeds=30,quantity=1})
+                eq(w.buckets[7].profit,23)
+            end
+        end)
+        date=original;check(ok,err)
+    end
+end)
+
+test('daily bar hover shows exact profit and explains incomplete costs',function()
+    reset();knownSale(10950,4321);sale(500);local f=open();local bar=chart(f).bars[7]
+    local line,double=GameTooltip.AddLine,GameTooltip.AddDoubleLine;local lines,values={},{}
+    GameTooltip.AddLine=function(_,text)lines[#lines+1]=T.plain(text)end
+    GameTooltip.AddDoubleLine=function(_,name,value)values[name]=T.plain(value)end
+    local ok,err=pcall(function()bar.scripts.OnEnter(bar)end)
+    GameTooltip.AddLine,GameTooltip.AddDoubleLine=line,double;check(ok,err)
+    eq(values['Known sale profit'],A.PlainMoney(6629));eq(values['Net proceeds'],A.PlainMoney(11450))
+    check(table.concat(lines,' '):find('1 sales excluded: costs unknown.',1,true));bar.scripts.OnLeave()
+    eq(#T.calls(),0)
+end)
+
 M.scope=primary;A.CloseActionMenu()

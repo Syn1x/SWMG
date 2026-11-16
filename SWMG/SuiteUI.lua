@@ -9,7 +9,7 @@ local pageHelp = {
     ["My Auctions"]="Refresh list above loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nEqual prices are not undercuts. Commodity prices are verified against your own live listings. Cancel all undercut sends the first checked cancellation immediately; Cancel next handles the rest from one button, with one click per auction. Stop ends the batch. Tied, protected, sold and unchecked auctions are excluded. Cancellations lose the deposit. Collect mail before reposting.",
     Disenchant="Select a result and click Check prices to load its live price here. Buy now purchases that checked auction without a popup. An exact auction stays exact; saved possibilities use the cheapest available auction with the selected quantity. Use View listings to compare offers in Shopping.\n\nRecalculate uses saved prices. Refresh DE gear collects weapon/armor prices in pages and reuses saved materials. Options > Verify candidates runs slower, detailed gear and material searches. Options also contains advanced filters, Use latest scan and Bag workbench. Starting asks may be bids.\n\nMinimum profit accepts gold, silver and copper. Fee and buffer reduce the estimated DE value; the live buyout must still meet your profit, return and cost filters.",
     Materials="A price cap lowers a known material price used in valuation; it cannot fill a missing price. Set 0 to remove a cap. Prices are asking prices, not guaranteed proceeds.",
-    SaleHistory="Your settled auction sales, newest first. Use the character and date filters to view up to 90 days of records. Unit sale is the gross price per item; net proceeds subtract the AH fee and exclude returned deposits. Select a sale for its costs and realized profit. Unknown costs stay unknown.\n\nSales are imported when auction mail is read. Recorded time is the import time, not necessarily when the buyer purchased. New records update automatically; Refresh list reloads local records without an AH query. Market price history and Scan log are under Settings > Scan options > Market history, and charts remain in item details.",
+    SaleHistory="Your settled auction sales, newest first. The seven-day bar chart shows known sale profit by local recorded date, including today. Green is profit, red is loss; unknown costs are excluded and flagged. It follows the character filter, while the list keeps its selected date range. Use the character and date filters to view up to 90 days of records. Unit sale is the gross price per item; net proceeds subtract the AH fee and exclude returned deposits. Select a sale for its costs and realized profit. Unknown costs stay unknown.\n\nSales are imported when auction mail is read. Recorded time is the import time, not necessarily when the buyer purchased. New records update automatically; Refresh list reloads local records without an AH query. Market price history and Scan log are under Settings > Scan options > Market history, and charts remain in item details.",
     History="Select an item for its chart. Unit asks and catalogue starting asks are kept separate. The scan log preserves complete, partial and interrupted scans for 90 days. WoW saves to disk on reload or logout.",
     Deals="Vendor bargains compares saved auction asks with the item's vendor sell value. Profit per item = vendor value minus purchase price; there is no AH selling fee. Starting asks may be bids, and stock is total observed supply. View listings filters current buyouts below vendor value; Buy now purchases the selected live offer without a popup. Collect purchases from mail, then sell to a vendor.\n\nThe dropdown also offers Saved searches, which compare asks with observed median prices. Vendor -> AH covers buying from NPCs for auction resale.",
     Crafting="Compare every matching craft using saved market prices. All margins includes losses and unknown prices; scroll the list or use the page arrows. Profitable applies your optional minimum. Options > This character shows your learned recipes; All recipes includes the built-in catalogue and imported alts. Level / skill, search and profession filters still apply.\n\nRefresh list checks outputs and ingredients for recipes matching the current filters, including offscreen rows. Choose All margins to include losses. The adjacent Update market button refreshes the whole AH. Grouped item lookups are used where supported; prices are shared with the other pages. Catalogue prices are estimates and some starting asks may be bids; Check prices verifies one recipe against current listings. Opening a profession or learning a recipe updates your known recipes automatically. Options > Import profession can retry. Live checks are optional.\n\nEstimates include the configured AH fee, but exclude crafter fees, lost deposits and sale-speed assumptions. Tools, skill and cooldown requirements still apply.",
@@ -293,13 +293,26 @@ function A.SuiteTableFooter(f)
     if f.tab=="Selling" then footer=f.sellAdvancedOpen and 495 or 614 end
     return (footer or 436)+extra
 end
+function A.SuiteTableInset(f) return f.tab=="SaleHistory" and 124 or 0 end
 function A.SuitePageSize(f)
     if not A.IsSuiteTablePage(f.tab) then return PAGE end
-    return math.min(80,math.max(PAGE,math.floor((A.SuiteTableFooter(f)-209)/28)))
+    return math.min(80,math.max(PAGE,math.floor((A.SuiteTableFooter(f)-209-A.SuiteTableInset(f))/28)))
 end
 function A.LayoutSuiteTable(f)
     local count=A.SuitePageSize(f)
     f:EnsureRows(count);f.visibleRows=count
+    local inset=A.SuiteTableInset(f)
+    if f.tableTopInset~=inset or f.tableTopRowCount~=#f.rows then
+        f.tableTopInset,f.tableTopRowCount=inset,#f.rows
+        f.tableHeader:ClearAllPoints();f.tableHeader:SetPoint("TOPLEFT",20,-164-inset)
+        for i,col in ipairs(f.columns)do
+            f.headers[i]:ClearAllPoints();f.headers[i]:SetPoint("TOPLEFT",24+col[1],-173-inset)
+            local heading=f.headerButtons and f.headerButtons[i]
+            if heading then heading:ClearAllPoints();heading:SetPoint("TOPLEFT",24+col[1],-164-inset)end
+        end
+        for i,row in ipairs(f.rows)do row:ClearAllPoints();row:SetPoint("TOPLEFT",20,-199-inset-(i-1)*28)end
+        f.empty:ClearAllPoints();f.empty:SetPoint("TOPLEFT",35,-248-inset)
+    end
     local extra=A.IsSuiteTablePage(f.tab) and A.CanvasExtraHeight(f) or 0
     local footer=A.SuiteTableFooter(f)
     if f.tableLayoutExtra~=extra or f.tableFooterY~=footer then
@@ -404,7 +417,7 @@ function A.BuildSuite()
     f.tablePanel = CreateFrame("Frame", nil, f); f.tablePanel:SetAllPoints(f)
     f.columns = {{0, 213}, {218, 40}, {270, 100}, {386, 112}, {514, 96}}
     A.RegisterSuiteBuilder(f,"Table",function()
-    local head = f.tablePanel:CreateTexture(nil, "BACKGROUND")
+    local head = f.tablePanel:CreateTexture(nil, "BACKGROUND");f.tableHeader=head
     head:SetColorTexture(1, 1, 1, .035); head:SetSize(620, 32); head:SetPoint("TOPLEFT", 20, -164)
     f.headers, f.rows = {}, {}
     local columns = f.columns

@@ -523,9 +523,10 @@ function A.BuildEnhancedUI(f, columns)
         if f.tab=="Selling"then f.sellMarketView=not f.sellMarketView else f.craftMarketView=not f.craftMarketView end
         A.RefreshSuite()
     end);pane.marketToggle:Hide()
+    f.headerButtons={}
     for i, col in ipairs(columns) do
         local index = i
-        local heading = CreateFrame("Button", nil, f.tablePanel); heading:SetPoint("TOPLEFT", 24 + col[1], -164); heading:SetSize(col[2], 31)
+        local heading = CreateFrame("Button", nil, f.tablePanel); f.headerButtons[i]=heading; heading:SetPoint("TOPLEFT", 24 + col[1], -164); heading:SetSize(col[2], 31)
         heading:SetScript("OnClick", function()
             local fourth = {Scan = "coverage", Materials = "cap", Shopping = M.view == "offers" and "total" or "maximum",
                 Selling = "seen", ["My Auctions"] = "competitor", History = "low", Deals = "discount", Crafting = "profit", Ledger = "profit",

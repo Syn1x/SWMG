@@ -15,6 +15,30 @@ local function fingerprint(rows)
     for _,r in ipairs(rows)do parts[#parts+1]=r.scope..":"..tostring(r.state.ledger)..":"..#(r.state.ledger or {}) end
     return table.concat(parts,"|")
 end
+-- Seven local calendar dates, including today. Noon anchors avoid DST
+-- transitions duplicating/skipping dates; no separate saved data or ledger pass.
+function A.NewSaleProfitWeek(stamp)
+    local d=date("*t",stamp)
+    local noon=stamp+(12-d.hour)*3600-d.min*60-d.sec
+    local week={to=stamp,buckets={},byDate={},profit=0,sales=0,valued=0,unknown=0}
+    for i=1,7 do
+        local at=noon-(7-i)*86400;local key=date("%Y-%m-%d",at)
+        local b={at=at,key=key,profit=0,sales=0,units=0,proceeds=0,valued=0,unknown=0}
+        week.buckets[i]=b;week.byDate[key]=b
+    end
+    return week
+end
+function A.AccumulateSaleProfitWeek(week,e)
+    if e.kind~="Sale" or e.at>week.to or e.at<week.to-8*86400 then return end
+    local b=week.byDate[date("%Y-%m-%d",e.at)];if not b then return end
+    b.sales,b.units,b.proceeds=b.sales+1,b.units+(e.quantity or 0),b.proceeds+(e.proceeds or 0)
+    week.sales=week.sales+1
+    local profit,complete=A.RealizedResult(e)
+    if complete and profit~=nil then
+        b.profit,b.valued=b.profit+profit,b.valued+1
+        week.profit,week.valued=week.profit+profit,week.valued+1
+    else b.unknown=b.unknown+1;week.unknown=week.unknown+1 end
+end
 function A.AccountReport(days,selection)
     days=(days==1 or days==7 or days==30 or days==90) and days or 30;selection=selection or "all"
     local sources=A.AccountCharacters(selection);local sig=fingerprint(sources)
@@ -22,7 +46,7 @@ function A.AccountReport(days,selection)
     if cache and cache.days==days and cache.selection==selection and cache.signature==sig then return cache end
     local job=A.accountJob
     if not job or job.days~=days or job.selection~=selection or job.signature~=sig then
-        local stamp=time();local result={days=days,selection=selection,signature=sig,characters=sources,transactions={},saleHistoryRows={},totals=A.NewProfitReport(days,stamp)}
+        local stamp=time();local result={days=days,selection=selection,signature=sig,characters=sources,transactions={},saleHistoryRows={},saleProfitWeek=A.NewSaleProfitWeek(stamp),totals=A.NewProfitReport(days,stamp)}
         for _,r in ipairs(sources)do r.result=A.NewProfitReport(days,stamp) end
         A.accountJob={days=days,selection=selection,signature=sig,result=result,source=1,index=1}
     end
@@ -51,6 +75,7 @@ function A.AccountWork(budget)
         if e then
             job.index=job.index+1
             A.AccumulateProfit(source.result,e);A.AccumulateProfit(job.result.totals,e)
+            A.AccumulateSaleProfitWeek(job.result.saleProfitWeek,e)
             A.AddAccountingEntry(job.result,source.scope,e)
             if e.at>=job.result.totals.from and e.at<=job.result.totals.to then
                 local saved={};for k,value in pairs(e)do saved[k]=value end
