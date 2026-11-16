@@ -3,7 +3,7 @@ local M = A.Market
 local PAGE = 8
 local pageHelp = {
     Home="Your saved market, selling queue, profession opportunities and recorded profit at a glance. Update market scans the whole AH; the adjacent Refresh list button checks the current filtered items and materials. Opening a page uses saved data.",
-    Scan="Search filters the loaded catalogue by name or item ID. Refresh list checks matching items and re-sorts them; Update market scans the entire AH. View listings checks the selected item. Click a column heading to sort.\n\nUnit asks and catalogue starting asks are different: starting asks can be bids. View listings before buying. Scan modes and Load complete scan are in More > Settings. Search current saved prices in Shopping; this view also displays snapshots opened from History.",
+    Scan="Search filters the loaded catalogue by name or item ID. Refresh list checks matching items and re-sorts them; Update market scans the entire AH. View listings checks the selected item. Click a column heading to sort.\n\nUnit asks and catalogue starting asks are different: starting asks can be bids. View listings before buying. Scan modes and Load complete scan are in Settings (gear button). Search current saved prices in Shopping; this view also displays snapshots opened from History.",
     Shopping="Search searches your latest market and 90-day price history, including away from the auction house. Missing names load gradually; a link or item ID also works. History rows show an older observation, not current stock. Click an item at the auction house to open its current buyouts. Back restores your search or saved list, including its scroll position. Select a live listing, enter a quantity and maximum, then Buy now.\n\nSave to list creates or updates an item target. Use list opens or creates a named list. A maximum of 0 uses the ask. Buy now purchases the selected quantity or whole auction without a confirmation popup.",
     Selling="Matching bag stacks share one row with the total available quantity; different gear variants remain separate. Selecting a bag item fills its available quantity; bag changes update it until you type a manual quantity. Earlier postings do not limit a new selection. Set quantity and unit price in gold, silver and copper. Review posting lets you review a manual price. Undercut & post subtracts the Undercut / item amount from the lowest checked other-seller unit buyout and sends the selected posting on your click. The amount defaults to 10 copper and is saved for this character. Set 0 to match the lowest whole-copper price. Editing the amount does not change your manual unit price.\n\nIf that check is missing or over 30 seconds old, Check & undercut checks only this item; click again to post. No posting starts from a search callback. Price floors, protected items and selling-group limits still apply. Warnings and server-required confirmations remain separate reviews.\n\nAdvanced contains price floor, saved settings, price suggestions and queue tools. Equipment posts one item at a time.",
     ["My Auctions"]="Refresh list above loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nEqual prices are not undercuts. Commodity prices are verified against your own live listings. Cancel all undercut reviews the freshly checked undercuts together. Start cancelling sends the first; Cancel next handles the rest from one button, with one click per auction. Stop ends the batch. Tied, protected, sold and unchecked auctions are excluded. Cancellations lose the deposit. Collect mail before reposting.",
@@ -331,8 +331,8 @@ function A.BuildSuite()
     f.tabs, f.panels = {}, {}
     local tabX = 18
     local widths = {50, 78, 66, 74, 92, 78, 66, 55, 100, 58, 76}
-    f.secondaryTabs={History=true,Deals=true,Ledger=true,Settings=true}
-    f.nestedTabs={Disenchant=true,Materials=true}
+    f.secondaryTabs={History=true,Deals=true,Ledger=true}
+    f.nestedTabs={Disenchant=true,Materials=true,Settings=true}
     for i, name in ipairs({"Home", "Shopping", "Selling", "My Auctions", "Disenchant", "Materials", "History", "Deals", "Crafting", "Ledger", "Settings"}) do
         local tabName = name
         -- Keep the existing internal key for saved routes and craft callbacks.
@@ -351,7 +351,7 @@ function A.BuildSuite()
     f.moreTabs = A.CreateSectionTab(f,"More",tabX,function()
         local items={}
         local active=A.WorkflowParents[f.tab] or f.tab
-        for _,name in ipairs({"History","Deals","Ledger","Settings"}) do
+        for _,name in ipairs({"History","Deals","Ledger"}) do
             local target=name
             items[#items+1]={text=name=="Ledger" and "Accounting" or name,selected=active==name,action=function() selectTab(target=="Ledger" and A.LastAccountingPage() or target=="Deals" and A.LastDealsPage() or target) end}
         end
@@ -364,7 +364,7 @@ function A.BuildSuite()
         if name=="My Auctions" or name=="Scan" then f.panels[name].faFooterShift=57 end
         f.panels[name]:SetAllPoints(f); f.panels[name]:Hide()
     end
-    f.stop = button(f, "Stop", 652, -14, 60, function()
+    f.stop = button(f, "Stop", 580, -14, 60, function()
         if M.pending and M.pending.state == "waiting" and not A.cancelUndercutBatch then M:Status("A request was already sent. Wait for the server result."); return end
         M:Stop("Stopped by you"); A.Scanner:Stop("Stopped by you")
     end)
@@ -374,11 +374,17 @@ function A.BuildSuite()
         return (section=="Crafting" and "Professions" or section).." help"
     end,function() return A.SuiteHelp(f.tab).."\n\nUse the top tabs to change sections. Click an item for details, or a column heading to sort." end)
     f.floatToggle = button(f, "Pop out", 722, -14, 76, function() A.SetSuiteDetached(not A.suiteDetached) end)
+    f.settingsButton=button(f,"",650,-14,28,function() selectTab("Settings") end)
+    f.settingsButton.icon=f.settingsButton:CreateTexture(nil,"OVERLAY")
+    f.settingsButton.icon:SetTexture("Interface\\Buttons\\UI-OptionsButton")
+    f.settingsButton.icon:SetPoint("CENTER");f.settingsButton.icon:SetSize(18,18)
+    A.HelpTip(f.settingsButton,"Settings","Open addon preferences, sale alerts and market scan options.")
+    A.LayoutSuiteActions()
     f.updateMarket = CreateFrame("Button",nil,f,"UIPanelButtonTemplate")
     f.updateMarket:SetPoint("TOPRIGHT",-22,-14);f.updateMarket:SetSize(120,25);f.updateMarket:SetText("Update market")
     local updateLevel=f:GetFrameLevel();f.updateMarket:SetFrameLevel((type(updateLevel)=="number" and updateLevel or 0)+20);A.Style(f.updateMarket,"Button")
     f.updateMarket:SetScript("OnClick",A.UpdateEntireMarket)
-    A.HelpTip(f.updateMarket,"Update market","Refresh the entire auction market while staying on this page. Progress appears in the shared bar above. Choose the scan mode in More > Settings. Available at the auction house when no other auction task is running.")
+    A.HelpTip(f.updateMarket,"Update market","Refresh the entire auction market while staying on this page. Progress appears in the shared bar above. Choose the scan mode in Settings (gear button). Available at the auction house when no other auction task is running.")
     f.refreshList=CreateFrame("Button",nil,f,"UIPanelButtonTemplate")
     f.refreshList:SetPoint("TOPRIGHT",-150,-14);f.refreshList:SetSize(120,25);f.refreshList:SetText("Refresh list")
     f.refreshList:SetFrameLevel((type(updateLevel)=="number" and updateLevel or 0)+20);A.Style(f.refreshList,"Button")
@@ -698,6 +704,8 @@ function A.RefreshSuite()
     local f = A.suite
     if not f or not f.tab then return end
     local busy = M:Busy() or A.Scanner:Busy() or M.pending ~= nil or A.cancelUndercutBatch~=nil
+    f.settingsButton:SetEnabled(not M.pending)
+    f.settingsButton.icon:SetAlpha(M.pending and .35 or 1)
     f.updateMarket:Show();f.updateMarket:SetEnabled(not busy and A.ahOpen)
     A.UpdateListRefreshButton()
     A.UpdateProgress(f.progress)
@@ -710,7 +718,8 @@ function A.RefreshSuite()
     A.EnsureSuitePage(f.tab)
     local active=A.WorkflowParents[f.tab] or f.tab
     if active=="Disenchant" then active="Crafting" end
-    for name, b in pairs(f.tabs) do A.SelectSectionTab(b, name==active and not f.secondaryTabs[name], not M.pending) end
+    for name, b in pairs(f.tabs) do A.SelectSectionTab(b, name==active and not f.secondaryTabs[name] and not f.nestedTabs[name], not M.pending) end
+    f.settingsButton.icon:SetVertexColor(active=="Settings" and 1 or .8,active=="Settings" and .85 or .8,active=="Settings" and .55 or .8)
     A.SelectSectionTab(f.moreTabs,f.secondaryTabs[active]==true,not M.pending)
     f.moreTabs:SetText(f.secondaryTabs[active] and (active=="Ledger" and "Accounting" or active.." +") or "More")
     if M.pending then A.CloseActionMenu() end

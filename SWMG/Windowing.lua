@@ -154,7 +154,7 @@ function A.CreateFloatingWindow(id, name, title, close, dock)
     host:SetBackdropColor(.045, .055, .06, .98); host:SetBackdropBorderColor(.18, .25, .27, 1)
     host.body = CreateFrame("Frame", nil, host); host.body.faExpandableCanvas = true; host.body:SetPoint("TOP", host, "TOP", 0, -TITLE)
     local drag = CreateFrame("Frame", nil, host); host.drag = drag
-    drag:SetPoint("TOPLEFT", 4, -3); drag:SetPoint("TOPRIGHT", -246, -3); drag:SetHeight(30); drag:EnableMouse(true); drag:RegisterForDrag("LeftButton")
+    drag:SetPoint("TOPLEFT", 4, -3); drag:SetPoint("TOPRIGHT", id=="auction" and -268 or -246, -3); drag:SetHeight(30); drag:EnableMouse(true); drag:RegisterForDrag("LeftButton")
     local caption = drag:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); caption:SetPoint("LEFT", 12, 0); caption:SetPoint("RIGHT", -8, 0); caption:SetJustifyH("LEFT"); caption:SetWordWrap(false)
     caption:SetText(title); A.Style(caption, "Font")
     local function finish()
@@ -192,6 +192,19 @@ function A.ParentCanvas(canvas, parent)
     if type(strata) == "string" then canvas:SetFrameStrata(strata) end
     if type(level) == "number" then canvas:SetFrameLevel(level + 1) end
 end
+function A.LayoutSuiteActions()
+    local f=A.suite;if not f or not f.settingsButton then return end
+    local host=A.suiteDetached and A.auctionFloat
+    local parent,anchor=host or f,host and host.dock or f.floatToggle
+    if f.faActionAnchor==anchor and f.help:GetParent()==parent and f.settingsButton:GetParent()==parent then return end
+    f.faActionAnchor=anchor
+    for _,control in ipairs({f.help,f.settingsButton}) do
+        control:SetParent(parent);control:SetFrameStrata(parent:GetFrameStrata())
+        control:SetFrameLevel(parent:GetFrameLevel()+20);control:ClearAllPoints();control:Show()
+    end
+    f.help:SetPoint("RIGHT",anchor,"LEFT",-8,0)
+    f.settingsButton:SetPoint("RIGHT",f.help,"LEFT",-8,0)
+end
 function A.BindFloatingCanvas(host, canvas)
     host.canvas = canvas
     A.ParentCanvas(canvas, host.body)
@@ -208,6 +221,7 @@ function A.ShowFloatingSuite()
     end
     A.suiteDetached = true
     A.BindFloatingCanvas(A.auctionFloat, A.suite)
+    A.LayoutSuiteActions()
     A.auctionFloat:Show(); A.auctionFloat:Raise(); A.suite:Show()
     if A.suite.floatToggle then A.suite.floatToggle:Hide() end
 end

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.147-alpha
+
+- Move contextual Help immediately left of Dock in the floating title bar, and beside Pop out when docked.
+- Add a Settings gear beside Help and remove Settings from More. Keep the same Settings page and preferences.
+- Preserve control placement when resizing, scaling or docking, reserve title-drag space, and block Settings navigation during pending transactions.
+
 ## 0.9.146-alpha
 
 - Play the native coin sound once alongside each confirmed sale alert, including when its chat tab is not focused.

@@ -494,6 +494,7 @@ end
 function A.LayoutSuite()
     local f, host = A.suite, A.suiteHost
     if not f or A.layingOutSuite then return end
+    A.LayoutSuiteActions()
     if A.suiteDetached then
         A.layingOutSuite = true; A.LayoutFloatingWindow(A.auctionFloat); A.LayoutAuctionTab(); A.layingOutSuite = nil
         return

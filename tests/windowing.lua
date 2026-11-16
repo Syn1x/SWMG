@@ -655,6 +655,67 @@ test('Favor recipes reserve their footer note and restore the normal craft row c
     A.FavorRecipes=original;check(ok,why)
 end)
 
+
+test('Help and Settings follow Dock and Pop out through resizing scaling and repeated docking',function()
+    reset();open('Selling');local f=A.suite
+    f.sellQty:SetText('7');f.sellPrice:SetCopper(23456);local calls=#T.calls()
+    local function placement(parent,anchor)
+        eq(f.help:GetParent(),parent);eq(f.settingsButton:GetParent(),parent)
+        eq(f.help.point[1],'RIGHT');eq(f.help.point[2],anchor);eq(f.help.point[3],'LEFT');eq(f.help.point[4],-8)
+        eq(f.settingsButton.point[1],'RIGHT');eq(f.settingsButton.point[2],f.help);eq(f.settingsButton.point[4],-8)
+        eq(f.help:GetWidth(),28);eq(f.settingsButton:GetWidth(),28)
+        check(f.help:IsShown() and f.settingsButton:IsShown())
+        near(f.help:GetEffectiveScale(),parent:GetEffectiveScale())
+        near(f.settingsButton:GetEffectiveScale(),parent:GetEffectiveScale())
+    end
+    placement(f,f.floatToggle)
+    -- The compact docked controls fit between Stop and Pop out.
+    local gearLeft=f.floatToggle.point[2]-8-28-8-28
+    check(f.stop.point[2]+f.stop:GetWidth()+8<=gearLeft)
+    for _=1,2 do
+        check(A.SetSuiteDetached(true));local host=A.auctionFloat
+        for _,scale in ipairs({.7,1})do
+            A.options.uiScale=scale
+            for _,size in ipairs({{660,430},{1096,716},{1600,1000}})do
+                host:SetSize(size[1],size[2]);A.LayoutSuite();placement(host,host.dock)
+                local gearLeft=host:GetWidth()+host.dock.point[2]-host.dock:GetWidth()-8-28-8-28
+                local dragRight=host:GetWidth()+host.drag.point[2]
+                check(dragRight+8<=gearLeft,'Title drag area overlaps Settings')
+                check(gearLeft>=0,'Window controls leave the smallest frame')
+                eq(f.sellQty:GetText(),'7');eq(f.sellPrice:GetCopper(),23456)
+            end
+        end
+        check(A.SetSuiteDetached(false));placement(f,f.floatToggle)
+    end
+    eq(#T.calls(),calls)
+end)
+
+test('Settings gear opens the existing page locally and More has no Settings entry',function()
+    reset();open('Home');local f=A.suite;local calls=#T.calls()
+    check(not f.tabs.Settings:IsShown());check(f.settingsButton.icon)
+    f.moreTabs.scripts.OnClick()
+    for _,row in ipairs(A.actionMenu.rows)do if row:IsShown()then check(row:GetText()~='Settings')end end
+    A.CloseActionMenu();f.settingsButton.scripts.OnClick()
+    eq(f.tab,'Settings');check(f.panels.Settings:IsShown());eq(f.moreTabs:GetText(),'More')
+    check(not A.sectionGlow or A.sectionGlow.owner~=f.tabs.Settings)
+    A.options.saleSound=false
+    A.SetSuiteDetached(true);A.OpenSuite('Home');f.settingsButton.scripts.OnClick()
+    eq(f.tab,'Settings');eq(A.Option('saleSound'),false);eq(#T.calls(),calls)
+end)
+
+test('title-bar Settings cannot bypass a pending trade and Help retains the current page context',function()
+    reset();open('Selling');A.SetSuiteDetached(true);local f=A.suite
+    local oldLine=GameTooltip.AddLine;local lines={}
+    GameTooltip.AddLine=function(_,text)lines[#lines+1]=text end
+    local ok,why=pcall(function()f.help.scripts.OnEnter(f.help)end)
+    GameTooltip.AddLine=oldLine;check(ok,why);eq(lines[1],'Selling help')
+    local pending={kind='item',state='waiting',at=GetTime()};M.pending=pending
+    A.RefreshSuite();check(not f.settingsButton.enabled)
+    f.settingsButton.scripts.OnClick();eq(f.tab,'Selling');eq(M.pending,pending)
+    M.pending=nil;A.RefreshSuite();check(f.settingsButton.enabled)
+    f.settingsButton.scripts.OnClick();eq(f.tab,'Settings');eq(#T.calls(),0)
+end)
+
 A.BuiltinRecipes=originalRecipes
 reset()
 CreateFrame, UIParent, AuctionHouseFrame, LibStub = originalCreate, originalParent, originalAH, originalLib
