@@ -110,6 +110,52 @@ test('a saved popped-out preference can open offline and later attach an AH tab 
     T.event('AUCTION_HOUSE_SHOW'); check(A.auctionButton); eq(A.suite:GetParent(), A.auctionFloat.body); check(A.auctionFloat:IsShown())
     A.auctionButton.scripts.OnClick(); eq(A.suite.tab, 'Ledger'); eq(#T.calls(), 0)
 end)
+test('opening the AH reopens a closed popped-out suite with its tab size and drafts preserved',function()
+    for _,library in ipairs({false,true})do
+        reset(library);open('Selling');A.SetSuiteDetached(true)
+        local f,host=A.suite,A.auctionFloat
+        host:SetSize(1300,960);A.SaveWindowGeometry(host)
+        f.sellQty:SetText('7');f.sellPrice:SetCopper(23456)
+        T.event('AUCTION_HOUSE_CLOSED');host.close.scripts.OnClick()
+        check(not host:IsShown());check(not f:IsShown());local calls=#T.calls()
+        T.event('AUCTION_HOUSE_SHOW')
+        check(host:IsShown() and f:IsShown());eq(f:GetParent(),host.body);eq(f.tab,'Selling')
+        eq(host:GetWidth(),1300);eq(host:GetHeight(),960)
+        eq(f.sellQty:GetText(),'7');eq(f.sellPrice:GetCopper(),23456);eq(#T.calls(),calls)
+    end
+end)
+
+test('saved pop-out preference opens the first AH visit without manually opening SWMG',function()
+    reset();A.ahOpen=false
+    local saved=A.WindowState('auction');saved.detached=true;saved.width=1300;saved.height=900
+    local calls=#T.calls();T.event('AUCTION_HOUSE_SHOW')
+    check(A.suiteDetached and A.auctionFloat:IsShown() and A.suite:IsShown())
+    eq(A.suite:GetParent(),A.auctionFloat.body);eq(A.suite.tab,'Home')
+    eq(A.auctionFloat:GetWidth(),1300);eq(A.auctionFloat:GetHeight(),900);eq(#T.calls(),calls)
+end)
+
+test('docked preference stays manual and closing a pop-out keeps it closed until the next AH visit',function()
+    reset();T.event('AUCTION_HOUSE_SHOW')
+    check(not A.suite:IsShown());check(not A.auctionFloat)
+    open('History');A.SetSuiteDetached(true);local f,host=A.suite,A.auctionFloat
+    host.close.scripts.OnClick();A.RefreshSuite();A.RelayoutWindows();T.tick()
+    check(not host:IsShown());check(not f:IsShown())
+    T.event('AUCTION_HOUSE_CLOSED');T.event('AUCTION_HOUSE_SHOW')
+    check(host:IsShown() and f:IsShown());eq(f.tab,'History')
+    A.SetSuiteDetached(false);T.event('AUCTION_HOUSE_CLOSED');T.event('AUCTION_HOUSE_SHOW')
+    check(not host:IsShown());check(not f:IsShown());check(not A.suiteDetached)
+end)
+
+test('AH auto-opening restores a hidden pop-out without resetting a pending trade',function()
+    reset(true);open('Shopping');A.SetSuiteDetached(true)
+    local f,host=A.suite,A.auctionFloat
+    local pending={kind='item',state='waiting',at=GetTime()};M.pending=pending
+    host.close.scripts.OnClick();local calls=#T.calls()
+    T.event('AUCTION_HOUSE_SHOW')
+    eq(M.pending,pending);eq(f.tab,'Shopping');check(host:IsShown() and f:IsShown())
+    eq(#T.calls(),calls);M.pending=nil
+end)
+
 test('all auction pages charts and profession pages stay within the resized canvas at several sizes and UI scales', function()
     reset(); open(); A.SetSuiteDetached(true); local host, f = A.auctionFloat, A.suite
     local calls = #T.calls()

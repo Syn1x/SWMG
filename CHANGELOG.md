@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.137-alpha
+
+- Automatically reopen SWMG when visiting the auction house if the window is popped out, including after login with a saved pop-out preference.
+- Preserve the current tab, window size, position and entered values. Closing the pop-out keeps it closed until the next AH visit; docked mode still opens manually.
+
 ## 0.9.136-alpha
 
 - Expand every primary item list with the floating window: disenchant candidates, all profession tools, writs and crates, saved selling/repost queues, character reports, price observations and scan logs.

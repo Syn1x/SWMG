@@ -260,6 +260,11 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
         A.CaptureInventory(false)
         A.InstallTooltips()
         A.RelayoutWindows()
+        -- Reopen the existing pop-out on a new AH visit. Keeping this here
+        -- lets Close/Escape dismiss it for the rest of the current visit.
+        if (A.suiteDetached or A.WindowState("auction").detached==true) and not A.FrameVisible(A.suite) then
+            A.OpenSuite()
+        end
     elseif event == "AUCTION_HOUSE_CLOSED" then
         A.ahOpen = false
         A.Scanner:Stop("Auction house closed")
