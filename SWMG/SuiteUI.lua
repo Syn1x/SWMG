@@ -286,8 +286,10 @@ local tableFooters={History=614,VendorFlips=614,Scan=580,Materials=495,Deals=495
 function A.SuiteTableFooter(f)
     local extra=A.IsSuiteTablePage(f.tab) and A.CanvasExtraHeight(f) or 0
     if f.tab=="Crafting" then
-        -- Only reserve the minimum-profit editor when it is open. The normal
-        -- recipe view needs navigation plus its two-line summary at the bottom.
+        -- Discovery views have their own bottom controls. Reserve that space
+        -- before choosing the row count, including before controls are created.
+        if A.RecipeDiscovery() then return 660+extra-(A.FavorRecipeView() and 116 or 151) end
+        -- Ordinary crafting only needs extra room for an open profit editor.
         return 660+extra-(f.craftAdvanced and f.craftAdvanced:IsShown() and 151 or 81)
     end
     local footer=tableFooters[f.tab]

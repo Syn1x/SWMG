@@ -84,3 +84,25 @@ test('scan recovery stays local and delayed scan-mode menu actions respect busy 
     M.job=nil;f.scanMode.scripts.OnClick();T.choose('Load complete scan');check(f.settingsStatus:GetText():find('No compatible complete scan',1,true));eq(#T.calls(),0)
 end)
 reset()
+
+
+test('search hints stay centered inside both narrow and wide fields without a stale fixed width',function()
+    reset();local field=T.widget();local anchors={};local hint=T.widget()
+    hint.SetPoint=function(self,point,...)anchors[point]={...}end
+    hint.SetWidth=function(self,width)self.fixedWidth=width end
+    hint.SetSize=function(self,width,height)self.fixedWidth=width end
+    field.CreateFontString=function()return hint end
+    A.SearchHint(field,'Recipe name / ID (Enter)')
+    check(anchors.LEFT and anchors.RIGHT,'Search hint can spill into the neighboring dropdown after narrowing')
+    local function x(anchor,width)
+        local point=anchors[anchor]
+        if #point==2 then return (anchor=='RIGHT' and width or 0)+point[1]end
+        eq(point[1],field);return (point[2]=='RIGHT' and width or 0)+point[3]
+    end
+    for _,width in ipairs({335,190,210,345})do
+        local left,right=x('LEFT',width),x('RIGHT',width)
+        check(left>0 and right<width and right>left)
+        eq(left,width-right);eq((left+right)/2,width/2);check(not hint.fixedWidth)
+    end
+    eq(field:GetText(),'');eq(#T.calls(),0)
+end)

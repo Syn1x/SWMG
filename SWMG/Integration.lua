@@ -99,7 +99,8 @@ end
 -- Search hints describe an empty field without becoming its value or issuing a query.
 function A.SearchHint(field,text)
     local hint=field:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-    hint:SetPoint("LEFT",5,0);hint:SetSize(math.max(20,field:GetWidth()-10),20)
+    -- Follow both edges when import/filter controls narrow the search field.
+    hint:SetPoint("LEFT",field,"LEFT",5,0);hint:SetPoint("RIGHT",field,"RIGHT",-5,0);hint:SetHeight(20)
     hint.faTextAlign="CENTER"
     hint:SetJustifyH("CENTER");hint:SetWordWrap(false);A.Style(hint,"Font");A.TextRole(hint,"muted");hint:SetText(text)
     field.searchHint=hint

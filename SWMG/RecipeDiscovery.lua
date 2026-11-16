@@ -112,27 +112,29 @@ function A.RefreshLearningControls(f,busy)
     end
     if not active then if f.learnControls then f.learnControls:Hide()end;return end
     if not f.learnControls then
-        local v=CreateFrame("Frame",nil,f.panels.Crafting);f.learnControls=v;v:SetAllPoints(f.panels.Crafting)
-        label(v,"Profession skill",20,-535,160)
-        v.skill=CreateFrame("EditBox",nil,v,"InputBoxTemplate");v.skill:SetPoint("TOPLEFT",26,-557);v.skill:SetSize(130,25)
+        local v=CreateFrame("Frame",nil,f.panels.Crafting);f.learnControls=v
+        -- Keep the entire skill row above the summary as the list grows.
+        v:SetSize(1080,48);v:SetPoint("BOTTOMLEFT",f.panels.Crafting,"BOTTOMLEFT",0,69)
+        label(v,"Profession skill",20,0,160)
+        v.skill=CreateFrame("EditBox",nil,v,"InputBoxTemplate");v.skill:SetPoint("TOPLEFT",26,-22);v.skill:SetSize(130,25)
         v.skill:SetAutoFocus(false);v.skill:SetMaxLetters(4);A.Style(v.skill,"EditBox")
-        v.apply=button(v,"Apply skill",175,-557,125,function()
+        v.apply=button(v,"Apply skill",175,-22,125,function()
             local ok,why=P:SetDiscoverySkill(tonumber(v.skill:GetText()));if not ok then M:Status(why)else A.RefreshSuite()end
         end)
         v.skill:SetScript("OnEnterPressed",function(self)self:ClearFocus();v.apply:GetScript("OnClick")()end)
         v.skill:SetScript("OnEscapePressed",function(self)self:ClearFocus()end)
-        v.mine=button(v,"Use my skill",315,-557,155,function()
+        v.mine=button(v,"Use my skill",315,-22,155,function()
             local profession=A.FeatureState().filters.craftProfession
             local rank=P:RecipeSkillRanks(true).names[profession or ""]
             local ok,why=P:SetDiscoverySkill(rank)
             if not ok then M:Status(rank and why or "Open your profession or Skills panel, or enter your skill manually.")else A.RefreshSuite()end
         end)
-        v.range=button(v,"Within skill",490,-557,315,function()
+        v.range=button(v,"Within skill",490,-22,315,function()
             A.ChoiceMenu(f,v.range,{{text="Within skill",value=false},{text="All skills",value=true}},
                 A.FeatureState().filters.craftLearnAllSkills==true,function(value)P:SetDiscoveryAllSkills(value)end,"ForeverRecipeSkillMenu")
         end);A.MarkDropdown(v.range)
         A.HelpTip(v.range,"Recipe skill range","Within skill shows recipes at or below the entered profession skill. All skills also shows upcoming recipes, with their requirements in item details. Both use saved prices and show positive craft margins only.")
-        v.shop=button(v,"Check recipe on AH",825,-557,220,function()P:OpenLearningRecipe(f.selected)end)
+        v.shop=button(v,"Check recipe on AH",825,-22,220,function()P:OpenLearningRecipe(f.selected)end)
         A.HelpTip(v.shop,"Recipe listings","Checks this recipe item only. Select an available listing in Shopping and review its price before buying. No purchase is sent by this button.")
     end
     local v=f.learnControls;v:Show()

@@ -63,8 +63,9 @@ local function label(parent,text,x,y,w,h)
 end
 function A.RefreshFavorControls(f,busy)
     if not f.favorControls then
-        local v=CreateFrame("Frame",nil,f.panels.Crafting);f.favorControls=v;v:SetAllPoints(f.panels.Crafting)
-        v.note=label(v,"Includes losses, missing prices and recipes above your skill.",20,-535,1000,25)
+        local v=CreateFrame("Frame",nil,f.panels.Crafting);f.favorControls=v
+        v:SetSize(1080,25);v:SetPoint("BOTTOMLEFT",f.panels.Crafting,"BOTTOMLEFT",0,56)
+        v.note=label(v,"Includes losses, missing prices and recipes above your skill.",20,0,1000,25)
     end
     f.favorControls:Show()
     local profession=A.FeatureState().filters.craftFavorProfession

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.140-alpha
+
+- Keep Learn Recipes skill fields and actions below the expanding recipe list when resizing or docking. Preserve the selected recipe, typed skill and search text.
+- Reserve footer space for the Merchant's Favor recipe note so it cannot overlap growing lists.
+- Keep search hints centered within their current field width, including when Import profession narrows the Crafting search box.
+
 ## 0.9.139-alpha
 
 - Update cancelled auctions and enable the next batch action as soon as the native owned-auction list confirms removal, without waiting for the two-second fallback query.

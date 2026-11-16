@@ -585,6 +585,76 @@ test('price observations and scan logs expand their real rows and keep hidden po
     A.PriceHistory,A.ScanLog=history,scans;check(ok,why)
 end)
 
+
+local function discoveryViewport(mode)
+    local f,host=recipeViewport()
+    for i,r in ipairs(A.BuiltinRecipes.Tailoring)do
+        r.ri=91000+i;r.rn='Pattern: '..r.n;T.setupItem(r.ri,1,9,1)
+    end
+    A.Profession:Changed();A.FeatureState().filters.craftProfession='Tailoring'
+    A.Profession:SetDiscoverySkill(300);A.SetCraftResultMode(mode)
+    for _=1,300 do A.BackgroundTick()end;A.RefreshSuite()
+    return f,host
+end
+local function footerWidgetTop(widget,canvas)
+    if widget.allPoints then return 0 end
+    local point=widget.point
+    check(point and point[1]=='BOTTOMLEFT' and point[3]=='BOTTOMLEFT','Footer lacks a bottom anchor')
+    return canvas.faCanvasHeight-point[5]-widget:GetHeight()
+end
+
+test('Learn recipes keeps its skill actions below growing rows and preserves drafts on every resize',function()
+    local f,host=discoveryViewport('learn');eq(#f.data,40)
+    f.rows[2].scripts.OnClick(f.rows[2]);local selected=f.selected
+    local v=f.learnControls;v.skill:SetText('295');f.craftQuery:SetText('Draft search')
+    local cache=A.craftCache;local calls=#T.calls();local smallRows=f.visibleRows
+    for _,scale in ipairs({1,.85,.7})do
+        A.options.uiScale=scale
+        for _,size in ipairs({{1096,716},{1096,912},{1096,917},{1400,1000},{900,620}})do
+            host:SetSize(size[1],size[2]);A.LayoutSuite()
+            local actions=footerWidgetTop(v,f)-v.skill.point[3]
+            local label=actions-22;local pager=-f.previousPage.point[3]
+            check(199+f.visibleRows*28+10<=pager,'Rows overlap navigation')
+            check(pager+25+8<=label,'Skill controls overlap recipe rows or navigation')
+            check(actions+25+8<-f.craftSummary.point[3],'Skill actions overlap summary')
+            for _,control in ipairs({v.apply,v.mine,v.range,v.shop})do eq(control.point[3],v.skill.point[3])end
+            eq(shownRows(f.rows),f.visibleRows);eq(f.selected,selected)
+            eq(v.skill:GetText(),'295');eq(f.craftQuery:GetText(),'Draft search')
+            eq(A.craftCache,cache);eq(#T.calls(),calls)
+        end
+    end
+    A.options.uiScale=1;host:SetSize(1096,1000);check(f.visibleRows>smallRows)
+    check(A.SetSuiteDetached(false));eq(f.visibleRows,smallRows);eq(f.selected,selected)
+    local actions=footerWidgetTop(v,f)-v.skill.point[3]
+    check(-f.previousPage.point[3]+25+8<=actions-22)
+    eq(v.skill:GetText(),'295');eq(#T.calls(),calls)
+end)
+
+test('Favor recipes reserve their footer note and restore the normal craft row capacity',function()
+    local original=A.FavorRecipes
+    local ok,why=xpcall(function()
+        local f,host=discoveryViewport('learn');A.FavorRecipes={}
+        for _,r in ipairs(A.BuiltinRecipes.Tailoring)do A.FavorRecipes[r.s]={r.ri,45,1,'Tailoring','Neutral'}end
+        A.Profession:Changed();A.SetCraftResultMode('favor')
+        for _=1,300 do A.BackgroundTick()end;A.RefreshSuite();eq(#f.data,40)
+        local calls=#T.calls();local cache=A.craftCache
+        for _,height in ipairs({716,912,917,1000,716})do
+            host:SetSize(1096,height)
+            local note=footerWidgetTop(f.favorControls,f)-f.favorControls.note.point[3]
+            local pager=-f.previousPage.point[3]
+            check(199+f.visibleRows*28+10<=pager)
+            check(pager+25+8<=note,'Favor note overlaps rows or navigation')
+            check(note+25+5<-f.craftSummary.point[3],'Favor note overlaps summary')
+            eq(A.craftCache,cache);eq(#T.calls(),calls)
+        end
+        local favorRows=f.visibleRows
+        A.SetCraftResultMode(false);for _=1,300 do A.BackgroundTick()end;A.RefreshSuite()
+        check(f.visibleRows>favorRows);check(not f.favorControls:IsShown());check(not f.learnControls:IsShown())
+        eq(f.craftQuery:GetWidth(),335);eq(#T.calls(),calls)
+    end,debug.traceback)
+    A.FavorRecipes=original;check(ok,why)
+end)
+
 A.BuiltinRecipes=originalRecipes
 reset()
 CreateFrame, UIParent, AuctionHouseFrame, LibStub = originalCreate, originalParent, originalAH, originalLib

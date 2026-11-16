@@ -172,7 +172,11 @@ test('forged valuation explains whole filling crates when 15 Favor is only part 
     check(text:find('No filling items',1,true));check(text:find('Requires Friendly',1,true))
 end)
 test('forged rows stay cached on warm tab switches and pinned during live empty crate checks',function()
-    local v=forged(reset());local rows=v.data;local quote=P.CrateQuote;local n=0
+    local v=reset()
+    -- This tests warm reuse, not the intentional minute-based price expiry.
+    -- Align the clock so earlier tests cannot move this loop across a minute.
+    T.advance(60-time()%60);v=forged(v)
+    local rows=v.data;local quote=P.CrateQuote;local n=0
     P.CrateQuote=function(...)n=n+1;return quote(...)end
     for _=1,20 do A.OpenProfessions('Writs');A.OpenProfessions('Crates');settle()end
     eq(v.data,rows);eq(n,0);eq(#T.calls(),0);P.CrateQuote=quote
