@@ -36,7 +36,7 @@ function A.SetCraftMaterialLimit(recipe,id,text)
     A.craftMaterialLimitRevision=(A.craftMaterialLimitRevision or 0)+1
     local plan=A.craftMaterialOrder
     if plan and not plan.firstAid and plan.limits==limits then
-        A.StopCraftMaterialOrder();plan.status="Material limit changed. Check prices again.";M.status=plan.status
+        A.StopCraftMaterialOrder();plan.status="Material limit changed. Check prices again.";M:Status(plan.status)
     end
     A.uiRevision=(A.uiRevision or 0)+1
 end

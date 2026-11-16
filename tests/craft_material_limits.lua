@@ -139,8 +139,9 @@ end)
 
 test('recipe limit edits revoke the prepared purchase without starting another search',function()
     local r=reset();local p=checked(r);local searches=calls('search')
-    local row=A.suite.craftMaterials.rows[1];row.limit:SetText('1s');row.limit.scripts.OnTextChanged(row.limit)
+    local row=A.suite.craftMaterials.rows[1];row.limit:SetText('1s');row.limit.scripts.OnTextChanged(row.limit,true)
     check(not p.ready and not p.auto and not p.prepared);eq(calls('search'),searches)
+    check(A.suite.craftMaterials.status:GetText():find('Material limit changed',1,true))
     buy();eq(calls('startPurchase'),0);noPurchase()
 end)
 
@@ -290,6 +291,27 @@ test('an empty cheap tier can be explicitly reviewed without any automatic highe
     local old=checked(r);check(not old.ready)
     local p=review();check(p.priceReview and p.ready);eq(p.entries[1].need,100)
     eq(A.CraftMaterialLimitText(r,201),'1c');eq(calls('startPurchase'),0);noPurchase()
+end)
+
+
+test('delayed programmatic price-field notifications keep a remainder proposal actionable',function()
+    local r=reset();finishLimitedBatch(r);local starts,confirmed=calls('startPurchase'),calls('confirmPurchase');local p=review()
+    local revision=p.limits.revision
+    local fields=A.suite.craftMaterials.rows
+    -- WoW may deliver OnTextChanged after SetText's render guard has ended.
+    for _,row in ipairs(fields)do if row.data then row.limit.scripts.OnTextChanged(row.limit,false)end end
+    eq(p.limits.revision,revision);check(p.ready and p.prepared and p.priceReview)
+    eq(A.suite.craftMaterials.plan,p);check(A.suite.craftMaterials.buy.enabled)
+    eq(A.suite.craftMaterials.buy:GetText(),'Approve & buy')
+    eq(A.CraftMaterialLimitText(r,201),'2s 20c');eq(calls('startPurchase'),starts);eq(calls('confirmPurchase'),confirmed)
+    buy();check(M.pending);eq(M.pending.quantity,80)
+end)
+
+test('programmatic repaint after a price check does not revoke its live totals',function()
+    local r=reset();local p=checked(r);local searches=calls('search')
+    for _,row in ipairs(A.suite.craftMaterials.rows)do if row.data then row.limit.scripts.OnTextChanged(row.limit,false)end end
+    A.RefreshSuite();eq(A.suite.craftMaterials.plan,p);check(p.ready and p.prepared)
+    check(A.suite.craftMaterials.buy.enabled);eq(calls('search'),searches);noPurchase()
 end)
 
 AH.StartCommoditiesPurchase,AH.PlaceBid=start,bid

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.133-alpha
+
+- Keep material quotes and Approve & buy available when remainder price fields repaint. Programmatic text changes no longer count as manual price-limit edits or silently discard the quote.
+- Show a clear explanation beside Buy when a real limit edit invalidates the quote. Higher prices still require explicit approval, and quantity, stock, budget and final-price checks remain enforced.
+
 ## 0.9.132-alpha
 
 - Play the native coin sound once when a single or batch cancellation is confirmed, including removal verified through owned-auction results. Failed or pending cancellations stay silent.

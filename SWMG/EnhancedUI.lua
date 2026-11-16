@@ -466,8 +466,11 @@ local function buildCraftMaterials(f,p)
         row.have=label(row,"",148,0,36,18);row.buy=label(row,"",192,0,29,18);row.cost=label(row,"",318,0,72,18)
         row.have:SetJustifyH("RIGHT");row.buy:SetJustifyH("RIGHT");row.cost:SetJustifyH("RIGHT")
         row.limit=input(row,"Auto",230,0,78);row.limit:SetHeight(17);row.limit:SetMaxLetters(24)
-        row.limit:SetScript("OnTextChanged",function(self)
-            if v.updatingLimits or not row.data or not f.selected then return end
+        row.limit:SetScript("OnTextChanged",function(self,userInput)
+            -- SetText notifications may arrive after the render guard ends.
+            -- Displaying a proposed remainder ceiling must not commit it as
+            -- a manual limit edit and invalidate its own prepared purchase.
+            if not userInput or v.updatingLimits or not row.data or not f.selected then return end
             A.SetCraftMaterialLimit(f.selected.recipe,row.data.key.itemID,self:GetText())
             v.preview=nil;A.RefreshSuite()
         end)
