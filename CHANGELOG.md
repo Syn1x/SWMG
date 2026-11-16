@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.159-alpha
+
+- Move Stop immediately left of Refresh list in the shared top bar, followed by Update market. Keep the group aligned when resizing, scaling, docking or popping out the window.
+- Shift the docked Pop out, Help and Settings controls left to prevent overlap. Stop retains its existing visibility and behavior.
+
 ## 0.9.158-alpha
 
 - Add Shift-click range selection to Selling: click an item, then Shift-click another to select both endpoints and every row between them in the current sort order, including offscreen rows.

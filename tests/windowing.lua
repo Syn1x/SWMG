@@ -667,11 +667,17 @@ test('Help and Settings follow Dock and Pop out through resizing scaling and rep
         check(f.help:IsShown() and f.settingsButton:IsShown())
         near(f.help:GetEffectiveScale(),parent:GetEffectiveScale())
         near(f.settingsButton:GetEffectiveScale(),parent:GetEffectiveScale())
+        eq(f.stop:GetParent(),f);eq(f.stop.point[1],'RIGHT');eq(f.stop.point[2],f.refreshList)
+        eq(f.stop.point[3],'LEFT');eq(f.stop.point[4],-8);eq(f.stop.point[5],0)
+        eq(f.floatToggle.point[1],'RIGHT');eq(f.floatToggle.point[2],f.stop)
+        eq(f.floatToggle.point[3],'LEFT');eq(f.floatToggle.point[4],-12)
+        near(f.stop:GetEffectiveScale(),f.refreshList:GetEffectiveScale())
     end
     placement(f,f.floatToggle)
-    -- The compact docked controls fit between Stop and Pop out.
-    local gearLeft=f.floatToggle.point[2]-8-28-8-28
-    check(f.stop.point[2]+f.stop:GetWidth()+8<=gearLeft)
+    -- The docked controls fit between the section tabs and the Stop/refresh group.
+    local stopLeft=f:GetWidth()+f.refreshList.point[2]-f.refreshList:GetWidth()-8-f.stop:GetWidth()
+    local gearLeft=stopLeft-12-f.floatToggle:GetWidth()-8-28-8-28
+    check(gearLeft>=f.moreTabs.point[2]+f.moreTabs:GetWidth()+8)
     for _=1,2 do
         check(A.SetSuiteDetached(true));local host=A.auctionFloat
         for _,scale in ipairs({.7,1})do
