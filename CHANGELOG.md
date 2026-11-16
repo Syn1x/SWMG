@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.153-alpha
+
+- Add a sortable Items ahead column to Auctions, using the complete server-ordered results from Check undercuts. Count competing item quantities, excluding your own stock; hover a row for cheaper and same-price counts.
+- Make Cancel all tied skip front-of-line listings and unknown positions. Only freshly checked ties with competing items ahead qualify, and each next cancellation rechecks the batch snapshot.
+- Show Unknown for combined price buckets, missing auction identities, inconsistent results or checks older than two minutes. Position checks reuse existing searches, with no background polling or saved-data growth.
+- Fit the additional column into Auctions and preserve the standard layout on other pages, including expanded row counts when resizing.
+
 ## 0.9.152-alpha
 
 - Add Cancel all tied beside Cancel all undercut on Auctions. It targets freshly checked Tied lowest listings with equal competing unit prices, independent of posting order.

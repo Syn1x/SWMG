@@ -118,6 +118,7 @@ function A.CheckDealAlerts()
 end
 function A.TableSortValue(row, field)
     if field == "name" then return (row.name or ""):lower() end
+    if field == "itemsAhead" then return M:ItemsAhead(row) end
     if field == "coverage" then return row.checked and (row.bulk and 2 or 1) or 0 end
     if field == "bag" then return (row.bag or 0) * 100 + (row.slot or 0) end
     local value=row[field]

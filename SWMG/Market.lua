@@ -195,7 +195,7 @@ function M:Browse(text)
     self:Queue("SendBrowseQuery", {searchString = text, sorts = {}, filters = {}, itemClassFilters = {}})
     self:Status("Searching the market catalogue...")
 end
-function M:Search(key, callback, internal, waitForInfo)
+function M:Search(key, callback, internal, waitForInfo, trackPosition)
     if not internal and not self:Ready() then return end
     local info = AH.GetItemKeyInfo(key)
     if not info then
@@ -203,6 +203,7 @@ function M:Search(key, callback, internal, waitForInfo)
         if waitForInfo then
             self:Begin("searchMetadata",callback,key)
             self.job.metadataUntil,self.job.metadataPoll=GetTime()+5,GetTime()+.2
+            self.job.trackPosition=trackPosition
             self:Status("Loading item details before checking prices...")
             return
         end
@@ -212,7 +213,9 @@ function M:Search(key, callback, internal, waitForInfo)
     end
     self:Begin("search", callback, key, info.isCommodity)
     self.job.name = A.ResolveName(key) or "Loading item name..."
-    self:Queue("SendSearchQuery", key, {}, true)
+    self.job.trackPosition=trackPosition
+    local sorts=trackPosition and {{sortOrder=info.isCommodity and 0 or 4,reverseSort=false}} or {}
+    self:Queue("SendSearchQuery", key, sorts, true)
     self:Status("Checking all listings: " .. self.job.name)
 end
 function M:OpenListings(row)
@@ -331,6 +334,48 @@ function M:ProcessBrowse()
     self:PruneHistory()
     self:Complete(job.rows)
 end
+-- Read server order before the display sort. A mixed/aggregated price level
+-- cannot establish which same-price competitors precede an individual auction.
+local function capturePosition(state,r,price)
+    if not state.valid then return end
+    local quantity=r.quantity
+    if not valid(price,0.000001,1e12) or not valid(quantity,1,1e12) or quantity~=math.floor(quantity)
+        or state.price and price<state.price or r.auctionID and state.ids[r.auctionID] then
+        state.valid=false;return
+    end
+    if r.auctionID then state.ids[r.auctionID]=true end
+    if state.price~=price then
+        state.price=price;state.group={before=state.total,competing=0}
+    end
+    local group=state.group
+    local many=(r.totalNumberOfOwners or 0)>1 or r.owners and #r.owners>1
+    local player=r.containsOwnerItem or r.owners and r.owners[1]=="player"
+    local own=player or r.containsAccountItem
+    local ownerQuantity=r.numOwnerItems
+    if ownerQuantity~=nil and (not valid(ownerQuantity,0,quantity) or ownerQuantity~=math.floor(ownerQuantity)) then
+        state.valid=false;return
+    end
+    -- Account-only stock is also ours. Without a split, a mixed account bucket
+    -- leaves even the count of competing units uncertain.
+    if own and (ownerQuantity==nil or r.containsAccountItem and not player) then
+        if many then state.valid=false;return end
+        ownerQuantity=quantity
+    end
+    ownerQuantity=ownerQuantity or 0
+    local competing=quantity-ownerQuantity
+    if many or not r.auctionID or ownerQuantity>0 and competing>0 then group.ambiguous=true end
+    if player and r.auctionID and ownerQuantity==quantity and not many then
+        state.byID[r.auctionID]={count=group.before+group.competing,cheaper=group.before,tied=group.competing,
+            quantity=quantity,price=price,group=group}
+    end
+    group.competing=group.competing+competing;state.total=state.total+competing
+end
+function M:ItemsAhead(row)
+    local age=row.checked and time()-row.checked
+    local count=row.itemsAhead
+    if not row.sold and not row.cancelled and age and age>=0 and age<=120
+        and valid(count,0,1e12) and count==math.floor(count) then return count end
+end
 function M:SearchEvent(commodity, keyOrID)
     local job = self.job
     if not job or job.kind ~= "search" or not job.waiting or job.commodity ~= commodity then return end
@@ -342,11 +387,13 @@ function M:SearchEvent(commodity, keyOrID)
     local full = commodity and AH.HasFullCommoditySearchResults(id) or (not commodity and AH.HasFullItemSearchResults(key))
     if self:More(count, full, commodity and "RequestMoreCommoditySearchResults" or "RequestMoreItemSearchResults", commodity and id or key) then return end
     local result = {key = copyKey(key), name = job.name, rows = {}, commodity = commodity, seen = time(), serial = self.serial, byID = {}}
+    if job.trackPosition then result.positions={valid=true,total=0,ids={},byID={}} end
     local quantity, seen = 0, {}
     for i = 1, count do
         local r = commodity and AH.GetCommoditySearchResultInfo(id, i) or AH.GetItemSearchResultInfo(key, i)
         if not r then self:Fail("A listing disappeared during the query"); return end
         local price = commodity and r.unitPrice or (r.buyoutAmount and r.quantity > 0 and r.buyoutAmount / r.quantity)
+        if result.positions and price and price>0 then capturePosition(result.positions,r,price) end
         if price and price > 0 and r.quantity > 0 and not seen[r.auctionID or i] then
             seen[r.auctionID or i] = true
             local own = r.containsOwnerItem or r.containsAccountItem or (r.owners and r.owners[1] == "player")
@@ -411,7 +458,7 @@ function M:Tick()
         if GetTime()<job.metadataPoll then return end
         job.metadataPoll=GetTime()+.2
         if AH.GetItemKeyInfo(job.key) then
-            self:Search(job.key,job.callback,true)
+            self:Search(job.key,job.callback,true,false,job.trackPosition)
             if self.job then self.job.viewRefresh=job.viewRefresh end
         elseif GetTime()>=job.metadataUntil then self:Fail("Item details unavailable; check prices again")end
         return
@@ -510,6 +557,7 @@ function M:CheckUndercuts()
     local groups, entries = {}, {}
     for _, row in ipairs(self.owned) do
         row.competitor, row.checked, row.undercut = nil, nil, nil
+        row.itemsAhead,row.aheadCheaper,row.aheadTied=nil,nil,nil
         row.price = self:OwnedUnitPrice(row)
         row.check = row.sold and "Sold" or (not row.total or row.total<=0) and "Bid only" or "Waiting"
         if not row.sold and row.total and row.total>0 and (row.quantity or 0)>0 then
@@ -530,13 +578,18 @@ function M:CheckUndercuts()
                 local unchanged = self:SameOwnedAuction(row,live)
                 local price = result and unchanged and self:OwnedUnitPrice(row,result) or nil
                 row.price, row.competitor, row.checked = price, result and result.competitor, time()
+                local positions=result and result.positions
+                local position=positions and positions.valid and positions.byID[row.auctionID]
+                if price and position and not position.group.ambiguous and position.price==price and position.quantity==row.quantity then
+                    row.itemsAhead,row.aheadCheaper,row.aheadTied=position.count,position.cheaper,position.tied
+                end
                 row.undercut = price and result and result.competitor and result.competitor < price or false
                 row.check = not result and "Query failed" or not unchanged and "Auction changed" or not price and "Price unclear"
                     or row.undercut and "Undercut" or not row.competitor and "No rivals"
                     or row.competitor==price and "Tied lowest" or "Lowest"
             end
             self:AdvanceSequence(seq)
-        end, true)
+        end, true, false, true)
     end, function()
         local counts={}
         for _,group in pairs(groups) do for _,row in ipairs(group) do counts[row.check]=(counts[row.check] or 0)+1 end end

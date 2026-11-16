@@ -527,6 +527,7 @@ function A.BuildEnhancedUI(f, columns)
     for i, col in ipairs(columns) do
         local index = i
         local heading = CreateFrame("Button", nil, f.tablePanel); f.headerButtons[i]=heading; heading:SetPoint("TOPLEFT", 24 + col[1], -164); heading:SetSize(col[2], 31)
+        if index==6 then A.HelpTip(heading,"Items ahead","Other sellers' item quantities before your listing in the last complete undercut search. Zero means no competing items ahead. Unknown means position is unavailable or the check is over two minutes old. Combined price levels cannot reveal an individual auction's position. Hover a row for cheaper / same-price counts. Check undercuts refreshes these numbers.") end
         heading:SetScript("OnClick", function()
             local fourth = {Scan = "coverage", Materials = "cap", Shopping = M.view == "offers" and "total" or "maximum",
                 Selling = "seen", ["My Auctions"] = "competitor", History = "low", Deals = "discount", Crafting = "profit", Ledger = "profit",
@@ -536,7 +537,8 @@ function A.BuildEnhancedUI(f, columns)
             local fields = {"name", "quantity", f.tab == "Crafting" and "cost" or "price", fourth[f.tab] or "price", fifth[f.tab] or "seen"}
             if f.tab=="Crafting" and A.FavorRecipeView() then fields={"name","favorCost","cost","profit","favorSkill"} end
             if f.tab=="Deals" and A.DealMode()=="Vendor bargains" then fields={"name","supply","price","vendor","profit"} end
-            A.ToggleTableSort(f.tab, fields[index])
+            if f.tab=="My Auctions" then fields[6]="itemsAhead" end
+            if fields[index] then A.ToggleTableSort(f.tab, fields[index]) end
         end)
     end
     end)

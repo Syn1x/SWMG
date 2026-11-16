@@ -886,6 +886,7 @@ end)
 
 local function tied(row)
     row.check,row.undercut,row.competitor='Tied lowest',false,row.price
+    row.itemsAhead=10
 end
 local function startTied()click(A.suite.cancelTied.scripts.OnClick)end
 
@@ -997,7 +998,8 @@ test('commodity ties from the real competitor check can be cancelled without div
         T.setupItem(10940,1,7,1)
         local row=M.owned[1];row.key=T.key(10940);row.quantity=6;row.total=1200
         w.live[1].itemKey,w.live[1].quantity,w.live[1].buyoutAmount=row.key,6,1200
-        T.scan.listings(10940,{{unitPrice=1200,quantity=20,numOwnerItems=6,containsOwnerItem=true}},true,true)
+        T.scan.listings(10940,{{auctionID=99,unitPrice=1200,quantity=14},
+            {auctionID=1,unitPrice=1200,quantity=6,numOwnerItems=6,containsOwnerItem=true}},true,true)
         M:CheckUndercuts();T.tick();T.event('COMMODITY_SEARCH_RESULTS_UPDATED',10940)
         check(not M:Busy());eq(row.check,'Tied lowest');eq(row.price,1200);eq(row.competitor,1200)
         startTied();eq(w.sent[1],1);eq(M.pending.row.total,1200);w.ack(1)
@@ -1009,5 +1011,37 @@ test('empty tied cancellation gives an inline hint without queries or a confirma
     fixture(2,function(w)
         startTied();eq(#w.sent,0);check(not M.pending and not A.cancelUndercutBatch)
         check(M.status:find('Only Tied lowest',1,true));check(not A.suite.review:IsShown());eq(#T.calls(),0)
+    end)
+end)
+
+
+test('tied batches skip front and unknown positions but keep checked competing units ahead',function()
+    fixture(6,function(w)
+        for _,row in ipairs(M.owned)do tied(row)end
+        M.owned[1].itemsAhead=0;M.owned[2].itemsAhead=nil;M.owned[3].itemsAhead=-1
+        M.owned[4].itemsAhead=0/0;M.owned[5].itemsAhead=1.5
+        startTied();eq(#w.sent,1);eq(w.sent[1],6);eq(#A.cancelUndercutBatch.entries,1)
+        w.ack(6);check(not A.cancelUndercutBatch);eq(#M.owned,5)
+    end)
+end)
+test('position changes after batch preparation or between clicks stop tied cancellations',function()
+    for _,value in ipairs({0,false,30})do
+        for _,prepared in ipairs({true,false})do fixture(2,function(w)
+            for _,row in ipairs(M.owned)do tied(row)end
+            if prepared then click(A.PrepareCancelTied)else startTied();w.ack(1)end
+            M.owned[1].itemsAhead=value or nil;startTied()
+            eq(#w.sent,prepared and 0 or 1);check(not M.pending and not A.cancelUndercutBatch)
+        end)end
+    end
+end)
+test('mixed commodity price buckets do not make tied auctions cancellation candidates',function()
+    fixture(1,function(w)
+        T.setupItem(10940,1,7,1)
+        local row=M.owned[1];row.key=T.key(10940);row.quantity=6;row.total=1200
+        w.live[1].itemKey,w.live[1].quantity,w.live[1].buyoutAmount=row.key,6,1200
+        T.scan.listings(10940,{{auctionID=1,unitPrice=1200,quantity=20,numOwnerItems=6,containsOwnerItem=true}},true,true)
+        M:CheckUndercuts();T.tick();T.event('COMMODITY_SEARCH_RESULTS_UPDATED',10940)
+        eq(row.check,'Tied lowest');eq(row.itemsAhead,nil);startTied();eq(#w.sent,0)
+        check(not M.pending and not A.cancelUndercutBatch);check(M.status:find('unknown positions are skipped',1,true))
     end)
 end)

@@ -6,7 +6,7 @@ local pageHelp = {
     Scan="Search filters the loaded catalogue by name or item ID. Refresh list checks matching items and re-sorts them; Update market scans the entire AH. View listings checks the selected item. Click a column heading to sort.\n\nUnit asks and catalogue starting asks are different: starting asks can be bids. View listings before buying. Scan modes and Load complete scan are in Settings (gear button). Search current saved prices in Shopping; this view also displays snapshots opened from History.",
     Shopping="Search searches your latest market and 90-day price history, including away from the auction house. Missing names load gradually; a link or item ID also works. History rows show an older observation, not current stock. Click an item at the auction house to open its current buyouts. Back restores your search or saved list, including its scroll position. Select a live listing, enter a quantity and maximum, then Buy now.\n\nSave to list creates or updates an item target. Use list opens or creates a named list. A maximum of 0 uses the ask. Buy now purchases the selected quantity or whole auction without a confirmation popup.",
     Selling="Matching bag stacks share one row with the total available quantity; different gear variants remain separate. Selecting a bag item fills its available quantity; bag changes update it until you type a manual quantity. Earlier postings do not limit a new selection. Set quantity and unit price in gold, silver and copper. Post now submits your manual price directly. Ctrl-click rows to select several items, then Check selected prices. Each Undercut & post click posts the current selection and moves to the next after success. Undercut & post subtracts the Undercut / item amount from the lowest checked other-seller unit buyout and sends the selected posting on your click. The amount defaults to 10 copper and is saved for this character. Set 0 to match the lowest whole-copper price. Editing the amount does not change your manual unit price.\n\nIf that check is missing or over 30 seconds old, Check & undercut checks only this item; click again to post. No posting starts from a search callback. Price floors, protected items and selling-group limits still apply. No confirmation popup opens. If the server requires an extra posting click, the same button becomes Complete posting.\n\nAdvanced contains price floor, saved settings, price suggestions and queue tools. Equipment posts one item at a time.",
-    ["My Auctions"]="Refresh list above loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nEqual prices are not undercuts. Commodity prices are verified against your own live listings. Cancel all undercut handles lower-priced competitors; Cancel all tied handles Tied lowest listings with equal competing unit prices. Each button sends the first cancellation immediately, then advances through its own category with one click per auction. Listing order is not checked. Stop ends the batch. Protected, sold and unchecked auctions are excluded. Cancellations lose the deposit. Collect mail before reposting.",
+    ["My Auctions"]="Refresh list above loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nEqual prices are not undercuts. Commodity prices are verified against your own live listings. Cancel all undercut handles lower-priced competitors; Cancel all tied handles Tied lowest listings with competing items ahead; it skips zero and Unknown positions. Each button sends the first cancellation immediately, then advances through its own category with one click per auction. Items ahead uses the last complete search, counts units (not sellers), and excludes your stock. Combined price buckets show Unknown. Stop ends the batch. Protected, sold and unchecked auctions are excluded. Cancellations lose the deposit. Collect mail before reposting.",
     Disenchant="Select a result and click Check prices to load its live price here. Buy now purchases that checked auction without a popup. An exact auction stays exact; saved possibilities use the cheapest available auction with the selected quantity. Use View listings to compare offers in Shopping.\n\nRecalculate uses saved prices. Refresh DE gear collects weapon/armor prices in pages and reuses saved materials. Options > Verify candidates runs slower, detailed gear and material searches. Options also contains advanced filters, Use latest scan and Bag workbench. Starting asks may be bids.\n\nMinimum profit accepts gold, silver and copper. Fee and buffer reduce the estimated DE value; the live buyout must still meet your profit, return and cost filters.",
     Materials="A price cap lowers a known material price used in valuation; it cannot fill a missing price. Set 0 to remove a cap. Prices are asking prices, not guaranteed proceeds.",
     SaleHistory="Your settled auction sales, newest first. The seven-day bar chart shows known sale profit by local recorded date, including today. Green is profit, red is loss; unknown costs are excluded and flagged. It follows the character filter, while the list keeps its selected date range. Use the character and date filters to view up to 90 days of records. Unit sale is the gross price per item; net proceeds subtract the AH fee and exclude returned deposits. Select a sale for its costs and realized profit. Unknown costs stay unknown.\n\nSales are imported when auction mail is read. Recorded time is the import time, not necessarily when the buyer purchased. New records update automatically; Refresh list reloads local records without an AH query. Market price history and Scan log are under Settings > Scan options > Market history, and charts remain in item details.",
@@ -235,6 +235,10 @@ function A.UndercutText(row)
     local status=row.check or "Not checked"
     return A.ValueText(status,undercutRoles[status] or "muted",true)
 end
+function A.ItemsAheadText(row)
+    local count=M:ItemsAhead(row)
+    return A.ValueText(count==nil and "Unknown" or tostring(count),count==nil and "muted" or count==0 and "positive" or "warning",true)
+end
 function A.UndercutDetails(row)
     local text=A.UndercutText(row)
     if row.price and row.competitor and (row.check=="Undercut" or row.check=="Lowest") then
@@ -246,7 +250,7 @@ function A.UndercutDetails(row)
     elseif row.check=="Price unclear" then text=A.WarningText("Unit price unverified - refresh and check again")
     elseif row.check=="Query failed" then text=A.WarningText("Check failed - try Check undercuts again") end
     return text.."\nYou / item: "..A.MoneyText(row.price).." | Rival: "..A.MoneyText(row.competitor)
-        .."\nChecked: "..age(row.checked)
+        .."\nItems ahead: "..A.ItemsAheadText(row).." | Checked: "..age(row.checked)
 end
 function A.ShoppingOfferStale(row)
     return row and (row.serial~=M.serial or not row.seen or time()-row.seen<0 or time()-row.seen>60)
@@ -302,13 +306,24 @@ function A.LayoutSuiteTable(f)
     local count=A.SuitePageSize(f)
     f:EnsureRows(count);f.visibleRows=count
     local inset=A.SuiteTableInset(f)
-    if f.tableTopInset~=inset or f.tableTopRowCount~=#f.rows then
-        f.tableTopInset,f.tableTopRowCount=inset,#f.rows
+    local auctions=f.tab=="My Auctions"
+    if f.tableTopInset~=inset or f.tableTopRowCount~=#f.rows or f.tableAuctionColumns~=auctions then
+        f.tableTopInset,f.tableTopRowCount,f.tableAuctionColumns=inset,#f.rows,auctions
         f.tableHeader:ClearAllPoints();f.tableHeader:SetPoint("TOPLEFT",20,-164-inset)
-        for i,col in ipairs(f.columns)do
+        for i,col in ipairs(auctions and f.auctionColumns or f.columns)do
+            local shown=auctions or i<=5
             f.headers[i]:ClearAllPoints();f.headers[i]:SetPoint("TOPLEFT",24+col[1],-173-inset)
+            f.headers[i]:SetWidth(col[2]);f.headers[i]:SetShown(shown)
             local heading=f.headerButtons and f.headerButtons[i]
-            if heading then heading:ClearAllPoints();heading:SetPoint("TOPLEFT",24+col[1],-164-inset)end
+            if heading then
+                heading:ClearAllPoints();heading:SetPoint("TOPLEFT",24+col[1],-164-inset)
+                heading:SetWidth(col[2]);heading:SetShown(shown)
+            end
+            for _,row in ipairs(f.rows)do
+                local cellInset=i==1 and 26 or 0
+                row.cells[i]:ClearAllPoints();row.cells[i]:SetPoint("TOPLEFT",4+col[1]+cellInset,-6)
+                row.cells[i]:SetWidth(col[2]-cellInset);row.cells[i]:SetShown(shown)
+            end
         end
         for i,row in ipairs(f.rows)do row:ClearAllPoints();row:SetPoint("TOPLEFT",20,-199-inset-(i-1)*28)end
         f.empty:ClearAllPoints();f.empty:SetPoint("TOPLEFT",35,-248-inset)
@@ -415,7 +430,8 @@ function A.BuildSuite()
     f.progress = A.CreateProgress(f, 20, -48, 1040)
     f.progress:SetFrameLevel((type(updateLevel)=="number" and updateLevel or 0)+20)
     f.tablePanel = CreateFrame("Frame", nil, f); f.tablePanel:SetAllPoints(f)
-    f.columns = {{0, 213}, {218, 40}, {270, 100}, {386, 112}, {514, 96}}
+    f.columns = {{0, 213}, {218, 40}, {270, 100}, {386, 112}, {514, 96}, {616, 1}}
+    f.auctionColumns={{0,166},{170,34},{210,87},{303,87},{396,110},{512,98}}
     A.RegisterSuiteBuilder(f,"Table",function()
     local head = f.tablePanel:CreateTexture(nil, "BACKGROUND");f.tableHeader=head
     head:SetColorTexture(1, 1, 1, .035); head:SetSize(620, 32); head:SetPoint("TOPLEFT", 20, -164)
@@ -464,6 +480,12 @@ function A.BuildSuite()
                     quantity = row.sellGroup and row.quantity or row.bag ~= nil and row.stackQuantity or (row.auctionID ~= nil and not row.commodity and row.quantity or nil)})
             end
             if A.AppendWorkflowTooltip then A.AppendWorkflowTooltip(GameTooltip, self.data) end
+            if f.tab == "My Auctions" then
+                local count=M:ItemsAhead(self.data)
+                GameTooltip:AddLine("Items ahead: "..A.ItemsAheadText(self.data))
+                if count then GameTooltip:AddLine((self.data.aheadCheaper or 0).." cheaper + "..(self.data.aheadTied or 0).." at your price",.75,.75,.75) end
+                GameTooltip:AddLine("Last undercut check; excludes your own stock.",.65,.65,.65)
+            end
             if f.tab == "Crafting" then A.AppendCraftCatalogueTooltip(GameTooltip, self.data) end
             GameTooltip:Show()
         end)
@@ -650,7 +672,7 @@ function A.BuildSuite()
     f.cancelUndercuts=button(p,"Cancel all undercut",185,-127,190,A.CancelNextUndercut)
     A.HelpTip(f.cancelUndercuts,"Cancel checked undercuts","Cancel the first freshly checked undercut immediately, then click Cancel next for each remaining auction. Tied, sold, protected and unchecked auctions are excluded. Stop ends the batch; confirmed cancellations forfeit their deposits.")
     f.cancelTied=button(p,"Cancel all tied",385,-127,185,A.CancelNextTied)
-    A.HelpTip(f.cancelTied,"Cancel tied lowest listings","Cancel listings marked Tied lowest after Check undercuts: your unit price equals another seller's lowest price for the same variant. The first cancellation sends immediately; click this button again for each remaining tie. Undercut, sold, protected and unchecked auctions are excluded. Listing order is not checked. Stop ends the batch; cancellations forfeit deposits.")
+    A.HelpTip(f.cancelTied,"Cancel tied lowest listings","Cancel Tied lowest listings with competing items ahead after Check undercuts. Front-of-line listings (0) and Unknown positions are skipped. The first cancellation sends immediately; click this button again for each remaining tie. Undercut, sold, protected and unchecked auctions are excluded. Items ahead uses the last complete search, counts units (not sellers), and excludes your stock. Combined price buckets show Unknown. Stop ends the batch; cancellations forfeit deposits.")
     f.cancel = button(p, "Cancel auction", 20, -669, 190, function() A.CancelAuctionNow(f.selected) end)
     label(p, "Cancelling forfeits the original deposit.", 235, -660, 790, 30)
     A.HelpTip(f.cancel,"Cancel auction","Undercut means another seller has a strictly lower unit ask for the same variant. Equal asks are not flagged. Click to cancel the selected auction, collect returns at a mailbox, then repost from Selling.")
@@ -817,7 +839,7 @@ function A.RefreshSuite()
         empty = A.ahOpen and "No auctionable bag items found.\nCollected or returned items appear automatically when your bags update."
             or "Open the auction house to sell items.\nYour bag items will appear here; select one to set its price."
     elseif f.tab == "My Auctions" then
-        data, headers = M.owned, {"Your auction", "Qty", "Your unit", "Rival / unit", "Result"}
+        data, headers = M.owned, {"Your auction", "Qty", "Your unit", "Rival / unit", "Result", "Items ahead"}
         empty = "Use Refresh list above to load your listings, or Check undercuts to compare competitors."
     elseif f.tab == "Deals" or f.tab == "Crafting" or f.tab == "Ledger" then
         data, headers, empty = A.FeatureTabData(f.tab)
@@ -849,7 +871,7 @@ function A.RefreshSuite()
         if role then text = A.ValueText(text, role == "profit" and "positive" or role, true) end
         A.UpdateText(f.headers[i],text)
         local fourthNumeric=f.tab=="Crafting" or f.tab=="VendorFlips" or f.tab=="Shopping" or f.tab=="Materials" or f.tab=="Deals" or f.tab=="Ledger" or f.tab=="My Auctions" or f.tab=="History" or f.tab=="SaleHistory"
-        local numeric=i==2 or i==3 or i==4 and fourthNumeric or i==5 and (f.tab=="Crafting" or f.tab=="VendorFlips")
+        local numeric=i==2 or i==3 or i==4 and fourthNumeric or i==5 and (f.tab=="Crafting" or f.tab=="VendorFlips") or i==6
         if f.tableAlignTab~=f.tab then
             f.headers[i]:SetJustifyH(numeric and "RIGHT" or "LEFT")
             for _,r in ipairs(f.rows)do r.cells[i]:SetJustifyH(numeric and "RIGHT" or "LEFT")end
@@ -923,6 +945,7 @@ function A.RefreshSuite()
                 elseif f.tab == "My Auctions" then
                     values[4] = A.ValueText(extra,"value",r.competitor)
                     values[5] = A.UndercutText(r)
+                    values[6] = A.ItemsAheadText(r)
                 elseif f.tab == "Shopping" then
                     if M.view == "offers" then values[4] = A.ValueText(extra,r.commodity and "muted" or "cost",r.commodity or r.total)
                     elseif M.view ~= "savedCatalogue" then values[4] = A.ValueText(extra,r.maximum == 0 and "muted" or "cost",r.maximum) end

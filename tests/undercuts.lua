@@ -126,4 +126,104 @@ test('auction result colors and selected details remain visible beside market ch
         local calls=#T.calls();for _=1,20 do A.RefreshSuite()end;eq(#T.calls(),calls)
     end)
 end)
+
+local function offer(id,price,quantity,own)
+    return {auctionID=id,unitPrice=price,quantity=quantity,numOwnerItems=own and quantity or 0,
+        containsOwnerItem=own,owners={own and 'player' or 'rival'},totalNumberOfOwners=1}
+end
+test('items ahead counts quantities in server order and excludes own and account stock',function()
+    local alt=offer(92,1200,8);alt.containsAccountItem=true;alt.owners={'alt'}
+    commodity(1200,6,{offer(93,1000,10),offer(90,1200,7,true),alt,offer(89,1200,20),offer(11,1200,6,true),offer(94,1200,50)},function(row)
+        eq(row.itemsAhead,30);eq(row.aheadCheaper,10);eq(row.aheadTied,20);eq(M:ItemsAhead(row),30)
+        A.OpenSuite('My Auctions');A.SelectItemRow(row);local f=A.suite
+        eq(f.headers[6]:GetText(),'Items ahead');eq(T.plain(f.rows[1].cells[6]:GetText()),'30')
+        check(T.plain(f.itemPane.summary:GetText()):find('Items ahead: 30',1,true))
+    end)
+end)
+test('a tied listing preceding every competitor is at the front regardless of auction IDs',function()
+    commodity(1200,6,{offer(11,1200,6,true),offer(999,1200,30)},function(row)
+        eq(row.check,'Tied lowest');eq(row.itemsAhead,0);eq(row.aheadCheaper,0);eq(row.aheadTied,0)
+        check(A.ItemsAheadText(row):find('|cff71d9a10',1,true))
+    end)
+end)
+test('several own auctions at one price have separate positions from a single search',function()
+    reset();T.setupItem(10940,1,7,1)
+    T.scan.listings(10940,{offer(11,1200,6,true),offer(93,1200,30),offer(12,1200,4,true)},true,true)
+    withOwned({owned(11,10940,6,1200),owned(12,10940,4,1200)},function()
+        M:LoadOwned(true);finish();eq(M.owned[1].itemsAhead,0);eq(M.owned[2].itemsAhead,30)
+        local searches=0;for _,c in ipairs(T.calls())do if c.name=='search' then searches=searches+1 end end;eq(searches,1)
+        A.OpenSuite('My Auctions');A.suite.headerButtons[6].scripts.OnClick();eq(A.suite.data[1].auctionID,11)
+        A.suite.headerButtons[6].scripts.OnClick();eq(A.suite.data[1].auctionID,12)
+    end);noTrade()
+end)
+test('combined missing and inconsistent auction identities cannot imply a front position',function()
+    local mixed=offer(11,1200,20,true);mixed.numOwnerItems=6
+    local multi=offer(90,1200,20);multi.totalNumberOfOwners=3
+    local missing=offer(nil,1200,20)
+    local invalid=offer(90,1200,20);invalid.numOwnerItems=21
+    for _,rows in ipairs({{mixed},{offer(11,1200,6,true),multi},{missing,offer(11,1200,6,true)},
+        {invalid,offer(11,1200,6,true)},{offer(12,1200,6,true)},{offer(11,1200,5,true)},
+        {offer(11,1200,6,true),offer(11,1200,6,true)},{offer(90,1300,20),offer(11,1200,6,true)}})do
+        commodity(1200,6,rows,function(row)eq(row.itemsAhead,nil);eq(T.plain(A.ItemsAheadText(row)),'Unknown')end)
+    end
+end)
+test('combined cheaper stock contributes known quantities without claiming same-price ordering',function()
+    local lower=offer(nil,1000,25,true);lower.numOwnerItems=5;lower.totalNumberOfOwners=3
+    commodity(1200,6,{lower,offer(11,1200,6,true)},function(row)
+        eq(row.itemsAhead,20);eq(row.aheadCheaper,20);eq(row.aheadTied,0)
+    end)
+end)
+test('items ahead waits for complete search pagination and preserves requested server sorts',function()
+    reset();T.setupItem(10940,1,7,1)
+    local send=AH.SendSearchQuery;local sorts
+    AH.SendSearchQuery=function(k,s,...)sorts=s;return send(k,s,...)end
+    local ok,why=pcall(function()withOwned({owned(11,10940,6,1200)},function()
+        T.scan.listings(10940,{offer(90,1200,30)},true,false)
+        M:LoadOwned(true);T.tick();T.event('OWNED_AUCTIONS_UPDATED');T.tick();T.event('COMMODITY_SEARCH_RESULTS_UPDATED',10940)
+        eq(M.owned[1].itemsAhead,nil);check(M:Busy());eq(sorts[1].sortOrder,0);eq(sorts[1].reverseSort,false)
+        T.scan.listings(10940,{offer(90,1200,30),offer(11,1200,6,true)},true,true)
+        finish();eq(M.owned[1].itemsAhead,30)
+    end)end)
+    AH.SendSearchQuery=send;check(ok,why);noTrade()
+end)
+test('item searches request buyout order without changing ordinary shopping queries',function()
+    reset();T.setupItem(101,2,4,10)
+    local send=AH.SendSearchQuery;local sorts={}
+    AH.SendSearchQuery=function(k,s,...)sorts[#sorts+1]=s;return send(k,s,...)end
+    local ok,why=pcall(function()withOwned({owned(11,101,2,1000)},function()
+        T.scan.listings(101,{T.itemOffer(90,500,1),T.itemOffer(11,1000,2,true)},false,true)
+        M:LoadOwned(true);finish();eq(M.owned[1].itemsAhead,1);eq(sorts[1][1].sortOrder,4)
+        M:Search(T.key(101));finish();eq(#sorts[2],0)
+    end)end)
+    AH.SendSearchQuery=send;check(ok,why);noTrade()
+end)
+test('old failed stopped and changed auctions cannot retain usable queue positions',function()
+    commodity(1200,6,{offer(90,1200,20),offer(11,1200,6,true)},function(row,native)
+        eq(M:ItemsAhead(row),20);T.advance(121);eq(M:ItemsAhead(row),nil);eq(T.plain(A.ItemsAheadText(row)),'Unknown')
+        M:CheckUndercuts();eq(row.itemsAhead,nil);M:Stop();eq(row.itemsAhead,nil)
+        M:CheckUndercuts();native.quantity=5;finish();eq(row.check,'Auction changed');eq(row.itemsAhead,nil)
+        native.quantity=6;M:CheckUndercuts();T.tick();T.tick(46);eq(row.check,'Query failed');eq(row.itemsAhead,nil)
+    end)
+end)
+test('items ahead column resizes with rows and does not leak into other tables',function()
+    commodity(1200,6,{offer(11,1200,6,true),offer(90,1200,30)},function(row)
+        A.OpenSuite('My Auctions');local f=A.suite;A.SetCanvasHeight(f,660);A.RefreshSuite()
+        local small=f.visibleRows;check(f.headers[6]:IsShown());check(f.headerButtons[6]:IsShown())
+        eq(f.headers[6].point[2],536);eq(f.headerButtons[6].point[2],536);eq(f.rows[1].cells[6].point[2],516)
+        A.SetCanvasHeight(f,1200);A.RefreshSuite();check(f.visibleRows>small)
+        check(f.rows[f.visibleRows].cells[6]:IsShown());eq(f.rows[f.visibleRows].cells[6].point[2],516)
+        A.OpenSuite('Shopping');check(not f.headers[6]:IsShown());check(not f.headerButtons[6]:IsShown())
+        check(not f.rows[1].cells[6]:IsShown());eq(f.headers[5].point[2],538)
+        A.OpenSuite('My Auctions');check(f.headers[6]:IsShown());eq(f.headers[5].point[2],420)
+        local calls=#T.calls();for i=1,20 do A.RefreshSuite()end;eq(#T.calls(),calls)
+        A.SetCanvasHeight(f,660)
+    end)
+end)
+test('unknown items-ahead values sort after known quantities in both directions',function()
+    reset();local rows={{key=T.key(1),itemsAhead=0,checked=time()},{key=T.key(2),itemsAhead=30,checked=time()},{key=T.key(3),checked=time()}}
+    A.FeatureState().sorts['My Auctions']={field='itemsAhead',descending=false}
+    local result=A.SortTableRows('My Auctions',rows);eq(result[1],rows[1]);eq(result[3],rows[3])
+    A.FeatureState().sorts['My Auctions'].descending=true
+    result=A.SortTableRows('My Auctions',rows);eq(result[1],rows[2]);eq(result[3],rows[3])
+end)
 reset()
