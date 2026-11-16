@@ -551,6 +551,7 @@ function M:CheckUndercuts()
 end
 function M:ReadBags(quiet)
     self.bags = {}
+    local groups={}
     for bag = 0, (NUM_BAG_SLOTS or 4) do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
@@ -565,7 +566,19 @@ function M:ReadBags(quiet)
                             link = info.hyperlink, itemID = info.itemID, bag = bag, slot = slot, location = location,
                             stackQuantity = info.stackCount or 1, quantity = commodity and count or 1, commodity = commodity}
                         row.quantity=self:PostedBagCount(row,row.quantity)
-                        if row.quantity>0 then self.bags[#self.bags+1]=row end
+                        if row.quantity>0 then
+                            -- Commodity post counts already include all matching stacks.
+                            -- Item links keep non-commodity enchants and variants distinct.
+                            local variant=not commodity and (info.hyperlink or tostring(info.itemID)) or ""
+                            if not commodity then variant=variant:match("(item:[^|]+)") or variant end
+                            row.sellGroup=(commodity and "c:" or "i:")..A.Key(key)..":"..variant
+                            local group=groups[row.sellGroup]
+                            if group then
+                                group.quantity=commodity and math.max(group.quantity,row.quantity) or group.quantity+row.quantity
+                            else
+                                groups[row.sellGroup]=row;self.bags[#self.bags+1]=row
+                            end
+                        end
                     end
                 end
             end
@@ -574,7 +587,7 @@ function M:ReadBags(quiet)
     A.sellBagsRevision = A.inventoryRevision
     self.bagsDirty = self:PostedBagsPending() or nil
     self.bagRefreshAt = self.bagsDirty and GetTime()+.5 or nil
-    if not quiet then self:Status(#self.bags .. " sellable bag slots. Select an item to set a price or check competing listings.") end
+    if not quiet then self:Status(#self.bags .. " sellable items. Select an item to set a price or check competing listings.") end
 end
 function M:RefreshDirtyBags()
     local f = A.suite
@@ -583,14 +596,15 @@ function M:RefreshDirtyBags()
         or self:Busy() or self.pending or A.Scanner:Busy() then return end
     local selected = f.tab == "Selling" and f.selected
     self:ReadBags(true)
-    if not self.status or self.status:match("^%d+ sellable bag slots%.") then
-        self.status = #self.bags .. " sellable bag slots. Select an item to set a price or check competing listings."
+    if not self.status or self.status:match("^%d+ sellable items%.") then
+        self.status = #self.bags .. " sellable items. Select an item to set a price or check competing listings."
     end
     if selected then
         local found
         for i, row in ipairs(self.bags) do
-            if A.Key(row.key) == A.Key(selected.key) and row.bag == selected.bag and row.slot == selected.slot then
-                -- Keep the selected object and manual draft; only bag facts change.
+            if A.SameRow(row,selected) then
+                -- Keep the draft and selected group, even if its first stack moved.
+                -- The representative location always comes from the fresh bag read.
                 for key, value in pairs(row) do selected[key] = value end
                 self.bags[i], found = selected, true
                 A.SyncSellQuantity(selected,true)

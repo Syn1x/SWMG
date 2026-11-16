@@ -105,7 +105,11 @@ function M:UpdatePostedBags(p)
     if not s then s={db=A.db,scope=self.scope,entries={}};self.postedBagCaps=s end
     local row=p.row
     if row and row.key and row.bag~=nil and row.slot~=nil and type(row.quantity)=="number" and type(p.quantity)=="number" then
-        s.entries[bagKey(row)]={row=row,remaining=math.max(0,row.quantity-p.quantity),untilAt=GetTime()+5}
+        -- A grouped equipment row may contain several copies, but this request
+        -- posted only its representative slot. Keep that slot immutable as the
+        -- selected group advances to the next copy after confirmation.
+        local source={commodity=row.commodity,bag=row.bag,slot=row.slot,link=row.link}
+        s.entries[bagKey(row)]={row=source,remaining=math.max(0,(row.commodity and row.quantity or 1)-p.quantity),untilAt=GetTime()+5}
     end
     self.ownedDirty={db=A.db,scope=self.scope}
     self.bagsDirty,self.bagRefreshAt=true,nil

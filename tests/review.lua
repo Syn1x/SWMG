@@ -114,7 +114,7 @@ test('late post and cancellation confirmations are recorded after closing withou
         check(not M.pending); eq(#A.FeatureState().ledger, 1); eq(#T.calls(), 0)
     end
 end)
-test('selling tooltip prices the physical stack while posting retains all available commodity stock', function()
+test('grouped selling tooltip prices the total available commodity quantity', function()
     reset(); T.setupItem(10940, 1, 7, 1); T.archivePrice(125, {key = key(10940)})
     T.bag({itemID = 10940, hyperlink = 'item:10940', stackCount = 7})
     local oldCount, oldAppend = AH.GetAvailablePostCount, A.AppendValueTooltip
@@ -124,8 +124,8 @@ test('selling tooltip prices the physical stack while posting retains all availa
     local ok, err = pcall(function()
         A.OpenSuite('Selling'); M:ReadBags(); A.RefreshSuite()
         eq(M.bags[1].quantity, 100); eq(M.bags[1].stackQuantity, 7)
-        A.suite.rows[1].scripts.OnEnter(A.suite.rows[1]); eq(hovered.quantity, 7)
-        eq(fields(A.AuctionTooltipLines(hovered))['AH last stack price (7)'], A.Money(875))
+        A.suite.rows[1].scripts.OnEnter(A.suite.rows[1]); eq(hovered.quantity, 100)
+        eq(fields(A.AuctionTooltipLines(hovered))['AH last stack price (100)'], A.Money(12500))
         noTransactions()
     end)
     AH.GetAvailablePostCount, A.AppendValueTooltip = oldCount, oldAppend

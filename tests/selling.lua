@@ -312,3 +312,138 @@ test('saved selling queue quantities stay fixed when stock grows after selection
         eq(entry.quantity,5);eq(calls('postCommodity'),0)
     end)
 end)
+
+local function withSellingBags(bags,fn)
+    local AH=C_AuctionHouse;local old={slots=C_Container.GetContainerNumSlots,info=C_Container.GetContainerItemInfo,
+        count=AH.GetAvailablePostCount,key=AH.GetItemKeyFromItem,status=AH.GetItemCommodityStatus,exists=C_Item.DoesItemExist}
+    T.reset();T.setupItem(10940,1,7,1);T.setupItem(101,2,4,10);T.setupItem(102,2,4,10)
+    local function item(loc)return bags[loc.bag] and bags[loc.bag][loc.slot]end
+    C_Container.GetContainerNumSlots=function(bag)return bags[bag] and 8 or 0 end
+    C_Container.GetContainerItemInfo=function(bag,slot)return bags[bag] and bags[bag][slot]end
+    AH.GetItemKeyFromItem=function(loc)local i=item(loc);return i and (i.key or T.key(i.itemID))end
+    AH.GetItemCommodityStatus=function(loc)return item(loc).itemID==10940 and 2 or 1 end
+    C_Item.DoesItemExist=function(loc)return item(loc)~=nil end
+    AH.GetAvailablePostCount=function(loc)
+        local i=item(loc);if not i or i.sellable==false or i.isLocked then return 0 end
+        if i.itemID~=10940 then return 1 end
+        local n=0;for _,slots in pairs(bags)do for _,e in pairs(slots)do
+            if e.itemID==i.itemID and not e.isLocked and e.sellable~=false then n=n+e.stackCount end
+        end end;return n
+    end
+    local ok,why=xpcall(function()
+        A.OpenSuite('Selling');A.RestoreSuitePlace('Selling');A.RefreshSuite()
+        fn(A.suite,function()
+            T.event('BAG_UPDATE_DELAYED');M.bagRefreshAt=nil;M:RefreshDirtyBags()
+        end)
+    end,debug.traceback)
+    C_Container.GetContainerNumSlots,C_Container.GetContainerItemInfo=old.slots,old.info
+    AH.GetAvailablePostCount,AH.GetItemKeyFromItem,AH.GetItemCommodityStatus=old.count,old.key,old.status
+    C_Item.DoesItemExist=old.exists;check(ok,why)
+end
+local function bagItem(id,count,link,key)
+    return {itemID=id,stackCount=count or 1,hyperlink=link or 'item:'..id,key=key}
+end
+
+test('selling merges commodity stacks across bags without summing the repeated native total',function()
+    local bags={[0]={[1]=bagItem(10940,20),[2]=bagItem(10940,2)},[1]={[1]=bagItem(10940,3)}}
+    withSellingBags(bags,function(f)
+        eq(#M.bags,1);eq(#f.data,1);eq(M.bags[1].quantity,25)
+        A.SelectItemRow(M.bags[1]);eq(f.sellQty:GetText(),'25')
+        local before=#T.calls();for _=1,5 do A.RefreshSuite()end;eq(#T.calls(),before)
+        check(A.QueueSellItem(M.bags[1]));eq(A.SellingQueue()[1].quantity,25)
+        eq(#A.SellingQueue(),1);eq(calls('search'),0);eq(calls('postCommodity'),0)
+    end)
+end)
+
+test('selling groups identical gear but keeps suffixes and enchant variants separate',function()
+    local suffix=T.key(101);suffix.itemSuffix=7
+    local bags={[0]={[1]=bagItem(101),[2]=bagItem(101),[3]=bagItem(101,1,'item:101:2'),
+        [4]=bagItem(101,1,'item:101',suffix),[5]=bagItem(102)},[1]={[1]=bagItem(102)}}
+    bags[0][5].isLocked=true;bags[1][1].sellable=false
+    withSellingBags(bags,function(f)
+        eq(#M.bags,3);eq(M.bags[1].quantity,2);eq(M.bags[2].quantity,1);eq(M.bags[3].quantity,1)
+        check(not A.SameRow(M.bags[1],M.bags[2]));check(not A.SameRow(M.bags[1],M.bags[3]))
+        A.SelectItemRow(M.bags[1]);eq(f.sellQty:GetText(),'1')
+        f.sellPrice:SetCopper(2000);f.sellFloor:SetCopper(0);f.sellQty:SetText('2')
+        f.post.scripts.OnClick();check(not M.pending);eq(calls('postItem'),0)
+    end)
+end)
+
+test('a grouped commodity posts its total once and disappears before native bags catch up',function()
+    local bags={[0]={[1]=bagItem(10940,20),[2]=bagItem(10940,2)},[1]={[1]=bagItem(10940,3)}}
+    withSellingBags(bags,function(f,refresh)
+        A.SelectItemRow(M.bags[1]);f.sellPrice:SetCopper(1000);f.sellFloor:SetCopper(0)
+        f.post.scripts.OnClick();f.review.confirm.scripts.OnClick()
+        eq(last('postCommodity').args[3],25);eq(calls('postCommodity'),1)
+        T.event('AUCTION_HOUSE_AUCTION_CREATED',931)
+        eq(#M.bags,0);check(not f.selected);refresh();eq(#M.bags,0)
+        bags[0],bags[1]={},{};refresh();eq(#M.bags,0)
+        eq(calls('postCommodity'),1);eq(calls('search'),0)
+    end)
+end)
+
+test('partial posting follows the remaining stack without losing manual price or quantity',function()
+    local bags={[0]={[1]=bagItem(10940,20),[2]=bagItem(10940,5)},[1]={}}
+    withSellingBags(bags,function(f,refresh)
+        local row=M.bags[1];A.SelectItemRow(row);f.sellPrice:SetCopper(23456);f.sellFloor:SetCopper(0)
+        f.sellQty:SetText('20');f.sellQty.scripts.OnTextChanged(f.sellQty,true)
+        f.post.scripts.OnClick();f.review.confirm.scripts.OnClick();T.event('AUCTION_HOUSE_AUCTION_CREATED',932)
+        eq(row.quantity,5);eq(f.sellQty:GetText(),'5')
+        bags[0][1]=nil;refresh()
+        eq(f.selected,row);eq(row.slot,2);eq(row.quantity,5);eq(f.sellQty:GetText(),'5');eq(f.sellPrice:GetCopper(),23456)
+        bags[1][1]=bagItem(10940,7);refresh();eq(row.quantity,12);eq(f.sellQty:GetText(),'5')
+        A.SelectItemRow(row);eq(f.sellQty:GetText(),'12')
+        bags[1][3]=bags[0][2];bags[0][2]=nil;refresh()
+        eq(f.selected,row);eq(row.bag,1);eq(row.quantity,12);eq(f.sellQty:GetText(),'12')
+        eq(calls('postCommodity'),1);eq(calls('search'),0)
+    end)
+end)
+
+test('grouped gear advances through valid copies without reviving posted slots or posting automatically',function()
+    local bags={[0]={[1]=bagItem(101),[2]=bagItem(101),[3]=bagItem(101)}}
+    withSellingBags(bags,function(f,refresh)
+        local row=M.bags[1];A.SelectItemRow(row);f.sellPrice:SetCopper(2000);f.sellFloor:SetCopper(0)
+        for n=1,3 do
+            eq(f.selected,row);eq(row.slot,n);eq(row.quantity,4-n);eq(f.sellQty:GetText(),'1')
+            f.post.scripts.OnClick();f.review.confirm.scripts.OnClick()
+            eq(last('postItem').args[1].slot,n);eq(calls('postItem'),n)
+            T.event('AUCTION_HOUSE_AUCTION_CREATED',940+n);refresh()
+            eq(calls('postItem'),n)
+            if n<3 then eq(#M.bags,1);eq(row.quantity,3-n)else eq(#M.bags,0);check(not f.selected)end
+        end
+        bags[0]={};refresh();check(not M.postedBagCaps);eq(calls('search'),0)
+    end)
+end)
+
+test('grouped selection and automatic quantity survive moving every stack while on another page',function()
+    local bags={[0]={[1]=bagItem(10940,20),[2]=bagItem(10940,2)},[1]={}}
+    withSellingBags(bags,function(f)
+        A.SelectItemRow(M.bags[1]);f.sellPrice:SetCopper(12345)
+        A.OpenSuite('Settings');bags[1][4]=bagItem(10940,27);bags[0]={}
+        A.OpenSuite('Selling');check(f.selected);eq(f.selected.bag,1);eq(f.selected.slot,4)
+        eq(f.selected.quantity,27);eq(f.sellQty:GetText(),'27');eq(f.sellPrice:GetCopper(),12345)
+        eq(calls('search'),0);eq(calls('postCommodity'),0)
+    end)
+end)
+
+test('a grouped posting still refuses a changed representative slot at confirmation',function()
+    local bags={[0]={[1]=bagItem(10940,20),[2]=bagItem(10940,2)}}
+    withSellingBags(bags,function(f)
+        A.SelectItemRow(M.bags[1]);f.sellPrice:SetCopper(1000);f.sellFloor:SetCopper(0)
+        f.post.scripts.OnClick();check(M.pending)
+        bags[0][1]=bagItem(101);f.review.confirm.scripts.OnClick()
+        check(not M.pending);eq(calls('postCommodity'),0);eq(calls('postItem'),0)
+    end)
+end)
+
+
+test('grouped equipment reposting retains one-copy posting while showing every available copy',function()
+    local bags={[0]={[1]=bagItem(101),[2]=bagItem(101)}}
+    withSellingBags(bags,function(f,refresh)
+        local q=A.RepostQueue();q[1]={id=1,key=T.key(101),stage='Ready to repost',remaining=2,collected=2}
+        check(A.SelectRepost(1));eq(f.selected.quantity,2);eq(f.sellQty:GetText(),'1')
+        check(not f.sellAutoQuantity);bags[0][3]=bagItem(101);refresh()
+        eq(f.selected.quantity,3);eq(f.sellQty:GetText(),'1')
+        check(M:ValidatePost(f.selected,1,2000,2));eq(calls('postItem'),0)
+    end)
+end)

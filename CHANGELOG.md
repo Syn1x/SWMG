@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.144-alpha
+
+- Combine matching bag stacks into one Selling row showing total available stock, without double-counting the auction API count.
+- Group identical equipment copies while keeping different variants separate and posting one copy at a time. Preserve selection, price and quantity drafts when the representative bag slot changes.
+- Update grouped counts after confirmed postings, retain live bag validation and show the grouped quantity in selling value tooltips.
+
 ## 0.9.143-alpha
 
 - Autofill the available quantity when selecting an item to sell instead of reusing the amount from an earlier posting.

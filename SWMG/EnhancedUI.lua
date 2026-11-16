@@ -34,6 +34,7 @@ function A.SameRow(a, b)
     if a.groupKey or b.groupKey then return a.groupKey == b.groupKey end
     if a.entry or b.entry then return a.entry and b.entry and a.entry.id == b.entry.id and a.accountScope == b.accountScope end
     if a.recipe or b.recipe then return a.recipe and b.recipe and a.recipe.id == b.recipe.id end
+    if a.sellGroup or b.sellGroup then return a.sellGroup==b.sellGroup end
     if a.bag or b.bag then return a.bag == b.bag and a.slot == b.slot end
     if a.auctionID or b.auctionID then return a.auctionID == b.auctionID end
     if a.commodity or b.commodity then return a.price == b.price end
