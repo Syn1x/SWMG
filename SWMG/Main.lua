@@ -269,7 +269,9 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
         A.ahOpen = false
         A.Scanner:Stop("Auction house closed")
         A.Market:Stop("Auction house closed. Refresh after reopening.")
-        if A.suite and not A.suiteDetached then A.suite:Hide() end
+        -- Hide the floating host without changing its saved pop-out preference.
+        if A.suiteDetached and A.auctionFloat then A.auctionFloat:Hide() end
+        if A.suite then A.suite:Hide() end
         A.RelayoutWindows()
     elseif event == "PLAYER_REGEN_DISABLED" then A.Scanner:Stop("Combat started"); A.Market:Stop("Combat started")
     elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then

@@ -506,7 +506,7 @@ function A.ActivateSuite()
         if not A.suiteDetached then return A.SetSuiteDetached(true) end
         A.ShowFloatingSuite(); return true
     end
-    if not A.ahOpen or not AuctionHouseFrame then A.Print("Open the auction house and click its SWMG tab. Use Pop out to keep the window available afterward."); return false end
+    if not A.ahOpen or not AuctionHouseFrame then A.Print("Open the auction house and click its SWMG tab. Use Pop out to reopen saved prices anywhere with /sw."); return false end
     A.AttachAuctionButton()
     -- Re-selecting a shared-library tab hides its content first. Avoid that
     -- when already open, so slash navigation cannot dismiss a live review.

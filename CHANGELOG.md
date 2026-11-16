@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.138-alpha
+
+- Automatically close the popped-out SWMG window when the auction house closes. Preserve pop-out mode, position, size, current page and entered values for automatic reopening on the next visit.
+- Keep manual offline reopening through /sw available. Transactions already sent continue to be tracked while the window is hidden.
+
 ## 0.9.137-alpha
 
 - Automatically reopen SWMG when visiting the auction house if the window is popped out, including after login with a saved pop-out preference.

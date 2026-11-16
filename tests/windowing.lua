@@ -97,9 +97,9 @@ test('transaction reviews block window movement and closing a sent trade keeps i
     check(not A.SetSuiteDetached(false)); A.auctionFloat.close.scripts.OnClick(); check(M.pending); check(not A.suite:IsShown())
     M.pending = nil
 end)
-test('closing the AH leaves a popped out cached view visible but stops live market work', function()
+test('closing the AH hides the pop-out and stops live work while allowing manual offline reopening', function()
     reset(); open('Shopping'); A.SetSuiteDetached(true); M:Browse('dust'); check(M.job)
-    T.event('AUCTION_HOUSE_CLOSED'); check(not M.job); check(A.suite:IsShown()); check(A.auctionFloat:IsShown()); check(not A.auctionFloat.dock.enabled)
+    T.event('AUCTION_HOUSE_CLOSED'); check(not M.job); check(not A.suite:IsShown()); check(not A.auctionFloat:IsShown()); check(not A.auctionFloat.dock.enabled)
     local calls = #T.calls(); check(not A.SetSuiteDetached(false)); eq(#T.calls(), calls)
     A.auctionFloat.close.scripts.OnClick(); check(not A.suite:IsShown()); check(A.WindowState('auction').detached)
     A.auctionButton.scripts.OnClick(); check(A.suite:IsShown()); check(A.auctionFloat:IsShown()); eq(#T.calls(), calls)
@@ -116,7 +116,7 @@ test('opening the AH reopens a closed popped-out suite with its tab size and dra
         local f,host=A.suite,A.auctionFloat
         host:SetSize(1300,960);A.SaveWindowGeometry(host)
         f.sellQty:SetText('7');f.sellPrice:SetCopper(23456)
-        T.event('AUCTION_HOUSE_CLOSED');host.close.scripts.OnClick()
+        T.event('AUCTION_HOUSE_CLOSED')
         check(not host:IsShown());check(not f:IsShown());local calls=#T.calls()
         T.event('AUCTION_HOUSE_SHOW')
         check(host:IsShown() and f:IsShown());eq(f:GetParent(),host.body);eq(f.tab,'Selling')
@@ -154,6 +154,21 @@ test('AH auto-opening restores a hidden pop-out without resetting a pending trad
     T.event('AUCTION_HOUSE_SHOW')
     eq(M.pending,pending);eq(f.tab,'Shopping');check(host:IsShown() and f:IsShown())
     eq(#T.calls(),calls);M.pending=nil
+end)
+
+test('AH close hides a pop-out during a sent trade and preserves it through the next visit',function()
+    reset(true);open('Shopping');A.SetSuiteDetached(true)
+    local f,host=A.suite,A.auctionFloat
+    local pending={kind='item',state='waiting',at=GetTime()};M.pending=pending
+    host:SetSize(1200,920);f.buyQty:SetText('4');f.maximum:SetText('1.2345')
+    local calls=#T.calls();T.event('AUCTION_HOUSE_CLOSED')
+    check(not host:IsShown());check(not f:IsShown());eq(M.pending,pending)
+    check(A.suiteDetached);check(A.WindowState('auction').detached)
+    T.event('AUCTION_HOUSE_SHOW')
+    check(host:IsShown() and f:IsShown());eq(M.pending,pending);eq(f.tab,'Shopping')
+    eq(host:GetWidth(),1200);eq(host:GetHeight(),920)
+    eq(f.buyQty:GetText(),'4');eq(f.maximum:GetText(),'1.2345');eq(#T.calls(),calls)
+    M.pending=nil
 end)
 
 test('all auction pages charts and profession pages stay within the resized canvas at several sizes and UI scales', function()
