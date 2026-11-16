@@ -34,12 +34,17 @@ function A.ValueRGB(role) return unpack(valueRGB[role]) end
 function A.ProfitRole(value)
     return value and (value > 0 and "positive" or value < 0 and "negative" or "muted") or "warning"
 end
+local function colorText(text,hex)
+    local color="|cff"..hex
+    -- WoW resets to the font color, not the enclosing inline color. Restore
+    -- the role after each coin so labels, loss signs and suffixes keep it.
+    return color..tostring(text):gsub("|r","|r"..color).."|r"
+end
 function A.ValueText(text, role, value)
-    return "|cff" .. valueColors[value == nil and "warning" or role] .. tostring(text) .. "|r"
+    return colorText(text,valueColors[value == nil and "warning" or role])
 end
 function A.ProfitText(text, value)
-    local role = A.ProfitRole(value)
-    return "|cff" .. valueColors[role] .. tostring(text) .. "|r"
+    return colorText(text,valueColors[A.ProfitRole(value)])
 end
 function A.MoneyText(value, role, missing)
     local text = value and A.Money(value) or missing or "--"
@@ -73,11 +78,15 @@ local function applyStyle(frame, kind)
         local font=frame:GetFontString()
         if font then font.faFontSize=13;styleFont(font);font:SetWordWrap(false) end
     end
+    if frame.faCoinUnit then frame:SetTextColor(A.CoinRGB(frame.faCoinUnit)) end
 end
 function A.Style(frame, kind)
     A.skinWidgets[frame] = kind
     applyStyle(frame, kind)
     return frame
+end
+function A.CoinStyle(frame,unit,kind)
+    frame.faCoinUnit=unit;return A.Style(frame,kind or "Font")
 end
 function A.TextRole(font,role)
     font.faTextRole=role;return A.Style(font,"Font")

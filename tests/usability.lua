@@ -37,10 +37,10 @@ test('editing the selling price updates both the draft total and saved competiti
     for _=1,1000 do A.BackgroundTick();A.RefreshSuite();if not A.HistoryPending() and not A.insightJob then break end end
     check(f.itemPane.insights.competition:GetText():find('5 competing',1,true))
     f.sellPrice:SetCopper(200);check(f.itemPane.insights.competition:GetText():find('13 competing',1,true))
-    check(T.plain(f.sellNote:GetText()):find('Total: '..A.Money(200),1,true))
+    check(T.plain(f.sellNote:GetText()):find('Total: '..A.PlainMoney(200),1,true))
     f.sellPrice.fields[2]:SetText('0');f.sellPrice.fields[3]:SetText('99');f.sellPrice.fields[3].scripts.OnTextChanged()
     check(f.itemPane.insights.competition:GetText():find('0 competing',1,true))
-    check(T.plain(f.sellNote:GetText()):find('Total: '..A.Money(99),1,true));eq(#T.calls(),0);check(not M.pending)
+    check(T.plain(f.sellNote:GetText()):find('Total: '..A.PlainMoney(99),1,true));eq(#T.calls(),0);check(not M.pending)
 end)
 test('DE advanced controls preserve edited values when collapsed without starting a scan',function()
     reset();A.OpenSuite('Disenchant');local f=A.window
@@ -105,4 +105,38 @@ test('search hints stay centered inside both narrow and wide fields without a st
         eq(left,width-right);eq((left+right)/2,width/2);check(not hint.fixedWidth)
     end
     eq(field:GetText(),'');eq(#T.calls(),0)
+end)
+
+
+test('currency colors preserve visible amounts and exact editable coin values',function()
+    reset()
+    for _,amount in ipairs({0,1,99,100,12345,-12345,.49,.5,99999999})do
+        eq(T.plain(A.Money(amount)),A.PlainMoney(amount))
+    end
+    eq(A.Money(12345),'|cffe2bd681g|r |cffc2c7d023s|r |cffc58c6345c|r')
+    eq(T.plain(A.ColorMoney('<0.001c')),'<0.001c')
+    local field=A.CreateCoinInput(T.widget(),0,0,12345)
+    for i,unit in ipairs({'g','s','c'})do
+        local box=field.fields[i];local rgb
+        box.SetTextColor=function(self,...)rgb={...}end
+        A.Style(box,'EditBox')
+        local expected={A.CoinRGB(unit)}
+        for channel=1,4 do eq(rgb[channel],expected[channel])end
+        check(not box:GetText():find('|',1,true));eq(box.faCoinUnit,unit)
+    end
+    eq(field:GetCopper(),12345);eq(P:ParseMoney(A.PlainMoney(12345)),12345)
+    field.fields[3]:SetText('46');eq(field:GetCopper(),12346);eq(#T.calls(),0)
+end)
+
+test('coin colors retain profit loss and missing-price cues around amounts',function()
+    reset()
+    local loss=A.ProfitText('Loss: '..A.Money(-12345)..' per craft',-12345)
+    eq(T.plain(loss),'Loss: -1g 23s 45c per craft')
+    check(loss:find('|cffef8585Loss: -|cffe2bd681g|r',1,true))
+    check(loss:find('|r|cffef8585 per craft|r',1,true))
+    for _,unit in ipairs({'g','s','c'})do check(loss:find('|cff'..A.CoinColors[unit],1,true))end
+    local gain=A.ProfitText('Profit: '..A.Money(12345)..' after fees',12345)
+    check(gain:find('|cff71d9a1Profit: ',1,true));check(gain:find('|r|cff71d9a1 after fees|r',1,true))
+    eq(A.MoneyText(nil),'|cffe5b56f--|r');eq(A.MoneyText(nil,'profit','Unknown'),'|cffe5b56fUnknown|r')
+    eq(A.ValueText('Server busy for 10s','warning',true),'|cffe5b56fServer busy for 10s|r')
 end)

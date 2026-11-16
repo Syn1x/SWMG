@@ -351,7 +351,7 @@ test('writ cost per rep ranks 75 125 and 200 point turn-ins by full cost not sti
     eq(v.data[1].writ.id,503);eq(v.data[2].writ.id,502);eq(v.data[3].writ.id,501)
     eq(row(503).total,1500);near(row(503).perRep,7.5);near(row(502).perRep,9.6);near(row(501).perRep,1100/75)
     v.selected=row(503);A.RefreshProfessions();local text=T.plain(v.writBuy.prices.limits:GetText())
-    check(text:find('Artisan - 200 rep (base)',1,true));check(text:find('Buy cost / rep: '..A.Money(8),1,true))
+    check(text:find('Artisan - 200 rep (base)',1,true));check(text:find('Buy cost / rep: '..A.PlainMoney(8),1,true))
     M:Remember(T.key(103),'Artisan Item',nil,0);A.RefreshProfessions();settle();eq(row(503).perRep,nil)
     check(T.plain(v.writBuy.prices.limits:GetText()):find('Buy cost / rep: --',1,true));eq(#T.calls(),0)
 end)

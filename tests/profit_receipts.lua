@@ -18,7 +18,7 @@ test('home labels missing sale costs instead of plotting unknown profit as zero'
     reset();A.AddLedger({kind='Sale',name='Potion',quantity=3,proceeds=1000,cash=1100})
     local v,m=home();eq(m.netSales,1000);eq(m.valued,0)
     eq(T.plain(v.cards[1].value:GetText()),'Costs missing');check(v.chartEmpty:IsShown())
-    check(v.chartEmpty:GetText():find('Ledger',1,true));check(v.chartEmpty:GetText():find('10s',1,true))
+    check(v.chartEmpty:GetText():find('Ledger',1,true));check(T.plain(v.chartEmpty:GetText()):find('10s',1,true))
     eq(v.low:GetText(),'');eq(v.high:GetText(),'')
     for _,dot in ipairs(v.points)do check(not dot:IsShown())end
     eq(A.ProfitLoss(7).profit,0);eq(#T.calls(),0)
@@ -29,7 +29,7 @@ test('home preserves known zero profit and shows gaps for days with only unknown
     A.AddLedger({kind='Sale',profit=0,proceeds=500,cash=500,at=now,quantity=1})
     A.AddLedger({kind='Sale',proceeds=900,cash=900,at=now-86400,quantity=1})
     local v,m=home();eq(m.valued,1);eq(m.todayValued,1)
-    check(not v.chartEmpty:IsShown());eq(T.plain(v.cards[1].value:GetText()),T.plain(A.Money(0)))
+    check(not v.chartEmpty:IsShown());eq(T.plain(v.cards[1].value:GetText()),T.plain(A.PlainMoney(0)))
     check(v.points[7]:IsShown());check(not v.points[6]:IsShown());check(not v.lines[6] or not v.lines[6]:IsShown())
     eq(#T.calls(),0)
 end)

@@ -54,12 +54,12 @@ end
 local function preciseMoney(copper)
     if not copper then return "--" end
     if copper<0 then return "-"..preciseMoney(-copper) end
-    if copper > 0 and copper < .0005 then return "<0.001c" end
+    if copper > 0 and copper < .0005 then return A.ColorMoney("<0.001c") end
     copper = math.floor(copper * 1000 + .5) / 1000
     if copper == math.floor(copper) then return A.Money(copper) end
     local gold, silver, small = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
-    if gold > 0 then return string.format("%dg %02ds %sc", gold, silver, amount(small)) end
-    return string.format("%ds %sc", silver, amount(small))
+    if gold > 0 then return A.ColorMoney(string.format("%dg %02ds %sc", gold, silver, amount(small))) end
+    return A.ColorMoney(string.format("%ds %sc", silver, amount(small)))
 end
 local function materialName(id)
     return A.ItemLabel({itemID=id,name=A.Materials[id]})
@@ -217,7 +217,7 @@ function A.BuildUI()
         local x = 29 + (i - 1) * 63
         box:SetPoint("TOPLEFT", x, -152); box:SetSize(43, 24); box:SetAutoFocus(false); box:SetMaxLetters(i == 1 and 9 or 2)
         box:SetText(tostring(coin[2])); A.Style(box, "EditBox")
-        label(f, coin[1], x + 45, -157, 16)
+        A.CoinStyle(label(f,coin[1],x+45,-157,16),coin[1]);A.CoinStyle(box,coin[1],"EditBox")
         box:SetScript("OnEnterPressed", function(self) self:ClearFocus(); A.ApplySettings() end)
         box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
         f.profitInputs[i] = box

@@ -775,7 +775,7 @@ test('selecting a DE deal shows per-item chances and whole-auction values withou
     A.db.priceCaps[10940] = 800; A.Rebuild(); check(not panel:IsShown())
     A.ShowDetails(A.rows[1]); check(panel.rows[1].cells[4]:GetText():find('(cap)', 1, true))
     check(plain(panel.summary:GetText()):find('Buffer (10%): -4s 10.4c', 1, true))
-    check(panel.summary:GetText():find('Rounding: -0s 0.6c', 1, true))
+    check(plain(panel.summary:GetText()):find('Rounding: -0s 0.6c', 1, true))
     panel.rows[1].scripts.OnEnter(panel.rows[1]); panel.rows[1].scripts.OnLeave()
     eq(#calls, queries); A.ClearSelection(); check(not panel:IsShown())
 end)
@@ -1147,7 +1147,7 @@ test('DE chart returns to the selected profit breakdown and tab changes dismiss 
     local v = A.suite.itemView
     check(v:IsShown()); check(v.de:IsShown()); check(not A.window:IsShown())
     v.de.scripts.OnClick(); check(not v:IsShown()); check(A.window:IsShown()); check(A.window.breakdown:IsShown())
-    check(A.window.breakdown.summary:GetText():find('Profit 10s 52c', 1, true))
+    check(plain(A.window.breakdown.summary:GetText()):find('Profit 10s 52c', 1, true))
     A.ShowPriceHistory(A.rows[1], true); A.SelectSuiteTab('Shopping'); check(not v:IsShown()); eq(A.suite.tab, 'Shopping')
 end)
 

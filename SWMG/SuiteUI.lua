@@ -44,11 +44,11 @@ function A.CreateCoinInput(parent, x, y, value)
     local frame = CreateFrame("Frame", nil, parent)
     A.AnchorTableControl(frame,parent,x,y); frame:SetSize(220, 25)
     frame.fields = {}
-    for i, coin in ipairs({{"g", 0, 70, 1, .82, .25}, {"s", 91, 43, .75, .8, .9}, {"c", 155, 43, .85, .55, .32}}) do
+    for i, coin in ipairs({{"g", 0, 70}, {"s", 91, 43}, {"c", 155, 43}}) do
         local box = input(frame, coin[2], 0, coin[3], "")
         box:SetMaxLetters(i == 1 and 9 or 2)
         local unit = label(frame, coin[1], coin[2] + coin[3] + 4, -5, 16)
-        unit:SetTextColor(coin[4], coin[5], coin[6])
+        A.CoinStyle(unit,coin[1]);A.CoinStyle(box,coin[1],"EditBox")
         frame.fields[i] = box
         box:SetScript("OnTextChanged", function() if frame.changed and not frame.settingCoins then frame.changed() end end)
         box:SetScript("OnTabPressed", function() frame.fields[i % 3 + 1]:SetFocus() end)
@@ -243,7 +243,7 @@ function A.UndercutDetails(row)
     local text=A.UndercutText(row)
     if row.price and row.competitor and (row.check=="Undercut" or row.check=="Lowest") then
         local delta=math.abs(row.price-row.competitor)
-        local difference=delta<1 and string.format("%.2fc",delta) or A.Money(delta)
+        local difference=delta<1 and A.ColorMoney(string.format("%.2fc",delta)) or A.Money(delta)
         text=A.ValueText(row.check=="Undercut" and ("Undercut by "..difference.." / item") or ("Lowest by "..difference.." / item"),undercutRoles[row.check],true)
     elseif row.check=="Tied lowest" then text=A.WarningText("Tied lowest - another seller matches your price")
     elseif row.check=="No rivals" then text=A.ValueText("No competing buyouts found","positive",true)

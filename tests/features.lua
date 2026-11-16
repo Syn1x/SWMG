@@ -379,6 +379,6 @@ test('normal non-gear item hover gets AH values away from the auction house with
     local tip, fields = T.widget(), {}
     tip.AddDoubleLine = function(_, label, value) fields[T.plain(label)] = T.plain(value) end
     A.AppendValueTooltip(tip, {key = key(2447), link = 'item:2447'})
-    eq(fields['AH last unit price'], A.Money(9876)); check(not fields['DE estimate / item']); eq(#T.calls(), 0)
+    eq(fields['AH last unit price'], A.PlainMoney(9876)); check(not fields['DE estimate / item']); eq(#T.calls(), 0)
     setup(9999, 1, 7, 1); eq(tooltipFields({key = key(9999), link = 'item:9999'})['AH last price'], 'No recorded price')
 end)

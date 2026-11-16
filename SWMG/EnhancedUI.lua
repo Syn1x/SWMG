@@ -669,7 +669,8 @@ function A.BuildEnhancedUI(f, columns)
         local x = 5 + (i - 1) * 79
         f.craftProfitInputs[i] = input(f.craftAdvanced, tostring(coin[2]), x, -22, 53)
         f.craftProfitInputs[i]:SetMaxLetters(i == 1 and 9 or 2)
-        label(f.craftAdvanced, coin[1], x + 56, -26, 20)
+        A.CoinStyle(label(f.craftAdvanced,coin[1],x+56,-26,20),coin[1])
+        A.CoinStyle(f.craftProfitInputs[i],coin[1],"EditBox")
     end
     f.craftApply = button(f.craftAdvanced, "Apply minimum", 260, -22, 155, function()
         local boxes = f.craftProfitInputs

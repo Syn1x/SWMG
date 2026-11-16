@@ -42,7 +42,7 @@ end
 test('writ purchase panel separates finished-item prices from cheaper craft routes and stays local',function()
     local v=reset();local prices=v.writBuy.prices
     eq(prices.rows[1].quantity:GetText(),'1');eq(prices.rows[2].quantity:GetText(),'5')
-    check(T.plain(prices.total:GetText()):find(A.Money(1100),1,true));eq(v.selected.total,150)
+    check(T.plain(prices.total:GetText()):find(A.PlainMoney(1100),1,true));eq(v.selected.total,150)
     check(not v.detailScroll:IsShown());v.writBuy.details.scripts.OnClick();check(v.detailScroll:IsShown());check(not prices:IsShown());v.writBuy.details.scripts.OnClick()
     check(v.writBuy:IsShown()and v.writBuy.check.enabled);check(not v.writBuy.buy.enabled)
     for i=1,3 do check(not v.actions[i]:IsShown())end
@@ -62,7 +62,7 @@ test('writ checks quote fresh prices for only the writ and required finished ite
 end)
 test('writ buying advances from its auction to the required commodity batch without leaving Writs',function()
     local v=reset();local p=checked(v);boughtWrit(v)
-    local repCost='Buy cost / rep: '..A.Money(math.ceil(1100/75))
+    local repCost='Buy cost / rep: '..A.PlainMoney(math.ceil(1100/75))
     check(T.plain(v.writBuy.prices.limits:GetText()):find(repCost,1,true),'Spent writ cost must remain in cost per rep')
     eq(p.spent,100);eq(p.prepared.entry.key.itemID,101);eq(p.prepared.quote.quantity,5)
     eq(v.page,'Writs');check(v.writBuy.buy.enabled);eq(v.writBuy.buy:GetText(),'Buy next');eq(calls('startPurchase'),0)
@@ -75,8 +75,8 @@ end)
 test('writ buying blocks a seven-copy auction instead of buying six unwanted extras',function()
     local v=reset();F.listings(501,{{auctionID=901,buyoutAmount=700,quantity=7,itemLink='item:501'}},false,true)
     local p=checked(v);check(not p.ready and not p.prepared);eq(p.entries[1].quote,nil)
-    eq(v.writBuy.prices.rows[1].quantity:GetText(),'1');check(v.writBuy.prices.rows[1].have:GetText():find('Stack only: 7',1,true))
-    eq(T.plain(v.writBuy.prices.rows[1].unit:GetText()),A.Money(100));check(v.writBuy.prices.rows[1].have:GetText():find(A.Money(700),1,true))
+    eq(v.writBuy.prices.rows[1].quantity:GetText(),'1');check(T.plain(v.writBuy.prices.rows[1].have:GetText()):find('Stack only: 7',1,true))
+    eq(T.plain(v.writBuy.prices.rows[1].unit:GetText()),A.PlainMoney(100));check(T.plain(v.writBuy.prices.rows[1].have:GetText()):find(A.PlainMoney(700),1,true))
     eq(T.plain(v.writBuy.prices.rows[1].total:GetText()),'--');check(not v.writBuy.buy.enabled)
     check(p.status:find('No single-copy writ',1,true));buy(v);eq(calls('buyItem'),0);eq(calls('startPurchase'),0)
     v.writBuy.remainder.scripts.OnClick();settle();check(not A.craftMaterialOrder.ready);buy(v)
@@ -138,8 +138,8 @@ test('writ price checks ignore old limits and show the current complete turn-in 
     A.SetCraftMaterialLimit(P:WritPurchaseRecipe(v.selected),501,'1c')
     local p=checked(v);local row=v.writBuy.prices.rows[1]
     check(p.ready and p.prepared and v.writBuy.buy.enabled);eq(p.entries[1].cost,7000)
-    eq(p.entries[1].unitMaximum,7000);eq(T.plain(row.unit:GetText()),A.Money(7000));eq(T.plain(row.total:GetText()),A.Money(7000))
-    check(row.have:GetText():find('Live',1,true));check(T.plain(v.writBuy.prices.total:GetText()):find(A.Money(8000),1,true))
+    eq(p.entries[1].unitMaximum,7000);eq(T.plain(row.unit:GetText()),A.PlainMoney(7000));eq(T.plain(row.total:GetText()),A.PlainMoney(7000))
+    check(row.have:GetText():find('Live',1,true));check(T.plain(v.writBuy.prices.total:GetText()):find(A.PlainMoney(8000),1,true))
     check(not v.writBuy.remainder:IsShown());check(not A.CanReviewCraftRemainder(p));check(not A.ReviewCraftRemainder())
     eq(p.prepared.row.quantity,1);eq(calls('buyItem'),0)
     buy(v);eq(calls('buyItem'),1)
@@ -149,14 +149,14 @@ end)
 test('writ live totals include all required turn-in items even when cheap stock is partial',function()
     local v=reset({{unitPrice=200,quantity=2},{unitPrice=250,quantity=3}});local p=checked(v)
     check(p.ready);eq(p.entries[2].unitMaximum,250);local row=v.writBuy.prices.rows[2]
-    eq(row.quantity:GetText(),'5');eq(T.plain(row.total:GetText()),A.Money(1150));check(row.have:GetText():find('Live',1,true))
-    check(T.plain(v.writBuy.prices.total:GetText()):find(A.Money(1250),1,true));eq(calls('buyItem'),0);eq(calls('startPurchase'),0)
+    eq(row.quantity:GetText(),'5');eq(T.plain(row.total:GetText()),A.PlainMoney(1150));check(row.have:GetText():find('Live',1,true))
+    check(T.plain(v.writBuy.prices.total:GetText()):find(A.PlainMoney(1250),1,true));eq(calls('buyItem'),0);eq(calls('startPurchase'),0)
 end)
 
 test('writ checks distinguish sold-out auctions from available live prices',function()
     local v=reset();F.listings(501,{},false,true);local p=checked(v)
     check(not p.ready);eq(p.entries[1].writPrices.quote,nil);eq(p.entries[1].writPrices.stack,nil)
-    check(v.writBuy.prices.rows[1].have:GetText():find('No buyout',1,true));eq(T.plain(v.writBuy.prices.rows[1].unit:GetText()),'--')
+    check(T.plain(v.writBuy.prices.rows[1].have:GetText()):find('No buyout',1,true));eq(T.plain(v.writBuy.prices.rows[1].unit:GetText()),'--')
     eq(T.plain(v.writBuy.prices.rows[1].total:GetText()),'--');eq(calls('buyItem'),0)
 end)
 
@@ -164,7 +164,7 @@ test('writ metadata lookup failures show check failed instead of pretending stoc
     local v=reset();local info=AH.GetItemKeyInfo
     AH.GetItemKeyInfo=function(k)if k.itemID==501 then return nil end;return info(k)end
     local p=checked(v);AH.GetItemKeyInfo=info
-    check(not p.ready);check(v.writBuy.prices.rows[1].have:GetText():find('Check failed',1,true))
+    check(not p.ready);check(T.plain(v.writBuy.prices.rows[1].have:GetText()):find('Check failed',1,true))
     check(v.writBuy.prices.status:GetText():find('Item details unavailable',1,true));eq(calls('buyItem'),0)
 end)
 
@@ -174,7 +174,7 @@ test('writ checks wait for cold item details then prepare a single-copy auction'
     v.writBuy.check.scripts.OnClick();eq(M.job.kind,'searchMetadata');eq(calls('search'),0)
     settle();AH.GetItemKeyInfo=info;local p=A.craftMaterialOrder
     check(p.ready and v.writBuy.buy.enabled);eq(p.prepared.row.quantity,1);eq(calls('buyItem'),0)
-    eq(T.plain(v.writBuy.prices.rows[1].total:GetText()),A.Money(100))
+    eq(T.plain(v.writBuy.prices.rows[1].total:GetText()),A.PlainMoney(100))
 end)
 
 test('cold writ metadata determines commodity buying before the price query is sent',function()
@@ -197,13 +197,13 @@ test('writ live price previews exclude owned auctions and accept fractional stac
     local v=reset();F.listings(501,{{auctionID=901,buyoutAmount=1,quantity=1,containsOwnerItem=true,itemLink='item:501'},
         {auctionID=902,buyoutAmount=701,quantity=7,itemLink='item:501'}},false,true)
     local p=checked(v);check(not p.ready);eq(p.entries[1].writPrices.quote,nil);eq(p.entries[1].writPrices.stack.total,701)
-    check(v.writBuy.prices.rows[1].have:GetText():find('Stack only: 7',1,true));eq(calls('buyItem'),0)
+    check(T.plain(v.writBuy.prices.rows[1].have:GetText()):find('Stack only: 7',1,true));eq(calls('buyItem'),0)
 end)
 
 test('rechecking writ prices replaces unavailable offers and reuses the display while idle',function()
     local v=reset();F.listings(501,{},false,true);checked(v)
     F.listings(501,{{auctionID=902,buyoutAmount=110,quantity=1,itemLink='item:501'}},false,true)
-    local p=checked(v);check(p.ready);eq(p.prepared.row.auctionID,902);eq(T.plain(v.writBuy.prices.rows[1].total:GetText()),A.Money(110))
+    local p=checked(v);check(p.ready);eq(p.prepared.row.auctionID,902);eq(T.plain(v.writBuy.prices.rows[1].total:GetText()),A.PlainMoney(110))
     local count=calls('search');local prices=p.entries[1].writPrices
     for _=1,100 do A.RefreshProfessions()end
     eq(p.entries[1].writPrices,prices);eq(calls('search'),count);eq(calls('buyItem'),0)
@@ -213,7 +213,7 @@ test('expired writ checks show price changes and require checking the new total 
     local v=reset();local p=checked(v);T.advance(31)
     F.listings(501,{{auctionID=902,buyoutAmount=300,quantity=1,itemLink='item:501'}},false,true)
     buy(v);settle();check(not p.ready and not p.prepared);eq(p.entries[1].quote,nil);eq(calls('buyItem'),0)
-    eq(T.plain(v.writBuy.prices.rows[1].total:GetText()),A.Money(300));check(v.writBuy.prices.rows[1].have:GetText():find('Price changed',1,true))
+    eq(T.plain(v.writBuy.prices.rows[1].total:GetText()),A.PlainMoney(300));check(T.plain(v.writBuy.prices.rows[1].have:GetText()):find('Price changed',1,true))
     p=checked(v);check(p.ready);eq(p.prepared.total,300);eq(calls('buyItem'),0)
 end)
 test('writ buying skips an accepted writ and credits owned finished items',function()

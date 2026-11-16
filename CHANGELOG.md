@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.141-alpha
+
+- Color gold, silver and copper amounts consistently across lists, details, tooltips, charts and transaction messages, including fractional-copper DE estimates.
+- Match editable coin fields and denomination labels to the same muted palette. Keep editable values free of formatting codes.
+- Preserve green/red profit and loss labels, negative signs, warning colors and existing monetary rounding.
+
 ## 0.9.140-alpha
 
 - Keep Learn Recipes skill fields and actions below the expanding recipe list when resizing or docking. Preserve the selected recipe, typed skill and search text.

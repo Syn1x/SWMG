@@ -113,7 +113,7 @@ function A.SortRows(rows, field)
     table.sort(rows, A.DERowOrder(field))
 end
 
-function A.Money(copper)
+function A.PlainMoney(copper)
     copper = math.floor((copper or 0) + .5)
     local sign = copper < 0 and "-" or ""
     copper = math.abs(copper)
@@ -123,3 +123,19 @@ function A.Money(copper)
     if gold > 0 then return string.format("%s%dg %02ds %02dc", sign, gold, silver, small) end
     return string.format("%s%ds %02dc", sign, silver, small)
 end
+
+
+-- Denomination colors are shared by displays and editable coin fields.
+A.CoinColors={g="e2bd68",s="c2c7d0",c="c58c63"}
+local coinRGB={}
+for unit,hex in pairs(A.CoinColors)do
+    coinRGB[unit]={tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255,1}
+end
+function A.CoinRGB(unit)return unpack(coinRGB[unit])end
+-- Only pass formatted currency, never arbitrary status text (seconds use s too).
+function A.ColorMoney(text)
+    return (text:gsub("(%d+%.?%d*)([gsc])",function(amount,unit)
+        return "|cff"..A.CoinColors[unit]..amount..unit.."|r"
+    end))
+end
+function A.Money(copper)return A.ColorMoney(A.PlainMoney(copper))end

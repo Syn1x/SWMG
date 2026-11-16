@@ -209,8 +209,8 @@ test('craft DE empty live material results remove profits and interrupted checks
 end)
 test('craft DE tab exposes cost net and profit and queues only explicit whole craft counts',function()
     reset();local r=recipe(1);local v=view();local before=#T.calls()
-    v.rows[1].scripts.OnClick(v.rows[1]);eq(plain(v.rows[1].amount:GetText()),A.Money(200))
-    eq(plain(v.rows[1].status:GetText()),A.Money(2052));eq(plain(v.rows[1].profit:GetText()),A.Money(1852));check(v.rows[1].profit:IsShown())
+    v.rows[1].scripts.OnClick(v.rows[1]);eq(plain(v.rows[1].amount:GetText()),A.PlainMoney(200))
+    eq(plain(v.rows[1].status:GetText()),A.PlainMoney(2052));eq(plain(v.rows[1].profit:GetText()),A.PlainMoney(1852));check(v.rows[1].profit:IsShown())
     check(v.detail:GetText():find('Profit / craft:',1,true))
     v.options.scripts.OnClick();T.choose('Full breakdown');check(v.detail:GetText():find('80.0% per DE',1,true))
     v.options.scripts.OnClick();T.choose('Compact details')
@@ -243,7 +243,7 @@ test('craft DE displays the smallest losses in red when every priced recipe lose
     for i,q in ipairs(v.data)do eq(q.recipe.id,i);eq(q.deProfit,2052-(30+i)*100)end
     check(not v.empty:IsShown());v.rows[1].scripts.OnClick(v.rows[1])
     eq(v.rows[1].profit:GetText(),A.ProfitText(A.Money(-1048),-1048))
-    check(T.plain(v.detail:GetText()):find('Loss / craft: '..A.Money(1048),1,true))
+    check(T.plain(v.detail:GetText()):find('Loss / craft: '..A.PlainMoney(1048),1,true))
     check(not P:ActionReady(v,4));v.actions[4].scripts.OnClick();eq(#P:State().craftQueue,0)
     local cached=P.craftDECache;for _=1,20 do A.RefreshProfessions();A.BackgroundTick()end
     eq(P.craftDECache,cached);eq(#T.calls(),0)

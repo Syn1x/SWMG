@@ -152,9 +152,9 @@ test('compact crafting caches batch estimates and refreshes them for quantities 
         for _=1,30 do A.RefreshSuite()end
         eq(quotes,0);check(not f.itemPane.insights:IsShown())
         f.craftCount:SetText('2');A.RefreshSuite();eq(quotes,1)
-        check(plain(f.craftMaterials.status:GetText()):find('Profit '..A.Money(1500),1,true))
+        check(plain(f.craftMaterials.status:GetText()):find('Profit '..A.PlainMoney(1500),1,true))
         price(10940,200);A.RefreshSuite();check(quotes>1)
-        check(plain(f.craftMaterials.status:GetText()):find('Profit '..A.Money(1100),1,true))
+        check(plain(f.craftMaterials.status:GetText()):find('Profit '..A.PlainMoney(1100),1,true))
         M:Status('Invalid material quantity');eq(f.craftMaterials.status:GetText(),'Invalid material quantity')
         A.SelectItemRow(f.data[1]);check(f.craftMaterials.status:GetText()~='Invalid material quantity')
         eq(#T.calls(),0)

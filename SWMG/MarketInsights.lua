@@ -224,7 +224,7 @@ local function draw(plot,report,field)
     plot.empty:SetText("")
     local function axis(n)
         if field=="quantity" then return n>=1e6 and string.format("%.1fm",n/1e6) or n>=10000 and string.format("%.1fk",n/1000) or number(n) end
-        return n>=10000 and string.format("%.1fg",n/10000) or n>=100 and string.format("%.1fs",n/100) or number(n).."c"
+        return A.ColorMoney(n>=10000 and string.format("%.1fg",n/10000) or n>=100 and string.format("%.1fs",n/100) or number(n).."c")
     end
     plot.high:SetText(axis(hi));plot.low:SetText(axis(lo))
     local first,last=points[1].at,points[#points].at;local previous,used=nil,0

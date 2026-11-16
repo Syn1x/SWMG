@@ -147,9 +147,9 @@ test('all-loss regular crafting displays red losses and labels selected and batc
     reset();local list={};for i=45,1,-1 do local r=raw(i);r.r={{201,20+i,'Herb'}};list[#list+1]=r end
     A.BuiltinRecipes={Alchemy=list};local v=view();eq(#v.data,45);eq(v.craftStats.profitable,0)
     for i,row in ipairs(v.data)do eq(row.recipe.id,i);eq(row.profit,950-(20+i)*100)end
-    A.SelectItemRow(v.data[1]);check(T.plain(v.itemPane.summary:GetText()):find('Loss / craft: '..A.Money(1150),1,true))
+    A.SelectItemRow(v.data[1]);check(T.plain(v.itemPane.summary:GetText()):find('Loss / craft: '..A.PlainMoney(1150),1,true))
     v.craftCount:SetText('2');A.RefreshSuite()
-    check(T.plain(v.craftMaterials.status:GetText()):find('Loss '..A.Money(2300),1,true))
+    check(T.plain(v.craftMaterials.status:GetText()):find('Loss '..A.PlainMoney(2300),1,true))
     v.craftMode.scripts.OnClick();T.choose('Profitable');finish();eq(#v.data,0);eq(v.craftMode:GetText(),'Profitable')
     v.craftMode.scripts.OnClick();T.choose('All margins');finish();eq(#v.data,45);eq(v.craftMode:GetText(),'All margins');eq(#T.calls(),0)
 end)

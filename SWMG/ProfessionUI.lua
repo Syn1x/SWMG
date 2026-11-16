@@ -240,7 +240,7 @@ function P:ConfigureView()
         local price=row and row.materials[1] and row.materials[1].price
         local cap=limit and price and price>0 and math.min(limit,math.max(1,math.floor(price+20))) or nil
         v.firstAidAwaitingLimit=row and not cap or nil
-        configure(v,{{"Items to make",20},row and {"Max / material (g s c)",cap and A.Money(cap) or ""} or nil})
+        configure(v,{{"Items to make",20},row and {"Max / material (g s c)",cap and A.PlainMoney(cap) or ""} or nil})
     elseif page == "Craft -> DE" then
         configure(v, self:OwnDECraft(row) and {{"Craft count for queue", 1}} or {})
     elseif page == "Recipes" then
@@ -1191,7 +1191,7 @@ function A.RefreshProfessions()
         local limit=P:FirstAidBuyLimit(v.selected)
         local price=v.selected.materials[1] and v.selected.materials[1].price
         if limit and price and price>0 then
-            v.configuring=true;v.fields[2]:SetText(A.Money(math.min(limit,math.max(1,math.floor(price+20)))))
+            v.configuring=true;v.fields[2]:SetText(A.PlainMoney(math.min(limit,math.max(1,math.floor(price+20)))))
             v.configuring=false;v.firstAidAwaitingLimit=nil
         end
     end
