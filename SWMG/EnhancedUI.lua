@@ -544,7 +544,7 @@ function A.BuildEnhancedUI(f, columns)
     f.sellFloor = A.CreateCoinInput(p, 27, -607, 0)
     f.saveProfile = button(p, "Save item settings", 265, -607, 150, function()
         local price = f.sellPrice:GetCopper()
-        if price and price > 0 and A.SaveSellProfile(f.selected, tonumber(f.sellQty:GetText()), price, f.sellFloor:GetCopper(), f.durationIndex) then M:Status("Quantity, price, minimum and duration saved for this item.")
+        if price and price > 0 and A.SaveSellProfile(f.selected, tonumber(f.sellQty:GetText()), price, f.sellFloor:GetCopper(), f.durationIndex) then M:Status("Price, minimum and duration saved. Quantity saved for queued sales.")
         else M:Status("Select an item and enter a valid quantity, price and minimum.") end
     end)
     f.queueAdd = button(p, "Add to queue", 315, -633, 120, function() A.QueueSellItem(f.selected) end)

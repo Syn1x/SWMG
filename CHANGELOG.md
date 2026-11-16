@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.143-alpha
+
+- Autofill the available quantity when selecting an item to sell instead of reusing the amount from an earlier posting.
+- Keep automatic quantities in sync with bags and when returning to Selling. Preserve manually entered amounts, saved queue quantities and repost limits.
+- Retain saved prices, price floors, duration, post confirmation and server availability checks.
+
 ## 0.9.142-alpha
 
 - Buy a full requested material batch in Crafting and First Aid regardless of existing inventory. Keep Have visible as the bags-plus-incoming count.

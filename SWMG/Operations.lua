@@ -10,9 +10,27 @@ function A.SaveSellProfile(row, quantity, price, floor, duration)
     A.FeatureState().profiles[A.Key(row.key)] = {quantity = quantity, price = price, floor = floor, duration = duration}
     return true
 end
+-- Ordinary selection follows available stock. Explicit quantities (manual,
+-- saved queue or repost) remain fixed until another item is selected.
+function A.SetSellQuantity(quantity, automatic)
+    local f=A.suite;local row=f.selected;local text=tostring(quantity)
+    f.sellAutoQuantity=automatic and row and {key=A.Key(row.key),bag=row.bag,slot=row.slot,text=text} or nil
+    f.sellQty:SetText(text)
+end
+function A.SyncSellQuantity(row, clamp)
+    local f=A.suite;if not row or not f or not f.sellQty then return end
+    local auto=f.sellAutoQuantity;local text=f.sellQty:GetText()
+    local quantity=row.commodity and row.quantity or 1
+    if auto and auto.key==A.Key(row.key) and auto.bag==row.bag and auto.slot==row.slot and auto.text==text then
+        if text~=tostring(quantity) then A.SetSellQuantity(quantity,true) end
+    else
+        f.sellAutoQuantity=nil
+        if clamp and tonumber(text) and tonumber(text)>quantity then A.SetSellQuantity(quantity,false) end
+    end
+end
 function A.ApplySellProfile(row)
     local f, profile = A.suite, A.SellProfile(row.key)
-    f.sellQty:SetText(tostring(row.commodity and math.min(row.quantity, profile.quantity or row.quantity) or 1))
+    A.SetSellQuantity(row.commodity and row.quantity or 1,true)
     f.sellPrice:SetCopper(profile.price)
     if f.sellFloor then f.sellFloor:SetCopper(profile.floor or 0) end
     f.durationIndex = profile.duration or 2

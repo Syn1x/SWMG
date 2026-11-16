@@ -593,8 +593,7 @@ function M:RefreshDirtyBags()
                 -- Keep the selected object and manual draft; only bag facts change.
                 for key, value in pairs(row) do selected[key] = value end
                 self.bags[i], found = selected, true
-                local quantity=tonumber(f.sellQty:GetText())
-                if quantity and quantity>row.quantity then f.sellQty:SetText(tostring(row.quantity)) end
+                A.SyncSellQuantity(selected,true)
                 break
             end
         end

@@ -141,7 +141,7 @@ function A.SelectRepost(id)
     A.OpenSuite("Selling");if not A.suite or A.suite.tab~="Selling"then return false end
     for _,r in ipairs(M.bags)do if A.Key(r.key)==A.Key(e.key) and not A.IsProtected(r.key)then
         A.repostCurrent,A.repostID=r,id;A.sellQueueCurrent,A.sellQueueID=nil,nil
-        A.SelectItemRow(r);A.suite.sellQty:SetText(tostring(math.min(r.quantity,e.remaining,e.collected or 0)))
+        A.SelectItemRow(r);A.SetSellQuantity(math.min(r.quantity,e.remaining,e.collected or 0),false)
         return true
     end end
     M:Status("The returned item is unavailable or protected. Refresh bags before reposting.");return false

@@ -70,7 +70,7 @@ function A.SelectQueuedSale(id)
     if not chosen then M:Status("Refresh bags and resolve the queue status before selecting this entry."); return false end
     A.sellQueueCurrent, A.sellQueueID = chosen.bagRow, id
     A.SelectItemRow(chosen.bagRow)
-    A.suite.sellQty:SetText(tostring(chosen.quantity))
+    A.SetSellQuantity(chosen.quantity,false)
     return true
 end
 function A.NextSellItem()
