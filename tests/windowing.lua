@@ -295,7 +295,7 @@ end)
 test('switching between compact crafting and auction lists restores each footer at the same height',function()
     local f,host=recipeViewport();host:SetSize(1096,912)
     local count=f.visibleRows;local footer=f.previousPage.point[3];local requests=#T.calls()
-    A.OpenSuite('My Auctions');eq(f.previousPage.point[3],-436-A.CanvasExtraHeight(f))
+    A.OpenSuite('My Auctions');eq(f.previousPage.point[3],-548-A.CanvasExtraHeight(f))
     A.OpenSuite('Crafting');eq(f.visibleRows,count);eq(f.previousPage.point[3],footer)
     check(A.SetSuiteDetached(false));eq(f.visibleRows,13);eq(f.previousPage.point[3],-579)
     check(199+f.visibleRows*28<-f.previousPage.point[3]);eq(#T.calls(),requests)
@@ -317,17 +317,17 @@ test('Craft to DE and recipe pages gain rows with footer controls kept below the
 end)
 
 test('First Aid expands its actual rows and counter while retaining the material purchase panel',function()
-    local f,host,v=recipeViewport(true);eq(#v.data,40);eq(v.visibleRows,8)
+    local f,host,v=recipeViewport(true);eq(#v.data,40);eq(v.visibleRows,13)
     local requests=#T.calls();host:SetSize(1096,1000)
     check(v.visibleRows>8);eq(shownRows(v.rows),v.visibleRows)
     check(v.count:GetText():find('1-'..v.visibleRows..' of 40',1,true))
     check(199+v.visibleRows*28<-v.previousPage.point[3])
     v.rows[12].scripts.OnClick(v.rows[12]);check(v.selected);check(v.firstAid.materials:IsShown())
     local selected=v.selected
-    host:SetSize(1096,1005);eq(v.firstAid.count.point[3],-603-(v.faCanvasHeight-660))
-    eq(v.previousPage.point[3],-438-(v.faCanvasHeight-660))
-    host:SetSize(1096,716);eq(v.selected,selected);eq(v.visibleRows,8)
-    eq(shownRows(v.rows),8);eq(#T.calls(),requests)
+    host:SetSize(1096,1005);eq(v.firstAid.count.point[3],-611-(v.faCanvasHeight-660))
+    eq(v.previousPage.point[3],-579-(v.faCanvasHeight-660))
+    host:SetSize(1096,716);eq(v.selected,selected);eq(v.visibleRows,13)
+    eq(shownRows(v.rows),13);eq(#T.calls(),requests)
 end)
 
 
@@ -341,11 +341,11 @@ local function auctionViewport(count)
     A.auctionFloat:SetSize(1096,716);A.RefreshSuite()
     return A.suite,A.auctionFloat
 end
-test('expanded auction windows show all twelve listings instead of keeping eight rows',function()
-    local f,host=auctionViewport(12);eq(shownRows(f.rows),8)
+test('expanded auction windows show all twelve listings with a compact cancellation footer',function()
+    local f,host=auctionViewport(16);eq(shownRows(f.rows),12)
     local calls=#T.calls();host:SetSize(1096,1000)
-    check(f.visibleRows>8);eq(shownRows(f.rows),12);eq(f.rows[12].data.auctionID,12)
-    check(f.count:GetText():find('1-12 of 12',1,true));eq(#T.calls(),calls)
+    check(f.visibleRows>8);eq(shownRows(f.rows),16);eq(f.rows[16].data.auctionID,16)
+    check(f.count:GetText():find('1-16 of 16',1,true));eq(#T.calls(),calls)
 end)
 
 
@@ -354,16 +354,16 @@ test('auction list growth preserves selection moves cancel controls and reuses i
     f.rows[3].scripts.OnClick(f.rows[3]);local selected=f.selected
     local requests=#T.calls();host:SetSize(1096,1000)
     local extra=f.faCanvasHeight-660;local pool=#f.rows
-    eq(f.selected,selected);eq(f.cancel.point[3],-557-extra)
-    eq(f.previousPage.point[3],-436-extra);eq(f.detail.point[3],-475-extra)
+    eq(f.selected,selected);eq(f.cancel.point[3],-614-extra)
+    eq(f.previousPage.point[3],-548-extra);eq(f.detail.point[3],-587-extra)
     check(199+f.visibleRows*28<-f.previousPage.point[3])
     for _=1,30 do f.tablePanel.scripts.OnMouseWheel(f.tablePanel,-1)end
     eq(f.offset,40-f.visibleRows);eq(f.rows[f.visibleRows].data.auctionID,40)
-    host:SetSize(1096,716);eq(f.visibleRows,8);eq(shownRows(f.rows),8);eq(f.selected,selected)
-    eq(f.cancel.point[3],-557);eq(#f.rows,pool)
+    host:SetSize(1096,716);eq(f.visibleRows,12);eq(shownRows(f.rows),12);eq(f.selected,selected)
+    eq(f.cancel.point[3],-614);eq(#f.rows,pool)
     host:SetSize(1096,1000);eq(#f.rows,pool);eq(f.selected,selected)
-    check(A.SetSuiteDetached(false));eq(f.visibleRows,8);eq(shownRows(f.rows),8)
-    eq(f.cancel.point[3],-557);eq(#T.calls(),requests)
+    check(A.SetSuiteDetached(false));eq(f.visibleRows,12);eq(shownRows(f.rows),12)
+    eq(f.cancel.point[3],-614);eq(#T.calls(),requests)
 end)
 
 test('opening Shopping in an expanded window places new purchase controls beneath its extra rows',function()
@@ -391,7 +391,7 @@ test('expanded Selling shows more bag items without moving or clearing the price
     local x,y=f.sellOrder.point[2],f.sellOrder.point[3];local calls=#T.calls()
     host:SetSize(1096,1005);eq(f.visibleRows,count);eq(f.sellOrder.point[2],x);eq(f.sellOrder.point[3],y)
     host:SetSize(1096,716);eq(f.sellQty:GetText(),'9');eq(f.sellPrice:GetCopper(),23456)
-    eq(f.suggestUndercut.point[3],-633);eq(shownRows(f.rows),8);eq(#T.calls(),calls)
+    eq(f.suggestUndercut.point[3],-633);eq(shownRows(f.rows),14);eq(#T.calls(),calls)
 end)
 
 test('shared list expansion keeps the same row pool across tabs and restores selected auction position',function()
@@ -401,6 +401,127 @@ test('shared list expansion keeps the same row pool across tabs and restores sel
     A.OpenSuite('Shopping');M.rows={};A.RefreshSuite();eq(#f.rows,pool)
     A.OpenSuite('My Auctions');eq(#f.rows,pool);eq(f.offset,5);eq(f.selected.auctionID,id)
     eq(shownRows(f.rows),f.visibleRows);eq(#T.calls(),calls)
+end)
+
+
+test('all shared table pages use added height and leave their actual footer controls clear',function()
+    local f,host=auctionViewport();local calls=#T.calls()
+    for _,page in ipairs({'History','Shopping','Selling','My Auctions','Materials','Deals','VendorFlips','Workbench','Performance','Ledger'})do
+        A.OpenSuite(page);host:SetSize(1096,716);A.RefreshSuite();local base=f.visibleRows
+        host:SetSize(1096,1000);check(f.visibleRows>base,page)
+        local bottom=199+f.visibleRows*28;check(bottom+5<=-f.previousPage.point[3],page)
+        if page=='History' or page=='VendorFlips' or page=='Selling'then check(base>=14,page)end
+        if page=='My Auctions'then check(-f.detail.point[3]+20<-f.cancel.point[3])end
+        local pool=#f.rows;host:SetSize(1096,716);eq(f.visibleRows,base);eq(#f.rows,pool)
+    end
+    eq(#T.calls(),calls)
+end)
+
+test('selling advanced controls reduce the viewport only while shown and keep price drafts',function()
+    local f,host=auctionViewport();A.OpenSuite('Selling');host:SetSize(1096,1000)
+    local count=f.visibleRows;f.sellQty:SetText('7');f.sellPrice:SetCopper(23456);local calls=#T.calls()
+    f.sellAdvancedToggle.scripts.OnClick();check(f.visibleRows<count)
+    check(199+f.visibleRows*28<-f.previousPage.point[3])
+    f.sellAdvancedToggle.scripts.OnClick();eq(f.visibleRows,count)
+    eq(f.sellQty:GetText(),'7');eq(f.sellPrice:GetCopper(),23456);eq(#T.calls(),calls)
+end)
+
+test('writs crates and every profession list gain rows and extend their scrollbars without scans',function()
+    local f,host=recipeViewport();local P=A.Profession;local calls=#T.calls()
+    for _,page in ipairs({'Writs','Crates','Queue','Materials','Restock','Cooldowns','Leveling','Groups','Gathering','Sales','Transfers','Services'})do
+        A.OpenProfessions(page);local v=A.professionPanel;host:SetSize(1096,716);A.RefreshProfessions()
+        local count=v.visibleRows;host:SetSize(1096,1000);check(v.visibleRows>count,page)
+        check(173+v.visibleRows*25<=-v.previousPage.point[3],page)
+        eq(v.writWheel:GetHeight(),v.visibleRows*25);eq(v.writScroll:GetHeight(),v.visibleRows*25)
+        if page=='Writs' or page=='Crates'then
+            eq(v.writCooldown.point[3],-579-A.CanvasExtraHeight(v))
+            check(185+v.detailScroll:GetHeight()<500)
+        end
+        local pool=#v.rows;host:SetSize(1096,716);eq(v.visibleRows,count);eq(#v.rows,pool)
+    end
+    eq(#T.calls(),calls)
+end)
+
+test('DE list fills the hidden breakdown space and grows with materials and batch details visible',function()
+    local f,host=auctionViewport();A.OpenSuite('Disenchant');A.ClearSelection()
+    local rows={}
+    for i=1,50 do
+        local r=A.Evaluate({item=T.armor(101),key=T.key(101),quantity=1,buyout=1000},
+            {[10940]={price=1000},[10938]={price=4000}},A.db.settings,A.db.priceCaps)
+        rows[i]=r
+    end
+    A.rows=rows;A.Refresh();local v=A.window;eq(v.visibleRows,12);eq(shownRows(v.rows),12)
+    local calls=#T.calls();host:SetSize(1096,1000);check(v.visibleRows>12)
+    local pool=#v.rows
+    v.rows[2].scripts.OnClick(v.rows[2]);local selected=A.selected
+    check(v.breakdown:IsShown());check(v.visibleRows>5);check(v.visibleRows<pool)
+    check(228+v.visibleRows*28<=-v.previousPage.point[3])
+    check(-v.breakdown.point[3]+584<=v:GetHeight())
+    local model=selected.deBatchModel;v.breakdown.batchButton.scripts.OnClick()
+    host:SetSize(1096,716);eq(v.visibleRows,5);eq(shownRows(v.rows),5)
+    eq(A.selected,selected);eq(selected.deBatchModel,model);eq(#v.rows,pool)
+    for i=6,#v.rows do check(v.rows[i].data==nil)end
+    v.itemPane.details.scripts.OnClick();v.itemPane.details.scripts.OnClick()
+    check(not v.deDetailsExpanded);eq(v.visibleRows,12);eq(A.selected,selected)
+    v.scripts.OnMouseWheel(v,-100);eq(A.offset,#rows-v.visibleRows)
+    eq(v.rows[v.visibleRows].data,rows[#rows]);eq(#T.calls(),calls)
+end)
+
+test('saved queues repost queues and character reports grow actual rows and preserve selection on shrink',function()
+    local saved,report,repost=A.SellingQueueRows,A.AccountReport,A.RepostQueue
+    local ok,why=xpcall(function()
+        local data,characters,entries={},{},{}
+        for i=1,40 do
+            local key=T.key(90000+i)
+            data[i]={entry={id=i},key=key,name='Queued '..i,quantity=1,price=100,status='Ready'}
+            characters[i]={scope='scope'..i,name='Character '..i,market='Market',result={profit=10,cash=20,sales=1,unknown=0}}
+            entries[i]={id=i,auctionID=i,key=key,name='Repost '..i,remaining=1,stage='Collect return'}
+        end
+        A.SellingQueueRows=function()return data,{total=40,ready=40,posted=0}end
+        A.AccountReport=function()return {characters=characters,transactions={},days=30,totals={profit=10,cash=20,sales=40,unknown=0}}end
+        A.RepostQueue=function()return entries end
+        local f,host=auctionViewport();local calls=#T.calls()
+        for _,page in ipairs({'SellQueue','Accounts','Repost'})do
+            A.OpenSuite(page);host:SetSize(1096,716);A.RefreshSuite()
+            local v=A.GrowingPage(f);eq(shownRows(v.rows),v.baseRows)
+            host:SetSize(1096,1000);check(v.visibleRows>v.baseRows);eq(shownRows(v.rows),v.visibleRows)
+            v.rows[v.visibleRows].scripts.OnClick(v.rows[v.visibleRows]);local selected=v.selected
+            local pool=#v.rows;eq(v.footer.point[3],-A.CanvasExtraHeight(f))
+            host:SetSize(1096,716);eq(v.selected,selected);eq(shownRows(v.rows),v.baseRows);eq(#v.rows,pool)
+            for i=v.baseRows+1,pool do check(v.rows[i].data==nil)end
+            host:SetSize(1096,1000);eq(#v.rows,pool)
+        end
+        eq(#T.calls(),calls)
+    end,debug.traceback)
+    A.SellingQueueRows,A.AccountReport,A.RepostQueue=saved,report,repost
+    check(ok,why)
+end)
+
+test('price observations and scan logs expand their real rows and keep hidden pool entries clear',function()
+    local history,scans=A.PriceHistory,A.ScanLog
+    local ok,why=xpcall(function()
+        local observations,records={},{}
+        for i=1,40 do
+            observations[i]={at=time()-40+i,price=100+i,quantity=1,source='Live'}
+            records[i]={id=i,meta={startedAt=time()-i,marketCount=1,checked=1,status='Complete'},market={},offers={}}
+        end
+        A.PriceHistory=function()return observations,false end;A.ScanLog=function()return records end
+        local f,host=auctionViewport();A.OpenSuite('History');A.ShowPriceHistory({key=T.key(90001),name='Item'})
+        local v=f.itemView;eq(shownRows(v.observations),5);local calls=#T.calls()
+        host:SetSize(1096,1000);check(v.observationPageSize>5);eq(shownRows(v.observations),v.observationPageSize)
+        eq(v.observations[6]:GetParent(),v.pricePanel);check(436+v.observationPageSize*21<=-v.prev.point[3])
+        v.next.scripts.OnClick();check(v.offset>0)
+        host:SetSize(1096,716);eq(shownRows(v.observations),5)
+        for i=6,#v.observations do check(v.observations[i].data==nil)end
+        A.ShowScanLog();host:SetSize(1096,1000);check(v.logPageSize>12)
+        eq(shownRows(v.logRows),v.logPageSize);eq(v.logRows[13]:GetParent(),v.logPanel)
+        check(92+v.logPageSize*30<=-v.logDetail.point[3])
+        v.logRows[13].scripts.OnClick(v.logRows[13]);local selected=v.logSelected
+        host:SetSize(1096,716);eq(v.logSelected,selected);eq(shownRows(v.logRows),12)
+        for i=13,#v.logRows do check(v.logRows[i].data==nil)end
+        eq(#T.calls(),calls)
+    end,debug.traceback)
+    A.PriceHistory,A.ScanLog=history,scans;check(ok,why)
 end)
 
 A.BuiltinRecipes=originalRecipes

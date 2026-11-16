@@ -72,12 +72,18 @@ function A.BuildAccountUI(f)
     end
     label(p,"Character / market",34,-292,430,22,muted);label(p,"Known profit",470,-292,180,22,muted)
     label(p,"Cash change",668,-292,180,22,muted);label(p,"Sales / unknown",865,-292,180,22,muted)
-    for i=1,6 do
+    function v:EnsureRows(count)
+    for i=#self.rows+1,count do
         local r=surface(p,24,-322-(i-1)*38,1032,35);r.name=label(r,"",10,-3,424,34);r.profit=label(r,"",446,-9,180);r.cash=label(r,"",644,-9,180);r.count=label(r,"",841,-9,180)
         r:SetScript("OnClick",function(s)v.selected=s.data;A.RefreshSuite()end);v.rows[i]=r
     end
-    button(p,"<",24,-561,36,function()v.offset=math.max(0,v.offset-6);A.RefreshSuite()end)
-    button(p,">",66,-561,36,function()v.offset=v.offset+6;A.RefreshSuite()end)
+    end
+    v:EnsureRows(6)
+    v.baseRows,v.rowStep=6,38
+    v.footer=CreateFrame("Frame",nil,p);v.footer:SetSize(1080,660);v.footer:SetPoint("TOPLEFT",0,0)
+    local p=v.footer
+    button(p,"<",24,-561,36,function()v.offset=math.max(0,v.offset-v.visibleRows);A.RefreshSuite()end)
+    button(p,">",66,-561,36,function()v.offset=v.offset+v.visibleRows;A.RefreshSuite()end)
     v.status=label(p,"",120,-562,930,42,muted)
     v.chart=button(p,"Scope chart",24,-614,160,function()A.OpenAccountChart(v.selection,v.days)end)
     v.character=button(p,"Character chart",199,-614,185,function()if v.selected then A.OpenAccountChart(v.selected.scope,v.days)end end)
@@ -147,15 +153,15 @@ function A.RefreshAccountPage(tab)
         t.preview:SetEnabled(not busy);t.confirm:SetEnabled(not busy and A.transferPreview~=nil);return
     end
     if tab~="Accounts"then return end
-    local v=f.accountsUI;local report=A.AccountReport(v.days,v.selection);v.report=report
+    local v=f.accountsUI;A.LayoutGrowingList(v,f);local report=A.AccountReport(v.days,v.selection);v.report=report
     v.scope:SetText(A.AccountScopeText(v.selection))
     v.range:SetText(A.RangeLabel(v.days))
     local values=report and {signed(report.totals.profit),signed(report.totals.cash),tostring(report.totals.sales),A.WarningText(tostring(report.totals.unknown),report.totals.unknown)}
     for i,c in ipairs(v.cards)do c.value:SetText(values and values[i]or "Preparing...")end
-    local rows=report and report.characters or {};v.offset=math.max(0,math.min(v.offset,math.max(0,#rows-6)))
+    local rows=report and report.characters or {};v.offset=math.max(0,math.min(v.offset,math.max(0,#rows-v.visibleRows)))
     local selected
-    for i,r in ipairs(v.rows)do local d=rows[v.offset+i];r.data=d;r:SetShown(d~=nil);if d then
-        if v.selected and v.selected.scope==d.scope then selected=d end
+    if v.selected then for _,d in ipairs(rows)do if v.selected.scope==d.scope then selected=d;break end end end
+    for i,r in ipairs(v.rows)do local d=i<=v.visibleRows and rows[v.offset+i] or nil;r.data=d;r:SetShown(d~=nil);if d then
         r.name:SetText((selected==d and "> "or "")..d.name.."\n"..d.market);r.profit:SetText(signed(d.result.profit));r.cash:SetText(signed(d.result.cash));r.count:SetText(d.result.sales.." / "..A.WarningText(tostring(d.result.unknown),d.result.unknown))
     end end
     v.selected=selected
@@ -169,11 +175,17 @@ function A.BuildRepostUI(f)
     v.check=button(p,"Check undercuts",24,-176,190,function()M:LoadOwned(true)end)
     v.add=button(p,"Queue checked undercuts",234,-176,280,function()A.QueueUndercuts();A.RefreshSuite()end)
     label(p,"Item / original auction",34,-224,525,22,muted);label(p,"Remaining",575,-224,130,22,muted);label(p,"Stage",730,-224,310,22,muted)
-    for i=1,7 do
+    function v:EnsureRows(count)
+    for i=#self.rows+1,count do
         local r=surface(p,24,-254-(i-1)*38,1032,35);r.icon=A.CreateItemIcon(r,24);r.name=label(r,"",38,-7,500);r.quantity=label(r,"",551,-7,130);r.stage=label(r,"",706,-7,310)
         r:SetScript("OnClick",function(s)v.selected=s.data;A.RefreshSuite()end);v.rows[i]=r
     end
-    button(p,"<",24,-528,36,function()v.offset=math.max(0,v.offset-7);A.RefreshSuite()end);button(p,">",66,-528,36,function()v.offset=v.offset+7;A.RefreshSuite()end)
+    end
+    v:EnsureRows(7)
+    v.baseRows,v.rowStep=7,38
+    v.footer=CreateFrame("Frame",nil,p);v.footer:SetSize(1080,660);v.footer:SetPoint("TOPLEFT",0,0)
+    local p=v.footer
+    button(p,"<",24,-528,36,function()v.offset=math.max(0,v.offset-v.visibleRows);A.RefreshSuite()end);button(p,">",66,-528,36,function()v.offset=v.offset+v.visibleRows;A.RefreshSuite()end)
     v.status=label(p,"",120,-530,930,66,muted)
     v.review=button(p,"Review cancellation",24,-612,200,function()if v.selected then A.ReviewRepostCancel(v.selected.id)end end)
     v.bags=button(p,"Use available bags",238,-612,190,function()if v.selected then A.UseRepostBags(v.selected.id);A.RefreshSuite()end end)
@@ -183,10 +195,10 @@ function A.BuildRepostUI(f)
     v.done=button(p,"I checked: posted",238,-576,200,function()if v.selected then A.ReconcileRepost(v.selected.id,true);A.RefreshSuite()end end)
 end
 function A.RefreshRepostUI()
-    local v=A.suite.repostUI;local rows=A.RepostQueue();local busy=M.pending or M:Busy()or A.Scanner:Busy()
-    v.offset=math.max(0,math.min(v.offset,math.max(0,#rows-7)));local selected
-    for i,r in ipairs(v.rows)do local e=rows[v.offset+i];r.data=e;r:SetShown(e~=nil);if e then
-        if v.selected and v.selected.id==e.id then selected=e end
+    local v=A.suite.repostUI;A.LayoutGrowingList(v,A.suite);local rows=A.RepostQueue();local busy=M.pending or M:Busy()or A.Scanner:Busy()
+    v.offset=math.max(0,math.min(v.offset,math.max(0,#rows-v.visibleRows)));local selected
+    if v.selected then for _,e in ipairs(rows)do if v.selected.id==e.id then selected=e;break end end end
+    for i,r in ipairs(v.rows)do local e=i<=v.visibleRows and rows[v.offset+i] or nil;r.data=e;r:SetShown(e~=nil);if e then
         A.SetItemIcon(r.icon,e);r.name:SetText((selected==e and "> "or "")..A.ItemLabel(e).." | #"..e.auctionID)
         r.quantity:SetText(tostring(e.remaining));r.stage:SetText(e.stage);r.stage:SetTextColor(unpack(e.stage=="Complete"and green or gold))
     end end

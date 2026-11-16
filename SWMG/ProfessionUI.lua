@@ -150,8 +150,8 @@ function P:FirstAidLayout(v,enabled)
     place(v.detailScroll,655,-243,390,250);v.detailBody:SetWidth(385);v.detail:SetWidth(380)
     place(v.fieldLabels[1],655,-243,100);place(v.fields[1],757,-243,65)
     place(v.fieldLabels[2],885,-276,78);v.fieldLabels[2]:SetJustifyH("CENTER");place(v.fields[2],885,-297,78,17)
-    place(v.firstAid.count,20,-603-extra)
-    place(v.previousPage,20,-438-extra);place(v.nextPage,60,-438-extra);place(v.count,110,-445-extra)
+    place(v.firstAid.count,20,-611-extra)
+    place(v.previousPage,20,-579-extra);place(v.nextPage,60,-579-extra);place(v.count,110,-586-extra)
     for i,b in ipairs(v.rows)do place(b,20,-199-(i-1)*28,610,28)end
 end
 function P:RefreshFirstAidUI(v,meta,preparing)
@@ -582,9 +582,9 @@ local emptyHelp = {
     Groups="Create a selling group below, or assign an item from Selling.",Gathering="Start a session to track gathered items.",
 }
 function P:LayoutView(v)
-    local extra=(v.page=="First Aid" or v.page=="Craft -> DE" or v.page=="Recipes") and A.CanvasExtraHeight(v) or 0
+    local extra=A.CanvasExtraHeight(v)
     if v.page=="First Aid"then
-        v.visibleRows=math.min(80,8+math.floor(extra/28));v:EnsureRows(v.visibleRows)
+        v.visibleRows=math.min(80,13+math.floor(extra/28));v:EnsureRows(v.visibleRows)
         place(v.status,20,-616-extra)
         return v.visibleRows
     end
@@ -602,7 +602,7 @@ function P:LayoutView(v)
     v:EnsureRows(visibleRows);v.visibleRows=visibleRows
     if v.formRows~=rows or v.formPage~=v.page or v.formExpanded~=expanded or v.formExtra~=extra then
         v.formRows,v.formPage,v.formExpanded,v.formExtra=rows,v.page,expanded,extra
-        place(v.status,20,-616-extra)
+        place(v.status,20,-616-extra);place(v.writCooldown,20,-579-extra)
         for _,b in ipairs(v.actions)do if b.faActionSlot~=nil then
             place(b,20+b.faActionSlot*208,-578-extra);b.faActionExtra=extra
         end end
@@ -616,7 +616,7 @@ function P:LayoutView(v)
         v.previousPage:ClearAllPoints();v.previousPage:SetPoint("TOPLEFT",20,y)
         v.nextPage:ClearAllPoints();v.nextPage:SetPoint("TOPLEFT",60,y)
         v.count:ClearAllPoints();v.count:SetPoint("TOPLEFT",(v.page=="Writs" or v.page=="Crates") and 20 or 110,y-3)
-        v.detailScroll:SetHeight((v.page=="Writs" or v.page=="Crates") and 300 or rows==0 and 380 or rows==1 and 312 or 260)
+        v.detailScroll:SetHeight((v.page=="Writs" or v.page=="Crates") and 300 or (rows==0 and 380 or rows==1 and 312 or 260)+extra)
     end
     return visibleRows
 end

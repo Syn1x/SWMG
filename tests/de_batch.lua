@@ -218,8 +218,8 @@ test('DE list shows the same suggested batch without selection and caches only v
     local rows={};for i=1,5000 do rows[i]=row()end;A.rows=rows
     local requests=#T.calls();A.Refresh();drain()
     eq(A.window.columns[8]:GetText(),'Odds 1/5/10');check(not A.selected)
-    for i=1,5 do eq(A.window.rows[i].fields[8]:GetText(),A.DEBatchOddsCell(rows[i].deBatchModel))end
-    check(not rows[6].deBatchModel);check(not rows[5000].deBatchModel)
+    for i=1,A.window.visibleRows do eq(A.window.rows[i].fields[8]:GetText(),A.DEBatchOddsCell(rows[i].deBatchModel))end
+    check(not rows[A.window.visibleRows+1].deBatchModel);check(not rows[5000].deBatchModel)
     local model=rows[1].deBatchModel;local odds=model.odds
     for _=1,100 do A.Refresh()end
     eq(rows[1].deBatchModel,model);eq(model.odds,odds);check(not model.job);eq(#T.calls(),requests)
@@ -243,20 +243,20 @@ local function learnedRows(count,eventsPerItem)
 end
 
 test('all visible learned DE rows finish without clicking or repeatedly cancelling each other',function()
-    reset();A.OpenSuite('Disenchant');A.rows=learnedRows(6,20)
+    reset();A.OpenSuite('Disenchant');A.rows=learnedRows(A.DEPageSize()+1,20)
     local requests=#T.calls();A.Refresh();check(not A.selected)
-    for i=1,5 do eq(A.window.rows[i].fields[8]:GetText(),'...')end
-    check(not A.rows[6].deBatchModel);drain()
-    for i=1,5 do
+    for i=1,A.window.visibleRows do eq(A.window.rows[i].fields[8]:GetText(),'...')end
+    check(not A.rows[A.window.visibleRows+1].deBatchModel);drain()
+    for i=1,A.window.visibleRows do
         local model=A.rows[i].deBatchModel
         check(model.available and not model.pending);eq(model.samples,20)
         eq(A.window.rows[i].fields[8]:GetText(),A.DEBatchOddsCell(model))
     end
-    check(not A.deBatchJob);eq(#T.calls(),requests);check(not A.rows[6].deBatchModel)
+    check(not A.deBatchJob);eq(#T.calls(),requests);check(not A.rows[A.window.visibleRows+1].deBatchModel)
 end)
 
 test('learned list calculations pause offscreen and resume bounded work when returning',function()
-    reset();A.OpenSuite('Disenchant');local rows=learnedRows(6,1000);A.rows=rows;A.Refresh()
+    reset();A.OpenSuite('Disenchant');local rows=learnedRows(A.DEPageSize()+1,1000);A.rows=rows;A.Refresh()
     local first=rows[1].deBatchModel;A.DEBatchWork(A.WorkBudget(1000,100));eq(first.job.index,151)
     A.offset=1;A.Refresh();A.DEBatchWork(A.WorkBudget(1000,100))
     eq(first.job.index,151);eq(rows[2].deBatchModel.job.index,151)

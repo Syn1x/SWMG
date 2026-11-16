@@ -180,13 +180,19 @@ function A.BuildSavedQueueUI(f)
         end,"ForeverQueueFilter")
     end);A.MarkDropdown(v.filterButton)
     label(p,"Item / variant",36,-184,440,22,muted);label(p,"Quantity",480,-184,100,22,muted);label(p,"Unit price",590,-184,170,22,muted);label(p,"Status",790,-184,250,22,muted)
-    for i=1,8 do
+    function v:EnsureRows(count)
+    for i=#self.rows+1,count do
         local r=surface(p,24,-211-(i-1)*38,1032,35);A.ReadableRow(r,i);r.icon=A.CreateItemIcon(r,24)
         r.name=label(r,"",38,-7,400);r.quantity=label(r,"",456,-7,100);r.price=label(r,"",566,-7,190);r.status=label(r,"",766,-7,250)
         r:SetScript("OnClick",function(self)v.selected=self.data;A.RefreshSuite()end);v.rows[i]=r
     end
-    button(p,"<",24,-527,36,function()v.offset=math.max(0,v.offset-8);A.RefreshSuite()end)
-    button(p,">",66,-527,36,function()v.offset=v.offset+8;A.RefreshSuite()end)
+    end
+    v:EnsureRows(8)
+    v.baseRows,v.rowStep=8,38
+    v.footer=CreateFrame("Frame",nil,p);v.footer:SetSize(1080,660);v.footer:SetPoint("TOPLEFT",0,0)
+    local p=v.footer
+    button(p,"<",24,-527,36,function()v.offset=math.max(0,v.offset-v.visibleRows);A.RefreshSuite()end)
+    button(p,">",66,-527,36,function()v.offset=v.offset+v.visibleRows;A.RefreshSuite()end)
     v.count=label(p,"",120,-533,925,22,muted);v.detail=label(p,"",24,-565,1032,38,muted)
     v.select=button(p,"Select for posting",24,-612,200,function()if v.selected then A.SelectQueuedSale(v.selected.entry.id)end end)
     v.remove=button(p,"Remove entry",240,-612,170,function()if v.selected then A.RemoveQueuedSale(v.selected.entry.id);v.selected=nil;A.RefreshSuite()end end)
@@ -200,15 +206,15 @@ function A.BuildSavedQueueUI(f)
     end)
 end
 function A.RefreshSavedQueue()
-    local v=A.suite.savedQueue;local data,s=A.SellingQueueRows(v.filter)
+    local v=A.suite.savedQueue;A.LayoutGrowingList(v,A.suite);local data,s=A.SellingQueueRows(v.filter)
     local busy=M.pending or M:Busy() or A.Scanner:Busy()
-    v.offset=math.max(0,math.min(v.offset,math.max(0,#data-8)))
+    v.offset=math.max(0,math.min(v.offset,math.max(0,#data-v.visibleRows)))
     local selected
+    if v.selected then for _,r in ipairs(data)do if v.selected.entry==r.entry then selected=r;break end end end
     for i,b in ipairs(v.rows) do
-        local r=data[v.offset+i];b.data=r;b:SetShown(r~=nil)
+        local r=i<=v.visibleRows and data[v.offset+i] or nil;b.data=r;b:SetShown(r~=nil)
         if r then
-            if v.selected and v.selected.entry==r.entry then selected=r end
-            A.SelectReadableRow(b,selected==r)
+                A.SelectReadableRow(b,selected==r)
             A.SetItemIcon(b.icon,r);A.UpdateText(b.name,A.ItemLabel(r));b.quantity:SetText(tostring(r.quantity));b.price:SetText(A.MoneyText(r.price));b.status:SetText(r.status)
             b.status:SetTextColor(unpack(r.status=="Ready" and green or gold))
         end

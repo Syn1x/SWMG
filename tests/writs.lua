@@ -208,7 +208,7 @@ test('flat writ lists scroll with the wheel and scrollbar and restore other prof
     v.rows[15].scripts.OnClick(v.rows[15]);eq(v.selected,v.data[23])
     A.OpenProfessions('Recipes');check(not v.writDestination:IsShown());check(not v.rows[1].groupTitle:IsShown());eq(v.visibleRows,15)
     check(not v.writScroll:IsShown() and v.writWheel:IsShown());check(v.rows[1].wheelEnabled)
-    A.OpenProfessions('First Aid');eq(v.visibleRows,8);check(not v.writDestination:IsShown())
+    A.OpenProfessions('First Aid');eq(v.visibleRows,13);check(not v.writDestination:IsShown())
     A.OpenProfessions('Writs');settle();eq(v.visibleRows,15);check(not v.rows[1].groupTitle:IsShown());eq(#T.calls(),0)
 end)
 

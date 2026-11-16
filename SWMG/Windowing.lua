@@ -56,11 +56,28 @@ end
 function A.AnchorTableControl(widget,parent,x,y)
     local owner=parent.faTableOwner
     if owner and y<=-428 then
+        y=y-(parent.faFooterShift or 0)
         owner.tableFooterControls=owner.tableFooterControls or {}
         owner.tableFooterControls[#owner.tableFooterControls+1]={widget=widget,x=x,y=y}
         y=y-A.CanvasExtraHeight(owner)
     end
     widget:SetPoint("TOPLEFT",x,y)
+end
+function A.LayoutGrowingList(view,canvas)
+    if not view then return false end
+    local extra=A.CanvasExtraHeight(canvas)
+    local count=math.min(80,view.baseRows+math.floor(extra/view.rowStep))
+    local changed=view.visibleRows~=count
+    view:EnsureRows(count);view.visibleRows=count
+    if view.layoutExtra~=extra then
+        view.layoutExtra=extra
+        view.footer:ClearAllPoints();view.footer:SetPoint("TOPLEFT",0,-extra)
+    end
+    return changed
+end
+function A.GrowingPage(f)
+    return f.tab=="SellQueue" and f.savedQueue or f.tab=="Accounts" and f.accountsUI
+        or f.tab=="Repost" and f.repostUI
 end
 function A.SetCanvasHeight(canvas, height)
     if canvas.faCanvasHeight == height then return end
@@ -75,7 +92,15 @@ function A.ResizeWindowLists(canvas)
         if v and canvas.panels and v:GetParent() == canvas.panels.Profession then
             A.SetCanvasHeight(v, canvas.faCanvasHeight or BASE_H)
         end
-        if A.IsSuiteTablePage and A.IsSuiteTablePage(canvas.tab) and canvas.rows and A.LayoutSuiteTable then
+        if canvas.itemView and canvas.itemView:IsShown() and A.LayoutHistoryRows then
+            if A.LayoutHistoryRows() then
+                if canvas.itemView.mode=="log" then A.RenderScanLog()else A.RenderHistoryChart()end
+            end
+        elseif canvas.tab=="Disenchant" and A.LayoutDEList then
+            if A.LayoutDEList() and A.FrameVisible(canvas)then A.Refresh()end
+        elseif A.GrowingPage(canvas) then
+            if A.LayoutGrowingList(A.GrowingPage(canvas),canvas) and A.FrameVisible(canvas)then A.RefreshSuite()end
+        elseif A.IsSuiteTablePage and A.IsSuiteTablePage(canvas.tab) and canvas.rows and A.LayoutSuiteTable then
             local previous = canvas.visibleRows
             local count = A.LayoutSuiteTable(canvas)
             if previous ~= count and A.FrameVisible(canvas) then A.RefreshSuite() end

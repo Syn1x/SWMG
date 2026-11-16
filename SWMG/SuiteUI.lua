@@ -281,6 +281,8 @@ function A.EnsureSuitePage(page)
     for _,build in ipairs(f.pageBuilders[page] or {}) do build() end
     f.builtPages[page]=true
 end
+local tableFooters={History=614,VendorFlips=614,Scan=580,Materials=495,Deals=495,
+    Workbench=495,Performance=495,["My Auctions"]=548}
 function A.SuiteTableFooter(f)
     local extra=A.IsSuiteTablePage(f.tab) and A.CanvasExtraHeight(f) or 0
     if f.tab=="Crafting" then
@@ -288,11 +290,13 @@ function A.SuiteTableFooter(f)
         -- recipe view needs navigation plus its two-line summary at the bottom.
         return 660+extra-(f.craftAdvanced and f.craftAdvanced:IsShown() and 151 or 81)
     end
-    return 436+extra
+    local footer=tableFooters[f.tab]
+    if f.tab=="Selling" then footer=f.sellAdvancedOpen and 495 or 614 end
+    return (footer or 436)+extra
 end
 function A.SuitePageSize(f)
-    if f.tab=="Crafting" then return math.min(80,math.max(PAGE,math.floor((A.SuiteTableFooter(f)-209)/28))) end
-    return A.IsSuiteTablePage(f.tab) and math.min(80, PAGE+math.floor(A.CanvasExtraHeight(f)/28)) or PAGE
+    if not A.IsSuiteTablePage(f.tab) then return PAGE end
+    return math.min(80,math.max(PAGE,math.floor((A.SuiteTableFooter(f)-209)/28)))
 end
 function A.LayoutSuiteTable(f)
     local count=A.SuitePageSize(f)
@@ -337,6 +341,7 @@ function A.BuildSuite()
         if f.secondaryTabs[name] or f.nestedTabs[name] then f.tabs[name]:Hide() else f.tabs[name]:Show();tabX = tabX + widths[i] end
         f.panels[name] = CreateFrame("Frame", nil, f)
         if name~="Crafting" and A.IsSuiteTablePage(name) then f.panels[name].faTableOwner=f end
+        if name=="My Auctions" or name=="Scan" then f.panels[name].faFooterShift=57 end
         f.panels[name]:SetAllPoints(f)
         f.panels[name]:Hide()
     end
@@ -353,6 +358,7 @@ function A.BuildSuite()
     for name in pairs(A.WorkflowParents) do
         f.panels[name] = CreateFrame("Frame", nil, f)
         if name~="Crafting" and A.IsSuiteTablePage(name) then f.panels[name].faTableOwner=f end
+        if name=="My Auctions" or name=="Scan" then f.panels[name].faFooterShift=57 end
         f.panels[name]:SetAllPoints(f); f.panels[name]:Hide()
     end
     f.stop = button(f, "Stop", 652, -14, 60, function()
@@ -570,6 +576,7 @@ function A.BuildSuite()
         f.sellAdvanced:SetShown(f.sellAdvancedOpen)
         f.sellAdvancedToggle:SetText(f.sellAdvancedOpen and "Hide advanced" or "Advanced")
         f.sellNote:SetShown(not f.sellAdvancedOpen)
+        A.RefreshSuite()
     end);f.sellAdvancedToggle:Hide()
     f.savedQueueLink = button(p, "Saved queue", 330, -127, 145, function() A.OpenSuite("SellQueue") end);f.savedQueueLink:Hide()
     f.sellOptions=button(p,"Options",890,-127,150,function()
@@ -1051,9 +1058,10 @@ function A.RenderHistoryChart()
         for _, fs in ipairs(v.yLabels) do fs:SetText("") end
         for _, fs in ipairs(v.xLabels) do fs:SetText("") end
     end
-    v.offset = math.max(0, math.min(v.offset or 0, math.max(0, #points - 5)))
+    A.LayoutHistoryRows()
+    v.offset = math.max(0, math.min(v.offset or 0, math.max(0, #points - v.observationPageSize)))
     for i, display in ipairs(v.observations) do
-        local p = points[#points - v.offset - i + 1]; display.data = p
+        local p = i<=v.observationPageSize and points[#points - v.offset - i + 1] or nil; display.data = p
         if p then
             local values = {date("%m/%d/%Y %H:%M:%S", p.at), A.MoneyText(priced(p) and p.price or nil,"value","No priced offer"),
                 tostring(p.quantity or "--"), p.source or "Observation", p.scanID and ("#" .. p.scanID .. " " .. (p.status or "")) or "Live / legacy"}
@@ -1061,8 +1069,8 @@ function A.RenderHistoryChart()
             display:Show()
         else display:Hide() end
     end
-    v.count:SetText(string.format("Newest first | %d-%d / %d observations | Every stored record is available here", #points > 0 and v.offset + 1 or 0, math.min(#points, v.offset + 5), #points))
-    v.prev:SetEnabled(v.offset > 0); v.next:SetEnabled(v.offset + 5 < #points)
+    v.count:SetText(string.format("Newest first | %d-%d / %d observations | Every stored record is available here", #points > 0 and v.offset + 1 or 0, math.min(#points, v.offset + v.observationPageSize), #points))
+    v.prev:SetEnabled(v.offset > 0); v.next:SetEnabled(v.offset + v.observationPageSize < #points)
     v.revision = (A.archiveRevision or 0) + (A.historyRevision or 0)
 end
 function A.ShowPriceHistory(row, de)
@@ -1079,11 +1087,28 @@ function A.ShowPriceHistory(row, de)
     if not preferred and not found and #A.PriceHistory(row.key, nil, "starting", true) > 0 then v.basis = "starting" end
     v.de:SetShown(de == true); showHistoryBody("item"); A.RenderHistoryChart()
 end
+function A.LayoutHistoryRows()
+    local v=A.suite and A.suite.itemView;if not v or not v.EnsureObservations then return false end
+    local extra=A.CanvasExtraHeight(A.suite)
+    local observations=math.min(80,5+math.floor(extra/21))
+    local logs=math.min(80,12+math.floor(extra/30))
+    local changed=v.mode=="log" and v.logPageSize~=logs or v.mode~="log" and v.observationPageSize~=observations
+    v.observationPageSize,v.logPageSize=observations,logs
+    if v.mode=="log" then v:EnsureLogRows(logs)else v:EnsureObservations(observations)end
+    if v.layoutExtra~=extra then
+        v.layoutExtra=extra;v:SetHeight(580+extra)
+        for _,cell in ipairs({{v.prev,4,-550},{v.next,42,-550},{v.count,90,-554},
+            {v.logDetail,4,-466},{v.logCount,4,-520},{v.logPrev,4,-550},{v.logNext,42,-550},{v.loadScan,820,-550}})do
+            cell[1]:ClearAllPoints();cell[1]:SetPoint("TOPLEFT",cell[2],cell[3]-extra)
+        end
+    end
+    return changed
+end
 function A.RenderScanLog()
-    local v = A.suite.itemView
-    v.logData = A.ScanLog(); v.logOffset = math.max(0, math.min(v.logOffset or 0, math.max(0, #v.logData - 12)))
+    local v = A.suite.itemView;A.LayoutHistoryRows()
+    v.logData = A.ScanLog(); v.logOffset = math.max(0, math.min(v.logOffset or 0, math.max(0, #v.logData - v.logPageSize)))
     for i, display in ipairs(v.logRows) do
-        local record = v.logData[v.logOffset + i]; display.data = record
+        local record = i<=v.logPageSize and v.logData[v.logOffset + i] or nil; display.data = record
         if record then
             local meta = record.meta
             local values = {(v.logSelected == A.ScanIdentity(record) and "> #" or "#") .. record.id .. " " .. A.CharacterLabel(record.ownerScope or M.scope) .. " " .. date("%m/%d %H:%M", meta.startedAt), meta.status or "Partial",
@@ -1093,9 +1118,9 @@ function A.RenderScanLog()
         else display:Hide() end
     end
     v.logCount:SetText(string.format("%d saved scans | %d-%d | Retained for 90 days. WoW writes to disk on logout / reload.", #v.logData,
-        #v.logData > 0 and v.logOffset + 1 or 0, math.min(#v.logData, v.logOffset + 12)))
+        #v.logData > 0 and v.logOffset + 1 or 0, math.min(#v.logData, v.logOffset + v.logPageSize)))
     v.loadScan:SetEnabled(v.logSelected ~= nil and not A.Scanner:Busy() and not M:Busy() and not M.pending)
-    v.logPrev:SetEnabled(v.logOffset > 0); v.logNext:SetEnabled(v.logOffset + 12 < #v.logData)
+    v.logPrev:SetEnabled(v.logOffset > 0); v.logNext:SetEnabled(v.logOffset + v.logPageSize < #v.logData)
     v.revision = (A.archiveRevision or 0) + (A.historyRevision or 0)
 end
 function A.ShowScanLog()
@@ -1154,19 +1179,25 @@ function A.BuildHistoryUI(f)
     v.observations = {}
     local cols = {{"Observed", 0, 220}, {"Price", 225, 170}, {"Supply", 400, 80}, {"Source", 485, 265}, {"Scan", 755, 265}}
     for _, c in ipairs(cols) do historyLabel(p, c[1], 4 + c[2], -414, c[3]) end
-    for i = 1, 5 do
-        local row = CreateFrame("Button", nil, p); row:SetPoint("TOPLEFT", 4, -436 - (i - 1) * 21); row:SetSize(1020, 20); row.cells = {}
+    local observationParent=p
+    function v:EnsureObservations(count)
+    for i = #self.observations+1, count do
+        local row = CreateFrame("Button", nil, observationParent); row:SetPoint("TOPLEFT", 4, -436 - (i - 1) * 21); row:SetSize(1020, 20); row.cells = {}
         for j, c in ipairs(cols) do row.cells[j] = historyLabel(row, "", c[2], -1, c[3], 19) end
         row:SetScript("OnEnter", pointTooltip); row:SetScript("OnLeave", function() GameTooltip:Hide() end); v.observations[i] = row
     end
-    v.prev = historyButton(p, "<", 4, -550, 32, function() v.offset = math.max(0, v.offset - 5); A.RenderHistoryChart() end)
-    v.next = historyButton(p, ">", 42, -550, 32, function() v.offset = v.offset + 5; A.RenderHistoryChart() end)
+    end
+    v:EnsureObservations(5)
+    v.prev = historyButton(p, "<", 4, -550, 32, function() v.offset = math.max(0, v.offset - v.observationPageSize); A.RenderHistoryChart() end)
+    v.next = historyButton(p, ">", 42, -550, 32, function() v.offset = v.offset + v.observationPageSize; A.RenderHistoryChart() end)
     v.count = historyLabel(p, "", 90, -554, 935)
     p = v.logPanel; v.logRows = {}
     local logCols = {{"Scan / started", 0, 310}, {"Status", 315, 145}, {"Mode", 465, 145}, {"Variants", 615, 125}, {"Checked", 745, 125}, {"Skipped", 875, 140}}
     for _, c in ipairs(logCols) do historyLabel(p, c[1], 4 + c[2], -65, c[3]) end
-    for i = 1, 12 do
-        local row = CreateFrame("Button", nil, p); row:SetPoint("TOPLEFT", 4, -92 - (i - 1) * 30); row:SetSize(1020, 28); row.cells = {}
+    local logParent=p
+    function v:EnsureLogRows(count)
+    for i = #self.logRows+1, count do
+        local row = CreateFrame("Button", nil, logParent); row:SetPoint("TOPLEFT", 4, -92 - (i - 1) * 30); row:SetSize(1020, 28); row.cells = {}
         row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
         for j, c in ipairs(logCols) do row.cells[j] = historyLabel(row, "", c[2], -4, c[3]) end
         row:SetScript("OnClick", function(self)
@@ -1178,10 +1209,12 @@ function A.BuildHistoryUI(f)
         end)
         v.logRows[i] = row
     end
+    end
+    v:EnsureLogRows(12)
     v.logDetail = historyLabel(p, "", 4, -466, 1015, 48)
     v.logCount = historyLabel(p, "", 4, -520, 1020)
-    v.logPrev = historyButton(p, "<", 4, -550, 32, function() v.logOffset = math.max(0, v.logOffset - 12); A.RenderScanLog() end)
-    v.logNext = historyButton(p, ">", 42, -550, 32, function() v.logOffset = v.logOffset + 12; A.RenderScanLog() end)
+    v.logPrev = historyButton(p, "<", 4, -550, 32, function() v.logOffset = math.max(0, v.logOffset - v.logPageSize); A.RenderScanLog() end)
+    v.logNext = historyButton(p, ">", 42, -550, 32, function() v.logOffset = v.logOffset + v.logPageSize; A.RenderScanLog() end)
     v.loadScan = historyButton(p, "Load selected scan", 820, -550, 205, function()
         if v.logSelected and A.LoadArchivedScan(v.logSelected) then A.HideItemHistory(true); A.OpenSuite("Scan")
         else v.logDetail:SetText("Cannot load this scan while a task is running, or if it belongs to a different client interface.") end

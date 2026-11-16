@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.136-alpha
+
+- Expand every primary item list with the floating window: disenchant candidates, all profession tools, writs and crates, saved selling/repost queues, character reports, price observations and scan logs.
+- Reclaim unused footer space in First Aid, Auctions, Selling, History and other shared lists. Keep required action controls below rows; show extra DE candidates while the material breakdown is closed.
+- Resize paging and scrollbars with each viewport. Preserve selections and entered values, reuse row pools, clear hidden rows and keep DE probability work limited to visible candidates without additional auction queries.
+
 ## 0.9.135-alpha
 
 - Use the Crafting page's unused footer space for additional recipe rows, including in the docked view. Keep pagination and the recipe summary together near the bottom.

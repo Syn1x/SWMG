@@ -262,7 +262,8 @@ function A.BuildUI()
     A.HelpTip(f.batchHelp,"Profit chance: 1 / 5 / 10 items",
         "Percent chance of positive total profit for batches of 1, 5 and 10 items, rounded down. Whole auction stacks round up. These are batch choices, not required purchases. Hover a row or open Batch plan for actual quantities and probability ranges. ... means calculating; -- means unknown drops; ? means odds unavailable or too imprecise. Classic drop chances are unverified on Forever.")
     f.rows = {}
-    for i = 1, ROWS do
+    function f:EnsureRows(count)
+    for i = #self.rows+1, count do
         local row = CreateFrame("Button", nil, f)
         row:SetSize(740, HEIGHT)
         row:SetPoint("TOPLEFT", 20, -228 - (i - 1) * HEIGHT)
@@ -308,19 +309,21 @@ function A.BuildUI()
         end)
         f.rows[i] = row
     end
+    end
+    f:EnsureRows(ROWS)
     f:EnableMouseWheel(true)
     f:SetScript("OnMouseWheel", function(_, delta)
-        A.offset = math.max(0, math.min(math.max(0, #A.rows - ROWS), (A.offset or 0) - delta * 3))
+        A.offset = math.max(0, math.min(math.max(0, #A.rows - A.DEPageSize()), (A.offset or 0) - delta * 3))
         A.Refresh()
     end)
     f.empty = label(f, "", 35, -270, 590)
     f.empty:SetHeight(90)
     f.empty:SetJustifyV("TOP")
     f.previousPage = button(f, "<", 20, -571, 35, function()
-        A.offset = math.max(0, (A.offset or 0) - ROWS); A.Refresh()
+        A.offset = math.max(0, (A.offset or 0) - A.DEPageSize()); A.Refresh()
     end)
     f.nextPage = button(f, ">", 60, -571, 35, function()
-        A.offset = math.min(math.max(0, #A.rows - ROWS), (A.offset or 0) + ROWS); A.Refresh()
+        A.offset = math.min(math.max(0, #A.rows - A.DEPageSize()), (A.offset or 0) + A.DEPageSize()); A.Refresh()
     end)
     f.count = A.TextRole(label(f, "", 108, -578, 250),"muted")
     f.reviewBuy = button(f,A.ActionText.checkPrices,365,-571,140,function()
@@ -339,10 +342,10 @@ function A.BuildUI()
     f.detail = label(f, "Select a result to see materials, chances and the profit calculation.", 24, -611, 610)
     f.detail:SetHeight(20); f.detail:SetWordWrap(false)
     f.detail:SetJustifyV("TOP")
-    local divider = f:CreateTexture(nil, "ARTWORK")
+    local divider = f:CreateTexture(nil, "ARTWORK");f.detailDivider=divider
     divider:SetColorTexture(1, 1, 1, .1); divider:SetSize(740, 1); divider:SetPoint("TOPLEFT", 20, -405)
     local panel = CreateFrame("Frame", nil, f)
-    f.breakdown = panel; panel:SetAllPoints(f)
+    f.breakdown = panel; panel:SetSize(1040,608);panel:SetPoint("TOPLEFT",0,0)
     local columns = {{"Material", 24, 250}, {"Chance / item", 285, 100}, {"Avg/drop", 396, 105},
         {"Unit value", 514, 138}, {"Expected qty", 660, 140}, {"Expected value", 810, 190}}
     panel.headings={}
@@ -428,10 +431,36 @@ function A.ApplySettings(deferUI)
     return true
 end
 
+function A.DEPageSize()
+    local f=A.window
+    local extra=A.CanvasExtraHeight(A.suite)
+    local details=f and f.deDetailsExpanded and A.selected~=nil
+    return math.min(80,ROWS+math.floor((extra+(details and 0 or 196))/HEIGHT))
+end
+function A.LayoutDEList()
+    local f=A.window;if not f or not f.breakdown then return false end
+    local extra=A.CanvasExtraHeight(A.suite);local count=A.DEPageSize()
+    local changed=f.visibleRows~=count
+    f:EnsureRows(count);f.visibleRows=count
+    local shift=(count-ROWS)*HEIGHT
+    if f.listShift~=shift then
+        f.listShift=shift
+        for _,cell in ipairs({{f.previousPage,20,-375},{f.nextPage,60,-375},{f.count,108,-382},
+            {f.detail,24,-415},{f.detailDivider,20,-405}})do
+            cell[1]:ClearAllPoints();cell[1]:SetPoint("TOPLEFT",cell[2],cell[3]-shift)
+        end
+        f.breakdown:ClearAllPoints();f.breakdown:SetPoint("TOPLEFT",0,-shift)
+    end
+    if f.listExtra~=extra then f.listExtra=extra;f:SetHeight(608+extra)end
+    f.detailDivider:SetShown(f.deDetailsExpanded==true and A.selected~=nil)
+    return changed
+end
+
 function A.Refresh()
     A.RestoreDEPlace()
     local f = A.window
     if not f then return end
+    A.LayoutDEList();local ROWS=f.visibleRows
     local busy = A.Scanner:Busy()
     local preview = A.snapshot and A.snapshot.preview
     local loading = A.loadJob or A.dePreviewJob
@@ -465,7 +494,7 @@ function A.Refresh()
     f.age:Hide()
     A.offset = math.max(0, math.min(A.offset or 0, math.max(0, #A.rows - ROWS)))
     for i, display in ipairs(f.rows) do
-        local row = A.rows[A.offset + i]
+        local row = i<=ROWS and A.rows[A.offset + i] or nil
         display.data = row
         A.SetItemIcon(display.icon, row)
         A.SelectReadableRow(display,row~=nil and row==A.selected)
