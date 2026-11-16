@@ -378,7 +378,9 @@ function A.BuildSuite()
     f.settingsButton=button(f,"",650,-14,28,function() selectTab("Settings") end)
     f.settingsButton.icon=f.settingsButton:CreateTexture(nil,"OVERLAY")
     f.settingsButton.icon:SetTexture("Interface\\Buttons\\UI-OptionsButton")
-    f.settingsButton.icon:SetPoint("CENTER");f.settingsButton.icon:SetSize(18,18)
+    -- Remove the native gold tint so the gear follows the suite's muted palette.
+    f.settingsButton.icon:SetDesaturated(true)
+    f.settingsButton.icon:SetPoint("CENTER");f.settingsButton.icon:SetSize(16,16)
     A.HelpTip(f.settingsButton,"Settings","Open addon preferences, sale alerts and market scan options.")
     A.LayoutSuiteActions()
     f.updateMarket = CreateFrame("Button",nil,f,"UIPanelButtonTemplate")
@@ -721,7 +723,7 @@ function A.RefreshSuite()
     local active=A.WorkflowParents[f.tab] or f.tab
     if active=="Disenchant" then active="Crafting" end
     for name, b in pairs(f.tabs) do A.SelectSectionTab(b, name==active and not f.secondaryTabs[name] and not f.nestedTabs[name], not M.pending) end
-    f.settingsButton.icon:SetVertexColor(active=="Settings" and 1 or .8,active=="Settings" and .85 or .8,active=="Settings" and .55 or .8)
+    f.settingsButton.icon:SetVertexColor(active=="Settings" and .58 or .82,active=="Settings" and .78 or .84,active=="Settings" and .72 or .85)
     A.SelectSectionTab(f.moreTabs,f.secondaryTabs[active]==true,not M.pending)
     f.moreTabs:SetText(f.secondaryTabs[active] and (active=="Ledger" and "Accounting" or active.." +") or "More")
     if M.pending then A.CloseActionMenu() end

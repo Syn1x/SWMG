@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.149-alpha
+
+- Restyle the Settings gear as a smaller, desaturated silver icon to match the dark title-bar controls. Use a muted teal tint on the active Settings page and retain dimming during pending transactions.
+
 ## 0.9.148-alpha
 
 - Make More > History show individual auction sales, newest first, with quantity, gross unit price, net proceeds and recorded time.
