@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.146-alpha
+
+- Play the native coin sound once alongside each confirmed sale alert, including when its chat tab is not focused.
+- Enable sale sounds by default and add a separate mute toggle inside the existing sale-chat dropdown. Keep deal sounds independent and silence sale sounds when sale alerts are disabled.
+- Preview the enabled sound with Send test message. Deduplicate server notices before playing audio and keep optional sound failures from interrupting chat or transaction handling.
+
 ## 0.9.145-alpha
 
 - Recognize formatted auction-sale notifications, fixing sales that never reached the selected chat window on Forever.

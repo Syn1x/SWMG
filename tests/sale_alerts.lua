@@ -3,13 +3,15 @@ local A, test, eq, check = T.A, T.test, T.eq, T.check
 local item = "|cff1eff00|Hitem:101:0:0:0|h[Green Vest]|h|r"
 local function fixture(run)
     T.reset()
-    local oldChat, oldEnum, oldFormat = DEFAULT_CHAT_FRAME, Enum, ERR_AUCTION_SOLD_S
-    local messages = {}
+    local oldChat, oldEnum, oldFormat, oldSound = DEFAULT_CHAT_FRAME, Enum, ERR_AUCTION_SOLD_S, PlaySound
+    local messages,sounds = {},{}
+    PlaySound=function(id,channel)sounds[#sounds+1]={id=id,channel=channel}end
     DEFAULT_CHAT_FRAME = {AddMessage = function(_, text) messages[#messages + 1] = text end}
     Enum = {AuctionHouseNotification = {AuctionSold = 4, AuctionWon = 2, AuctionExpired = 5, AuctionRemoved = 1}}
     ERR_AUCTION_SOLD_S = "Your auction of %s sold."
-    local ok, err = xpcall(function() run(messages) end, debug.traceback)
+    local ok, err = xpcall(function() run(messages,sounds) end, debug.traceback)
     DEFAULT_CHAT_FRAME, Enum, ERR_AUCTION_SOLD_S = oldChat, oldEnum, oldFormat
+    PlaySound=oldSound
     A.saleAlertReceipts = nil
     if not ok then error(err) end
 end
@@ -117,7 +119,7 @@ test("reading and rereading settled sale mail never repeats live sale chat alert
 end)
 
 local function chatFixture(run)
-    fixture(function(messages)
+    fixture(function(messages,sounds)
         local names = {"GetChatWindowInfo", "NUM_CHAT_WINDOWS"}
         for i = 1, 6 do names[#names + 1] = "ChatFrame" .. i end
         local old = {}; for _, name in ipairs(names) do old[name] = _G[name] end
@@ -142,7 +144,7 @@ local function chatFixture(run)
             local w = windows[id]
             if w then return w.name, 12, 1, 1, 1, 1, w.shown, false, w.docked end
         end
-        local ok, err = xpcall(function() run(messages, output, windows) end, debug.traceback)
+        local ok, err = xpcall(function() run(messages, output, windows,sounds) end, debug.traceback)
         A.CloseActionMenu()
         for _, name in ipairs(names) do _G[name] = old[name] end
         A.Market.scope = scope; A.InitFeatures()
@@ -291,6 +293,56 @@ test("sale-chat test uses the existing fallback and explains disabled alerts wit
         windows[3].docked=0;status=A.TestSaleChat();eq(#messages,1)
         check(status:find('selected tab unavailable',1,true));eq(#output[3],1)
         formatted();eq(#messages,1);eq(#output[3],1)
+        eq(#T.calls(),0);eq(#A.FeatureState().ledger,0)
+    end)
+end)
+
+
+test("sale sound plays once per confirmed sale across every notification order outside AH",function()
+    local orders={{modern,formatted,legacy},{modern,legacy,formatted},{formatted,modern,legacy},
+        {formatted,legacy,modern},{legacy,modern,formatted},{legacy,formatted,modern}}
+    for _,order in ipairs(orders)do fixture(function(messages,sounds)
+        A.ahOpen=false;check(A.Option('saleSound'));eq(A.Option('alertSound'),false)
+        for _,send in ipairs(order)do send()end;eq(#sounds,1);eq(#messages,1);eq(sounds[1].id,891)
+        for _=1,3 do formatted()end;eq(#sounds,4);eq(#messages,4)
+        for _=1,3 do modern();legacy()end;eq(#sounds,4);eq(#messages,4)
+        eq(#T.calls(),0);eq(#A.FeatureState().ledger,0)
+    end)end
+end)
+
+test("sale sound toggle preserves chat and destination and persists separately from deal sound",function()
+    chatFixture(function(messages,output,windows,sounds)
+        A.SaveViewChoice('saleChatWindow',3);A.OpenSuite('Settings');local f=A.suite
+        f.saleChatWindow.scripts.OnClick();T.choose('Sale sound: ON')
+        eq(A.Option('saleSound'),false);eq(A.db.options.saleSound,false)
+        A.InitFeatures();eq(A.Option('saleSound'),false);eq(A.Option('alertSound'),false)
+        formatted();eq(#output[3],1);eq(#messages,0);eq(#sounds,0)
+        eq(A.ViewChoice('saleChatWindow'),3);check(A.Option('saleAlerts'))
+        f.saleChatWindow.scripts.OnClick();T.choose('Sale sound: OFF')
+        formatted();eq(#output[3],2);eq(#sounds,1);eq(sounds[1].id,891)
+        A.options.saleAlerts=false;formatted();eq(#sounds,1);eq(#output[3],2)
+        eq(#T.calls(),0)
+    end)
+end)
+
+test("test message previews the enabled sale sound without recording a sale",function()
+    chatFixture(function(messages,output,windows,sounds)
+        A.SaveViewChoice('saleChatWindow',3);A.OpenSuite('Settings');local f=A.suite
+        f.saleChatWindow.scripts.OnClick();T.choose('Send test message')
+        eq(#sounds,1);eq(sounds[1].id,891);eq(#output[3],1)
+        check(not A.saleAlertReceipts);eq(#A.FeatureState().ledger,0)
+        A.options.saleSound=false;A.TestSaleChat();eq(#sounds,1);eq(#output[3],2)
+        A.options.saleSound=true;A.options.saleAlerts=false;A.TestSaleChat()
+        eq(#sounds,1);eq(#output[3],3);eq(#T.calls(),0)
+    end)
+end)
+
+test("missing or failing sale audio cannot interrupt chat or replay duplicate alerts",function()
+    fixture(function(messages,sounds)
+        local attempts=0;PlaySound=function()attempts=attempts+1;error('Audio unavailable')end
+        formatted();modern();legacy();eq(attempts,1);eq(#messages,1)
+        PlaySound=nil;formatted();eq(#messages,2)
+        PlaySound=false;formatted();eq(#messages,3)
         eq(#T.calls(),0);eq(#A.FeatureState().ledger,0)
     end)
 end)

@@ -768,6 +768,10 @@ function A.BuildSettingsUI(f)
                 A.SaveViewChoice("saleChatWindow",id);A.RefreshSettings()
             end}
         end
+        entries[#entries+1]={text="Sale sound: "..(A.Option("saleSound") and "ON" or "OFF"),action=function()
+            A.options.saleSound=not A.Option("saleSound")
+            f.settingsStatus:SetText(A.options.saleSound and "Auction sale sound enabled." or "Auction sale sound muted.")
+        end}
         entries[#entries+1]={text="Send test message",action=function()
             f.settingsStatus:SetText(A.TestSaleChat())
         end}
@@ -775,7 +779,7 @@ function A.BuildSettingsUI(f)
     end)
     A.MarkDropdown(f.saleChatWindow, true)
     A.HelpTip(f.saleChatWindow, function() return "Sale alerts: " .. select(2, A.SaleChatWindow()) end,
-        "Choose an existing chat window for sale alerts. Send test message verifies delivery without waiting for a sale. Saved per character. If that tab is closed, alerts use the default chat window. Other SWMG messages keep their usual destination.")
+        "Choose an existing chat window for sale alerts. Sale sound toggles the coin sound independently of deal sounds. Send test message verifies chat and the enabled sale sound without waiting for a sale. Saved per character. If that tab is closed, alerts use the default chat window. Other SWMG messages keep their usual destination.")
     A.TextRole(label(p, "Market scans",25,-345,490,22),"heading")
     f.scanMode = button(p, A.Scanner:ModeLabel(A.scanMode), 555, -342, 490, function()
         local current=A.scanMode;if current=="summary" then current=nil end
