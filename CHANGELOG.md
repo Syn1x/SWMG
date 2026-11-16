@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.158-alpha
+
+- Add Shift-click range selection to Selling: click an item, then Shift-click another to select both endpoints and every row between them in the current sort order, including offscreen rows.
+- Keep Ctrl-click for individual selection and add Ctrl+Shift-click to extend an existing selection with a range. Repeated Shift-clicks adjust the range from the same anchor; bag movement preserves that anchor and a removed anchor starts a new selection.
+- Keep drafts, selected-price checks and successful-post advancement working with range selections. Selling Shift-clicks no longer insert chat links, and selection adds no AH requests or background work.
+
 ## 0.9.157-alpha
 
 - Allow freshly checked Tied lowest auctions with Unknown Items ahead in Cancel all tied and Cancel all tied + undercut. Continue skipping ties confirmed to have zero competing items ahead.

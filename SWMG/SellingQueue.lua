@@ -106,7 +106,7 @@ function A.FinishQueuedSale(trade)
     A.sellQueueRevision = (A.sellQueueRevision or 0) + 1
 end
 
--- Ephemeral Ctrl-click selection. Price checks may run in sequence; posts never do.
+-- Ephemeral Ctrl/Shift-click selection. Price checks may run in sequence; posts never do.
 local function selectionID(row)
     return row and (row.sellGroup or (A.Key(row.key)..":"..tostring(row.link or "")))
 end
@@ -146,24 +146,50 @@ function A.ApplySellSelection(row)
     end
     M.sellResult=A.SellSelectionQuote(row)
 end
-function A.SellingRowClick(row,additive)
-    if M.pending or M:Busy() or A.Scanner:Busy() then return end
+function A.SellingRowClick(row,additive,range)
+    local f=A.suite
+    if not row or not f or f.tab~="Selling" or M.pending or M:Busy() or A.Scanner:Busy() then return end
     A.SaveSellSelectionDraft()
-    if not additive then A.sellSelection=nil;A.SelectItemRow(row);return end
-    local s=A.SellSelection();local id=selectionID(row)
+    local id=selectionID(row)
+    if not additive and not range then
+        A.sellSelection=nil;A.SellSelection().anchor=id;A.SelectItemRow(row);return
+    end
+    local s=A.SellSelection();local previous=s.marked
+    local rows=f.data or M.bags
     local function add(r)
-        local token=selectionID(r);local e={id=token,key=M.CopyKey(r.key)}
+        local token=selectionID(r)
+        if s.marked[token] then return end
+        local e=previous[token] or {id=token,key=M.CopyKey(r.key)}
         s.entries[#s.entries+1]=e;s.marked[token]=e
     end
-    if #s.entries==0 and A.suite.selected and A.suite.selected~=row then add(A.suite.selected) end
-    if s.marked[id] then
-        s.marked[id]=nil
-        for i,e in ipairs(s.entries)do if e.id==id then table.remove(s.entries,i);break end end
-    else add(row) end
-    if not A.SellSelectionEntry(A.suite.selected) then
-        local selected
-        for _,r in ipairs(A.suite.data or M.bags)do if s.marked[selectionID(r)]then selected=r;break end end
-        if selected then A.SelectItemRow(selected)else A.suite.selected=nil;M.sellResult=nil end
+    if range then
+        -- Resolve stable item identities in the current sorted list, including
+        -- offscreen rows. A removed anchor starts a new range at this click.
+        local anchor=s.anchor or selectionID(f.selected)
+        local first,last
+        for i,r in ipairs(rows)do
+            local token=selectionID(r)
+            if token==anchor then first=i end
+            if token==id then last=i end
+        end
+        if not last then return end
+        if not first then first=last;anchor=id end
+        s.anchor=anchor
+        if not additive then s.entries,s.marked={},{} end
+        for i=math.min(first,last),math.max(first,last)do add(rows[i])end
+    else
+        if #s.entries==0 and f.selected and f.selected~=row then add(f.selected) end
+        if s.marked[id] then
+            s.marked[id]=nil
+            for i,e in ipairs(s.entries)do if e.id==id then table.remove(s.entries,i);break end end
+        else add(row) end
+        s.anchor=id
+    end
+    if not A.SellSelectionEntry(f.selected) then
+        for _,r in ipairs(rows)do
+            if s.marked[selectionID(r)] then A.SelectItemRow(r);return end
+        end
+        f.selected=nil;M.sellResult=nil
     end
     A.RefreshSuite()
 end

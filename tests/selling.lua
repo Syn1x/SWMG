@@ -585,3 +585,108 @@ test('selected items remain protected by floors and Keep flags without opening c
         eq(calls('postItem'),0);check(not M.pending);eq(#A.SellSelection().entries,2);check(not f.review:IsShown())
     end)
 end)
+
+
+local function rangeBags(count)
+    local bags={}
+    for i=1,count do
+        local bag=math.floor((i-1)/8);bags[bag]=bags[bag] or {}
+        bags[bag][(i-1)%8+1]=bagItem(101,1,'item:101:'..i)
+    end
+    return bags
+end
+local function clickSellingRow(f,index,shift,ctrl)
+    local oldShift,oldCtrl,oldLink=IsShiftKeyDown,IsControlKeyDown,ChatEdit_InsertLink
+    local links=0
+    IsShiftKeyDown=function()return shift or false end
+    IsControlKeyDown=function()return ctrl or false end
+    ChatEdit_InsertLink=function()links=links+1 end
+    local ok,why=pcall(function()
+        local row=f.rows[index-(f.offset or 0)];check(row and row.data==f.data[index])
+        row.scripts.OnClick(row)
+    end)
+    IsShiftKeyDown,IsControlKeyDown,ChatEdit_InsertLink=oldShift,oldCtrl,oldLink
+    check(ok,why);eq(links,0,'Selling range selection inserted a chat link')
+end
+local function selectionRange(f,first,last)
+    eq(#A.SellSelection().entries,last-first+1)
+    for i,row in ipairs(f.data)do eq(A.SellSelectionEntry(row)~=nil,i>=first and i<=last)end
+end
+
+test('Shift-click selects inclusive Selling ranges in either direction and can shrink the range',function()
+    withSellingBags(rangeBags(6),function(f)
+        clickSellingRow(f,2);clickSellingRow(f,5,true);selectionRange(f,2,5)
+        for i=2,5 do check(f.rows[i].faSelection:IsShown())end
+        clickSellingRow(f,3,true);selectionRange(f,2,3)
+        clickSellingRow(f,5);clickSellingRow(f,2,true);selectionRange(f,2,5)
+        eq(calls('search'),0);eq(calls('postItem'),0);check(not M.pending)
+    end)
+end)
+
+test('Shift-click without an anchor starts one and Ctrl-Shift adds ranges without duplicate entries',function()
+    withSellingBags(rangeBags(6),function(f)
+        f.selected=nil;clickSellingRow(f,2,true);selectionRange(f,2,2)
+        clickSellingRow(f,5,false,true);eq(#A.SellSelection().entries,2)
+        clickSellingRow(f,3,true,true);selectionRange(f,2,5)
+        clickSellingRow(f,3,true,true);selectionRange(f,2,5)
+        clickSellingRow(f,4,true);selectionRange(f,4,5)
+        clickSellingRow(f,4,false,true);selectionRange(f,5,5)
+        eq(calls('search'),0);eq(calls('postItem'),0)
+    end)
+end)
+
+test('Selling ranges use the current sorted list across scrolled offscreen rows',function()
+    withSellingBags(rangeBags(24),function(f)
+        A.FeatureState().sorts.Selling={field='bag',descending=true};A.RefreshSuite()
+        check(f.data[1].bag>f.data[24].bag);clickSellingRow(f,3)
+        f.offset=#f.data-A.SuitePageSize(f);A.RefreshSuite()
+        check(f.offset>3);clickSellingRow(f,23,true);selectionRange(f,3,23)
+        eq(calls('search'),0);eq(calls('postItem'),0)
+    end)
+end)
+
+test('Selling range anchors survive bag moves and reset to the clicked item when removed',function()
+    local bags=rangeBags(6);bags[1]={}
+    withSellingBags(bags,function(f,refresh)
+        local anchor=f.data[2];clickSellingRow(f,2)
+        bags[1][7]=bags[anchor.bag][anchor.slot];bags[anchor.bag][anchor.slot]=nil;refresh()
+        local first,last
+        for i,row in ipairs(f.data)do if row.sellGroup==anchor.sellGroup then first=i else last=i end end
+        check(first and last);clickSellingRow(f,last,true)
+        selectionRange(f,math.min(first,last),math.max(first,last))
+        clickSellingRow(f,first);bags[1][7]=nil;refresh()
+        clickSellingRow(f,2,true);selectionRange(f,2,2)
+        eq(calls('search'),0);eq(calls('postItem'),0)
+    end)
+end)
+
+test('Selling range selection stays unchanged during pending trades and market searches',function()
+    withSellingBags(rangeBags(5),function(f)
+        clickSellingRow(f,1);clickSellingRow(f,2,true);selectionRange(f,1,2)
+        M.pending={kind='post',state='waiting'};clickSellingRow(f,5,true);selectionRange(f,1,2);M.pending=nil
+        M.job={kind='search'};clickSellingRow(f,4,true);selectionRange(f,1,2);M.job=nil
+        clickSellingRow(f,3,true);selectionRange(f,1,3)
+        eq(calls('search'),0);eq(calls('postItem'),0)
+    end)
+end)
+
+test('Shift-selected items preserve drafts and use the same checked-price and posting progression',function()
+    withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102),[3]=bagItem(10940,20)}},function(f)
+        clickSellingRow(f,1);clickSellingRow(f,3,true);selectionRange(f,1,3)
+        local rows={f.data[1],f.data[2],f.data[3]};local selected=f.selected
+        f.sellPrice:SetCopper(4500);f.sellFloor:SetCopper(3000);A.SaveSellSelectionDraft()
+        clickSellingRow(f,2,true);selectionRange(f,1,2)
+        eq(f.selected,selected);eq(f.sellPrice:GetCopper(),4500);eq(f.sellFloor:GetCopper(),3000)
+        clickSellingRow(f,3,true);selectionRange(f,1,3)
+        quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
+        eq(calls('search'),3);eq(calls('postItem'),0);eq(calls('postCommodity'),0)
+        for i,row in ipairs(rows)do
+            eq(f.selected.itemID,row.itemID);f.undercutPost.scripts.OnClick()
+            check(M.pending);eq(M.pending.row.itemID,row.itemID)
+            T.event('AUCTION_HOUSE_AUCTION_CREATED',980+i)
+            eq(#A.SellSelection().entries,3-i)
+            eq(calls('postItem')+calls('postCommodity'),i)
+        end
+        check(not M.pending and not f.selected)
+    end)
+end)
