@@ -18,6 +18,9 @@ function A.ListRefreshContext()
         end
         return nil, 'Select an item list first.'
     end
+    if f.tab=='SaleHistory' then
+        return {kind='sales',label='Auction sales',description="Reload recorded auction sales locally. Read auction mail to import new settlements."}
+    end
     if f.tab=='My Auctions' then
         return {kind='owned',rows=M.owned,label='Auctions',description="Refresh your active and sold auctions, even when the list is empty."}
     end
@@ -252,8 +255,13 @@ local function refreshView(context)
     return false
 end
 function A.RefreshCurrentList()
-    if not M:Ready() then return false end
     local context,reason=A.ListRefreshContext()
+    if context and context.kind=='sales' then
+        if InCombatLockdown() or M:Busy() or M.pending or A.Scanner:Busy() or A.cancelUndercutBatch or A.accountJob then return false end
+        A.accountCache,A.sortedTables=nil,nil;A.suite.offset=0
+        A.RefreshSuite();return true
+    end
+    if not M:Ready() then return false end
     if not context then M:Status(reason);return false end
     if context.kind=='owned' or context.kind=='offers' or context.kind=='item' then return refreshView(context) end
     if context.kind=='selling' then
@@ -281,6 +289,8 @@ function A.UpdateEntireMarket()
 end
 function A.UpdateListRefreshButton()
     local f=A.suite;if not f or not f.refreshList then return end
-    local ready=A.ahOpen and not InCombatLockdown() and not M:Busy() and not M.pending and not A.Scanner:Busy() and not A.cancelUndercutBatch
-    f.refreshList:Show();f.refreshList:SetEnabled(ready and A.ListRefreshContext()~=nil or false)
+    local context=A.ListRefreshContext()
+    local localSales=context and context.kind=='sales'
+    local ready=(A.ahOpen or localSales) and not InCombatLockdown() and not M:Busy() and not M.pending and not A.Scanner:Busy() and not A.cancelUndercutBatch
+    f.refreshList:Show();f.refreshList:SetEnabled(ready and context~=nil and (not localSales or not A.accountJob) or false)
 end

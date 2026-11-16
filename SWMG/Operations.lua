@@ -147,7 +147,7 @@ function A.SortTableRows(tab, rows)
     local cache = A.sortedTables[tab]
     -- Saved catalogue results are replaced when a search completes. Live
     -- offers and editable shopping lists still sort from their current values.
-    local reusable = tab == "Scan" or tab == "History" or tab=="VendorFlips" or tab=="Crafting" or tab=="FavorRecipes" or tab=="Performance" or tab == "Shopping" and A.Market.view=="savedCatalogue"
+    local reusable = tab == "SaleHistory" or tab == "Scan" or tab == "History" or tab=="VendorFlips" or tab=="Crafting" or tab=="FavorRecipes" or tab=="Performance" or tab == "Shopping" and A.Market.view=="savedCatalogue"
         or tab=="Deals" and A.DealMode()=="Vendor bargains"
     if reusable and cache and cache.source == rows and cache.count == #rows and cache.field == order.field
         and cache.descending == order.descending and cache.revision == revision then return cache.rows end

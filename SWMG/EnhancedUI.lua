@@ -529,7 +529,7 @@ function A.BuildEnhancedUI(f, columns)
         heading:SetScript("OnClick", function()
             local fourth = {Scan = "coverage", Materials = "cap", Shopping = M.view == "offers" and "total" or "maximum",
                 Selling = "seen", ["My Auctions"] = "competitor", History = "low", Deals = "discount", Crafting = "profit", Ledger = "profit",
-                Workbench = "profit", Performance = "profit", VendorFlips="profit"}
+                Workbench = "profit", Performance = "profit", VendorFlips="profit", SaleHistory="proceeds"}
             local fifth = {Materials = "price", Selling = "commodity", ["My Auctions"] = "check", Deals = "rule", Crafting = "status",
                 Workbench = "status", Performance = "status", VendorFlips="status"}
             local fields = {"name", "quantity", f.tab == "Crafting" and "cost" or "price", fourth[f.tab] or "price", fifth[f.tab] or "seen"}
@@ -796,11 +796,14 @@ function A.BuildSettingsUI(f)
         entries[#entries+1]={text="Load complete scan",disabled=busy,action=function()
             if scanOptionsBusy() then return end
             if A.LoadScan() then
-                f.settingsStatus:SetText("Last complete saved scan selected. Browse saved prices in Shopping or snapshots in More > History.")
+                f.settingsStatus:SetText("Last complete saved scan selected. Browse saved prices in Shopping or snapshots in Settings > Scan options > Market history.")
             else
                 f.settingsStatus:SetText("No compatible complete scan saved for this character, or a task is busy.")
             end
             A.RefreshSuite()
+        end}
+        entries[#entries+1]={text="Market history / Scan log",disabled=busy,action=function()
+            if not scanOptionsBusy() then A.OpenSuite("History") end
         end}
         A.ToggleActionMenu(p,f.scanMode,entries,"ForeverScanChoices")
     end)

@@ -22,7 +22,7 @@ function A.AccountReport(days,selection)
     if cache and cache.days==days and cache.selection==selection and cache.signature==sig then return cache end
     local job=A.accountJob
     if not job or job.days~=days or job.selection~=selection or job.signature~=sig then
-        local stamp=time();local result={days=days,selection=selection,signature=sig,characters=sources,transactions={},totals=A.NewProfitReport(days,stamp)}
+        local stamp=time();local result={days=days,selection=selection,signature=sig,characters=sources,transactions={},saleHistoryRows={},totals=A.NewProfitReport(days,stamp)}
         for _,r in ipairs(sources)do r.result=A.NewProfitReport(days,stamp) end
         A.accountJob={days=days,selection=selection,signature=sig,result=result,source=1,index=1}
     end
@@ -39,6 +39,11 @@ function A.AccountWork(budget)
             A.FinishProfitReport(job.result.totals)
             table.sort(job.result.ledgerRows or {},function(a,b)return a.seen>b.seen end)
             table.sort(job.result.salesRows or {},function(a,b)return a.profit>b.profit or a.profit==b.profit and a.groupKey<b.groupKey end)
+            table.sort(job.result.saleHistoryRows,function(a,b)
+                if a.seen~=b.seen then return a.seen>b.seen end
+                if a.accountScope~=b.accountScope then return a.accountScope<b.accountScope end
+                return (a.entry.id or 0)>(b.entry.id or 0)
+            end)
             job.result.salesGroups=nil
             A.accountCache,A.accountJob=job.result,nil;return
         end

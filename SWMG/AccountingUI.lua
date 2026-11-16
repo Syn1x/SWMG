@@ -37,6 +37,13 @@ function A.AddAccountingEntry(report,scope,e)
     local profit,complete=A.RealizedResult(e)
     report.ledgerRows[#report.ledgerRows+1]={key=e.key or A.BasicKey(0),name=e.kind..": "..(e.name or "Unknown item"),
         quantity=e.quantity,price=e.cash,profit=profit,seen=e.at,entry=e,link=e.link,accountScope=scope,status=e.source}
+    if e.kind=="Sale" then
+        local gross=e.proceeds and e.proceeds+(e.fee or 0)
+        report.saleHistoryRows=report.saleHistoryRows or {}
+        report.saleHistoryRows[#report.saleHistoryRows+1]={key=e.key or A.BasicKey(0),name=e.name or "Unknown item",
+            quantity=e.quantity,price=gross and e.quantity and e.quantity>0 and gross/e.quantity or nil,
+            proceeds=e.proceeds,gross=gross,profit=profit,seen=e.at,entry=e,link=e.link,accountScope=scope,workflow="saleHistory"}
+    end
     if e.kind~="Sale" and e.kind~="Expiration" and e.kind~="Cancellation" then return end
     local id=scope.."/"..(e.key and A.Key(e.key) or e.name or "?")
     local r=report.salesGroups[id]
@@ -60,6 +67,10 @@ function A.AccountingLedgerRows()
     if not r then return {},true end
     return r.ledgerRows or {},false
 end
+function A.SaleHistoryRows()
+    local r=A.AccountingReport()
+    return r and r.saleHistoryRows or {},not r
+end
 function A.AccountingSalesRows()
     local r=A.AccountingReport()
     return r and r.salesRows or {},not r
@@ -69,7 +80,7 @@ local function button(p,text,x,w,fn)
     b:SetText(text);b:SetScript("OnClick",fn);A.Style(b,"Button");A.MarkDropdown(b);return b
 end
 function A.RefreshAccountingNavigation()
-    local f=A.suite;local title=A.AccountingPages[f.tab];if not title then return end
+    local f=A.suite;local sales=f.tab=="SaleHistory";local title=sales and "Auction sales" or A.AccountingPages[f.tab];if not title then return end
     local p=f.panels[f.tab];local v=p.accounting
     if not v then
         v={};p.accounting=v
@@ -88,8 +99,16 @@ function A.RefreshAccountingNavigation()
         end)
     end
     local scope,days=A.AccountingFilters()
-    v.mode:SetText(title);v.scope:SetText(A.AccountScopeText(scope~="character" and scope or nil));v.range:SetText(A.RangeLabel(days))
+    v.mode:SetText(title);v.mode:SetShown(not sales)
+    v.scope:SetText(A.AccountScopeText(scope~="character" and scope or nil));v.range:SetText(A.RangeLabel(days))
     for _,b in pairs(v)do b:SetEnabled(not M.pending)end
+    if sales and not p.salesHint then
+        v.scope:ClearAllPoints();v.scope:SetPoint("TOPLEFT",20,-76)
+        v.range:ClearAllPoints();v.range:SetPoint("TOPLEFT",325,-76)
+        local hint=p:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall");p.salesHint=hint
+        hint:SetPoint("TOPLEFT",20,-119);hint:SetSize(620,36);hint:SetJustifyH("LEFT");hint:SetJustifyV("TOP")
+        hint:SetText("Settled auction sales. Recorded when auction mail is read.\nNet proceeds exclude the AH fee and returned deposit.");A.Style(hint,"Font")
+    end
     if f.tab=="ProfitLoss" then f.profitLoss.scope:Hide();f.profitLoss.range:Hide()
     elseif f.tab=="Accounts" then f.accountsUI.scope:Hide();f.accountsUI.range:Hide()
     elseif f.tab=="Performance" then f.performanceRange:Hide()end

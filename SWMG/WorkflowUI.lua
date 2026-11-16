@@ -44,6 +44,10 @@ function A.WorkflowData(tab)
         return results and A.WorkbenchResults() or A.WorkbenchRows(), {"Bag item / result", "Qty", "Cost", "Est. profit", "Status"},
             results and "Recognized disenchant results appear here. Older entries may not contain output details."
                 or "Bag gear appears here with known purchase costs and DE estimates. Keep / protect marks an exact item variant."
+    elseif tab == "SaleHistory" then
+        local rows,pending=A.SaleHistoryRows()
+        return rows,{"Item sold","Qty","Unit sale","Net proceeds","Recorded"},pending and "Preparing auction sales..."
+            or "No recorded auction sales in this range.\nOpen your mailbox to import settled sales, or choose a longer range."
     elseif tab == "Performance" then return A.AccountingSalesRows(), {"Item", "Sold", "Net proceeds", "Known profit", "Cost coverage"}, "No recorded auction outcomes in this range.\nCollect auction mail or choose a longer range; a market scan is not needed."
     end
 end
@@ -67,6 +71,14 @@ function A.WorkflowDetails(row, pane)
             .. "\nCollected materials valued at: " .. money(e.actualNet))
         pane.stats:SetText("Recorded " .. date("%m/%d %H:%M", e.at) .. "\nMaterials are not realized gold until sold.")
         pane.context:SetText(e.outputs and outputsText(e.outputs, 3) or "This older entry did not record its material breakdown.")
+    elseif row.workflow == "saleHistory" then
+        local e=row.entry
+        pane.summary:SetText(row.quantity.." sold | Unit sale: "..money(row.price).."\nSale total: "..money(row.gross)
+            .." | Net proceeds: "..money(row.proceeds))
+        pane.stats:SetText("AH fee: "..money(e.fee,"cost").." | Deposit returned: "..money(e.refund)
+            .."\nCost basis: "..money(e.cost,"cost").." | Realized profit: "..money(row.profit,"profit"))
+        pane.context:SetText(A.CharacterLabel(row.accountScope).."\nRecorded "..date("%m/%d/%Y %H:%M",row.seen)
+            .."\nImported from settled auction mail; the sale may have occurred earlier.")
     elseif row.workflow == "performance" then
         pane.summary:SetText(row.sales .. " settled sales | " .. row.quantity .. " units sold\nNet proceeds: " .. money(row.price) .. " | Known profit: " .. money(row.profit,"profit"))
         pane.stats:SetText("Actual fees: " .. money(row.fee,"cost") .. " | Lost deposits: " .. money(row.lost,"cost")

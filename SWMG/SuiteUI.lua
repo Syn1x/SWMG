@@ -9,6 +9,7 @@ local pageHelp = {
     ["My Auctions"]="Refresh list above loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nEqual prices are not undercuts. Commodity prices are verified against your own live listings. Cancel all undercut reviews the freshly checked undercuts together. Start cancelling sends the first; Cancel next handles the rest from one button, with one click per auction. Stop ends the batch. Tied, protected, sold and unchecked auctions are excluded. Cancellations lose the deposit. Collect mail before reposting.",
     Disenchant="Select a result and click Check prices to load its live price here. Buy now purchases that checked auction without a popup. An exact auction stays exact; saved possibilities use the cheapest available auction with the selected quantity. Use View listings to compare offers in Shopping.\n\nRecalculate uses saved prices. Refresh DE gear collects weapon/armor prices in pages and reuses saved materials. Options > Verify candidates runs slower, detailed gear and material searches. Options also contains advanced filters, Use latest scan and Bag workbench. Starting asks may be bids.\n\nMinimum profit accepts gold, silver and copper. Fee and buffer reduce the estimated DE value; the live buyout must still meet your profit, return and cost filters.",
     Materials="A price cap lowers a known material price used in valuation; it cannot fill a missing price. Set 0 to remove a cap. Prices are asking prices, not guaranteed proceeds.",
+    SaleHistory="Your settled auction sales, newest first. Use the character and date filters to view up to 90 days of records. Unit sale is the gross price per item; net proceeds subtract the AH fee and exclude returned deposits. Select a sale for its costs and realized profit. Unknown costs stay unknown.\n\nSales are imported when auction mail is read. Recorded time is the import time, not necessarily when the buyer purchased. New records update automatically; Refresh list reloads local records without an AH query. Market price history and Scan log are under Settings > Scan options > Market history, and charts remain in item details.",
     History="Select an item for its chart. Unit asks and catalogue starting asks are kept separate. The scan log preserves complete, partial and interrupted scans for 90 days. WoW saves to disk on reload or logout.",
     Deals="Vendor bargains compares saved auction asks with the item's vendor sell value. Profit per item = vendor value minus purchase price; there is no AH selling fee. Starting asks may be bids, and stock is total observed supply. View listings filters current buyouts below vendor value; Buy now purchases the selected live offer without a popup. Collect purchases from mail, then sell to a vendor.\n\nThe dropdown also offers Saved searches, which compare asks with observed median prices. Vendor -> AH covers buying from NPCs for auction resale.",
     Crafting="Compare every matching craft using saved market prices. All margins includes losses and unknown prices; scroll the list or use the page arrows. Profitable applies your optional minimum. Options > This character shows your learned recipes; All recipes includes the built-in catalogue and imported alts. Level / skill, search and profession filters still apply.\n\nRefresh list checks outputs and ingredients for recipes matching the current filters, including offscreen rows. Choose All margins to include losses. The adjacent Update market button refreshes the whole AH. Grouped item lookups are used where supported; prices are shared with the other pages. Catalogue prices are estimates and some starting asks may be bids; Check prices verifies one recipe against current listings. Opening a profession or learning a recipe updates your known recipes automatically. Options > Import profession can retry. Live checks are optional.\n\nEstimates include the configured AH fee, but exclude crafter fees, lost deposits and sale-speed assumptions. Tools, skill and cooldown requirements still apply.",
@@ -91,7 +92,7 @@ local function copper(field)
 end
 local function money(v) return v and A.Money(v) or "--" end
 local priceRoles = {Shopping="cost", Deals="cost", Crafting="cost", Ledger="profit", VendorFlips="cost", Workbench="cost"}
-local extraRoles = {Materials="cost", Shopping="cost", ["My Auctions"]="value", Crafting="profit", Ledger="profit", VendorFlips="profit", Workbench="profit", Performance="profit", History="value"}
+local extraRoles = {Materials="cost", Shopping="cost", ["My Auctions"]="value", Crafting="profit", Ledger="profit", VendorFlips="profit", Workbench="profit", Performance="profit", History="value", SaleHistory="value"}
 local function gold(v) return v and string.format("%.4f", v / 10000) or "" end
 local function age(stamp)
     if not stamp then return "Not checked" end
@@ -282,7 +283,7 @@ function A.EnsureSuitePage(page)
     for _,build in ipairs(f.pageBuilders[page] or {}) do build() end
     f.builtPages[page]=true
 end
-local tableFooters={History=614,VendorFlips=614,Scan=580,Materials=495,Deals=495,
+local tableFooters={SaleHistory=614,History=614,VendorFlips=614,Scan=580,Materials=495,Deals=495,
     Workbench=495,Performance=495,["My Auctions"]=548}
 function A.SuiteTableFooter(f)
     local extra=A.IsSuiteTablePage(f.tab) and A.CanvasExtraHeight(f) or 0
@@ -353,7 +354,7 @@ function A.BuildSuite()
         local active=A.WorkflowParents[f.tab] or f.tab
         for _,name in ipairs({"History","Deals","Ledger"}) do
             local target=name
-            items[#items+1]={text=name=="Ledger" and "Accounting" or name,selected=active==name,action=function() selectTab(target=="Ledger" and A.LastAccountingPage() or target=="Deals" and A.LastDealsPage() or target) end}
+            items[#items+1]={text=name=="Ledger" and "Accounting" or name,selected=active==name and (name~="History" or f.tab=="SaleHistory"),action=function() selectTab(target=="History" and "SaleHistory" or target=="Ledger" and A.LastAccountingPage() or target=="Deals" and A.LastDealsPage() or target) end}
         end
         A.ToggleActionMenu(f,f.moreTabs,items,"ForeverAuctionMoreMenu")
     end,76)
@@ -391,6 +392,7 @@ function A.BuildSuite()
     f.refreshList:SetScript("OnClick",A.RefreshCurrentList)
     A.HelpTip(f.refreshList,"Refresh list",function()
         local context,reason=A.ListRefreshContext()
+        if context and context.kind=="sales" then return context.description.." Reapply the selected sort and return to the top. Available away from the auction house." end
         return (context and context.description or "Refresh filtered items and their related materials, including offscreen rows.")
             .." When finished, reapply this page's selected sort and return to the top. Prices are shared across pages. Requires an open auction house."
             ..(not context and ("\n\n"..reason) or "")
@@ -769,7 +771,7 @@ function A.RefreshSuite()
         return
     end
     local inline=f.inlineStatus
-    f.status:SetShown(not A.AccountingPages[f.tab] and f.tab ~= "Disenchant" and f.tab ~= "Crafting" and f.tab~="Selling"
+    f.status:SetShown(not A.AccountingPages[f.tab] and f.tab~="SaleHistory" and f.tab ~= "Disenchant" and f.tab ~= "Crafting" and f.tab~="Selling"
         and (f.tab~="Scan" or inline and inline.tab=="Scan" and not A.Scanner:Busy()))
     A.UpdateText(f.status,A.TradeProgressText(f.tab,f.tab == "Scan" and (inline and inline.tab=="Scan" and inline.text or A.status or "Saved market prices") or M.status or ""))
     if f.tab == "Disenchant" then A.RefreshProfessionNavigation(f.deNavigation,"Disenchant"); A.Refresh(); return end
@@ -823,7 +825,7 @@ function A.RefreshSuite()
     end
     f.data = f.tab=="Scan" and data or A.SortTableRows and A.SortTableRows(f.tab, data or {}) or data or {}
     A.RestoreListSelection(f,f.data,scanPending or f.tab=="Crafting" and f.craftPreparing
-        or f.tab=="History" and f.historyPreparing or (f.tab=="Ledger" or f.tab=="Performance") and A.accountJob~=nil)
+        or f.tab=="History" and f.historyPreparing or (f.tab=="Ledger" or f.tab=="Performance" or f.tab=="SaleHistory") and A.accountJob~=nil)
     A.UpdateListRefreshButton()
     if (f.tab == "Crafting" or f.tab=="VendorFlips") and f.selected then
         local selected
@@ -839,7 +841,7 @@ function A.RefreshSuite()
             or f.tab == "Crafting" and i == 5 and (A.RecipeDiscovery() and "cost" or "profit")
         if role then text = A.ValueText(text, role == "profit" and "positive" or role, true) end
         A.UpdateText(f.headers[i],text)
-        local fourthNumeric=f.tab=="Crafting" or f.tab=="VendorFlips" or f.tab=="Shopping" or f.tab=="Materials" or f.tab=="Deals" or f.tab=="Ledger" or f.tab=="My Auctions" or f.tab=="History"
+        local fourthNumeric=f.tab=="Crafting" or f.tab=="VendorFlips" or f.tab=="Shopping" or f.tab=="Materials" or f.tab=="Deals" or f.tab=="Ledger" or f.tab=="My Auctions" or f.tab=="History" or f.tab=="SaleHistory"
         local numeric=i==2 or i==3 or i==4 and fourthNumeric or i==5 and (f.tab=="Crafting" or f.tab=="VendorFlips")
         if f.tableAlignTab~=f.tab then
             f.headers[i]:SetJustifyH(numeric and "RIGHT" or "LEFT")
@@ -874,6 +876,7 @@ function A.RefreshSuite()
                 else extra,status=string.format("%.1f%% below", r.discount),r.rule end
             elseif f.tab == "Crafting" then extra, status = money(r.profit), r.roi and string.format("%.1f%%", r.roi) or r.status
             elseif f.tab == "Ledger" then extra, status = money(r.profit), date("%m/%d %H:%M", r.seen)
+            elseif f.tab=="SaleHistory" then extra,status=money(r.proceeds),date("%m/%d %H:%M",r.seen)
             elseif r.workflow then extra, status = money(r.profit), r.status
             else
                 extra, status = money(r.low) .. " - " .. money(r.high), age(r.seen)
@@ -898,7 +901,8 @@ function A.RefreshSuite()
                 if f.tab == "Scan" and not r.checked then price = r.browsePrice end
                 local role = priceRoles[f.tab] or "value"
                 values[3] = role == "profit" and A.ProfitText(values[3],price) or A.ValueText(values[3],role,price)
-                if f.tab == "Ledger" or r.workflow then
+                if f.tab=="SaleHistory" then values[4]=A.MoneyText(r.proceeds)
+                elseif f.tab == "Ledger" or r.workflow then
                     values[4] = A.ProfitText(extra,r.profit)
                     if r.workflow == "performance" and (r.unknown or 0) > 0
                         or (r.workflow == "bags" or r.workflow == "deResult") and r.price == nil then

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.148-alpha
+
+- Make More > History show individual auction sales, newest first, with quantity, gross unit price, net proceeds and recorded time.
+- Add character/date filters and sale details with fees, returned deposits, cost basis and realized profit. Import sales from settled auction mail; keep missing costs unknown and exclude non-sale transactions.
+- Reuse the budgeted accounting cache and update from newly recorded sales. Refresh list reloads sale records locally, including away from the AH; lists grow with the window.
+- Keep item price charts and all retained market data. Move the market-history list and scan log to Settings > Scan options > Market history / Scan log.
+
 ## 0.9.147-alpha
 
 - Move contextual Help immediately left of Dock in the floating title bar, and beside Pop out when docked.
