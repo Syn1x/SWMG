@@ -228,8 +228,10 @@ function A.CancelNextUndercut()
     local q=A.cancelUndercutBatch
     if not q or not q.approved then return A.PrepareCancelUndercuts()end
     if not M:Ready(true)then return end
-    if (AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady())
-        or q.lastSent and GetTime()-q.lastSent<.8 then
+    local ready=AH.IsThrottledMessageSystemReady
+    -- A confirmed request and the native ready signal permit the next click.
+    -- Keep a conservative interval only for clients without that signal.
+    if (ready and not ready()) or (not ready and q.lastSent and GetTime()-q.lastSent<.8) then
         A.TradeProgressStage(q,"Ready for next click","Server busy. Nothing sent; click Cancel next again when ready.")
         M:Status("Server busy. Nothing sent; click Cancel next again when ready.");return
     end

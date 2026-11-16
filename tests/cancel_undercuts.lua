@@ -179,8 +179,8 @@ end)
 test('undercut batch serializes requests and preserves next position while throttled',function()
     fixture(2,function(w)
         start();click(A.CancelNextUndercut);eq(#w.sent,1)
-        w.ack(1);click(A.CancelNextUndercut);eq(#w.sent,1)
-        T.advance(1);T.scan.ready(false);click(A.CancelNextUndercut);eq(#w.sent,1)
+        w.ack(1);T.scan.ready(false);click(A.CancelNextUndercut);eq(#w.sent,1)
+        T.advance(1);click(A.CancelNextUndercut);eq(#w.sent,1)
         T.scan.ready(true);T.tick(1);eq(#w.sent,1);click(A.CancelNextUndercut);eq(#w.sent,2)
     end)
 end)
@@ -519,11 +519,13 @@ test('cancellation receipts update the list before an optional chat observer can
     end
 end)
 
-test('a disappeared owned row alone never confirms a cancellation and late notices cannot revive a timeout',function()
+test('owned updates cannot confirm an unsent review and late notices cannot revive a timeout',function()
     fixture(1,function(w)removalNotices(function(notify,chat)
-        M:PrepareCancel(M.owned[1]);click(A.suite.review.confirm.scripts.OnClick)
-        w.live={};T.event('OWNED_AUCTIONS_UPDATED');check(M.pending);eq(#A.FeatureState().ledger,0)
+        M:PrepareCancel(M.owned[1]);local live=w.live
+        w.live={};T.event('OWNED_AUCTIONS_UPDATED');check(M.pending);eq(#w.sent,0)
+        w.live=live;click(A.suite.review.confirm.scripts.OnClick)
         T.tick(16);check(not M.pending);eq(#A.FeatureState().ledger,0)
+        w.live={};T.event('OWNED_AUCTIONS_UPDATED')
         notify();chat();eq(#A.FeatureState().ledger,0);eq(M.lastTradeCall.state,'Not confirmed')
         eq(#w.sent,1)
     end)end)
@@ -576,10 +578,10 @@ test('single cancellation without a receipt verifies disappearance and updates t
     fixture(2,function(w)
         local source,other=M.owned,M.owned[2]
         A.SelectItemRow(M.owned[1]);M:PrepareCancel(M.owned[1]);click(A.suite.review.confirm.scripts.OnClick)
-        local p=M.pending;removeLive(w,1)
-        -- An unrelated cache update before our query is not proof of its result.
+        local p=M.pending
+        -- An update still containing the target cannot confirm its removal.
         T.event('OWNED_AUCTIONS_UPDATED');eq(M.pending,p);eq(ownedQueries(),0)
-        verifyOwned()
+        removeLive(w,1);verifyOwned()
         eq(ownedQueries(),1);eq(#w.sent,1);check(not M.pending and not M:Busy())
         eq(M.owned,source);eq(#M.owned,1);eq(M.owned[1],other);check(not A.suite.selected)
         eq(#A.suite.data,1);check(A.suite.updateMarket.enabled)
@@ -817,5 +819,83 @@ test('cancelled-list suppression still works if the optional stock observer fail
         local ok,why=pcall(T.event,'AUCTION_CANCELED',1);A.ForgetAuctionStock=old;check(ok,why)
         check(M:IsCancelledAuction(1));M:LoadOwned(false,true);T.tick(1);T.event('OWNED_AUCTIONS_UPDATED')
         eq(#A.suite.data,1);eq(A.suite.data[1].auctionID,2)
+    end)
+end)
+
+
+test('native owned removal completes a single cancellation immediately without a verification query',function()
+    withSounds(function(sounds)fixture(2,function(w)
+        A.SelectItemRow(M.owned[1]);M:PrepareCancel(M.owned[1])
+        click(A.suite.review.confirm.scripts.OnClick);local p=M.pending;local at=GetTime()
+        removeLive(w,1);T.event('OWNED_AUCTIONS_UPDATED')
+        check(not M.pending,'Native removal was ignored until the delayed verification query')
+        eq(GetTime(),at);eq(ownedQueries(),0);eq(#w.sent,1)
+        eq(#M.owned,1);eq(#A.suite.data,1);check(not A.suite.selected)
+        eq(#sounds,1);check(p.removalVerified);eq(#A.FeatureState().ledger,0)
+        T.event('OWNED_AUCTIONS_UPDATED');w.ack(1);T.tick(3)
+        eq(#sounds,1);eq(ownedQueries(),0);eq(#w.sent,1)
+    end)end)
+end)
+
+test('native owned updates release every batch step without waiting or accepting a late previous receipt',function()
+    fixture(3,function(w)
+        start();local batch=A.cancelUndercutBatch
+        for id=1,3 do
+            local p=M.pending
+            T.event('OWNED_AUCTIONS_UPDATED');eq(M.pending,p)
+            if id>1 then T.event('AUCTION_CANCELED',0);eq(M.pending,p)end
+            removeLive(w,id);T.event('OWNED_AUCTIONS_UPDATED')
+            check(not M.pending,'Batch removal waited for the fallback query')
+            eq(batch.confirmed,id);eq(batch.verifiedRemovals,id)
+            eq(#M.owned,3-id);eq(#w.sent,id);eq(ownedQueries(),0)
+            if id<3 then
+                check(A.suite.cancelUndercuts.enabled)
+                T.advance(.1);click(A.CancelNextUndercut)
+            end
+        end
+        check(not A.cancelUndercutBatch);eq(#A.FeatureState().ledger,0)
+    end)
+end)
+
+test('synchronous owned removal during CancelAuction cannot be overwritten with waiting status',function()
+    fixture(1,function(w)
+        local cancel=AH.CancelAuction
+        AH.CancelAuction=function(id)
+            cancel(id);removeLive(w,id);T.event('OWNED_AUCTIONS_UPDATED')
+        end
+        start()
+        check(not M.pending and not A.cancelUndercutBatch)
+        eq(M.lastTradeCall.state,'Removal verified');eq(#M.owned,0)
+        eq(ownedQueries(),0);eq(#w.sent,1)
+        check(not M.status:find('Waiting for server',1,true))
+    end)
+end)
+
+test('native incomplete or unrelated owned updates never remove the submitted auction',function()
+    fixture(2,function(w)
+        start();local p=M.pending;local target=w.live[1]
+        removeLive(w,2);T.event('OWNED_AUCTIONS_UPDATED');eq(M.pending,p)
+        removeLive(w,1);w.full=false
+        T.event('OWNED_AUCTIONS_UPDATED');eq(M.pending,p)
+        w.full=true;w.live={{}}
+        T.event('OWNED_AUCTIONS_UPDATED');eq(M.pending,p)
+        w.live={target};T.event('OWNED_AUCTIONS_UPDATED');eq(M.pending,p)
+        eq(#M.owned,2);eq(#w.sent,1);eq(ownedQueries(),0)
+        w.live={};T.event('OWNED_AUCTIONS_UPDATED');check(not M.pending)
+        eq(#M.owned,1);eq(M.owned[1].auctionID,2);eq(ownedQueries(),0)
+    end)
+end)
+
+
+test('batch cancellation keeps conservative pacing only when the client has no readiness API',function()
+    fixture(2,function(w)
+        local ready=AH.IsThrottledMessageSystemReady
+        AH.IsThrottledMessageSystemReady=nil
+        local ok,why=pcall(function()
+            start();w.ack(1);click(A.CancelNextUndercut);eq(#w.sent,1)
+            T.advance(.9);click(A.CancelNextUndercut);eq(#w.sent,2);w.ack(2)
+            check(not M.pending and not A.cancelUndercutBatch)
+        end)
+        AH.IsThrottledMessageSystemReady=ready;check(ok,why)
     end)
 end)

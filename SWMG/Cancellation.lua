@@ -30,7 +30,10 @@ end
 function M:CancelOwnedUpdate()
     local p=self.pending
     local v=p and p.cancelVerification
-    if not submitted(p) or not A.ahOpen or not v or not v.waiting
+    -- Confirm() checked this exact auction in the live owned cache before
+    -- submitting. Accept its removal on any complete native update; waiting
+    -- for our fallback query adds two seconds after the server already replied.
+    if not submitted(p) or not A.ahOpen
         or not AH.HasFullOwnedAuctionResults or not AH.HasFullOwnedAuctionResults() then return end
     local n=AH.GetNumOwnedAuctions()
     if type(n)~="number" or n<0 or n~=math.floor(n) then return end
@@ -41,7 +44,7 @@ function M:CancelOwnedUpdate()
         if not row or not row.auctionID then return end
         if row.auctionID==p.row.auctionID then target=row end
     end
-    v.waiting=false
+    if v then v.waiting=false end
     if target then
         if target.status==1 then
             for _,row in ipairs(self.owned)do if row.auctionID==target.auctionID then row.sold,row.check,row.undercut=true,"Sold",false end end

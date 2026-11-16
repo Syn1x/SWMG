@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.139-alpha
+
+- Update cancelled auctions and enable the next batch action as soon as the native owned-auction list confirms removal, without waiting for the two-second fallback query.
+- Use the client's readiness signal for the next batch click instead of an additional fixed pause. Keep conservative pacing for clients without that signal.
+- Keep bounded fallback checks for missing updates, reject incomplete or unrelated results, and preserve one-click-per-cancellation, confirmation sounds and protection against late duplicate receipts.
+
 ## 0.9.138-alpha
 
 - Automatically close the popped-out SWMG window when the auction house closes. Preserve pop-out mode, position, size, current page and entered values for automatic reopening on the next visit.
