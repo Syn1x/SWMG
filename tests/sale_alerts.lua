@@ -54,7 +54,7 @@ test("duplicate modern and system sale events are paired in either order", funct
         modern(); legacy(); eq(#messages, 1)
         legacy(); modern(); eq(#messages, 2)
         modern(); modern(); legacy(); legacy(); eq(#messages, 4)
-        eq(#A.saleAlertReceipts, 0); eq(#T.calls(), 0)
+        eq(#A.saleAlertReceipts, 4); eq(#T.calls(), 0)
     end)
 end)
 test("multiple genuine same-item sales are never throttled as duplicates", function()
@@ -219,6 +219,79 @@ test("invalid saved sale chat preferences and missing chat APIs fall back to the
         A.SaveViewChoice("saleChatWindow", 3); GetChatWindowInfo = nil
         eq(#A.SaleChatChoices(), 1); modern(); eq(#messages, 2)
         eq(#T.calls(), 0)
+    end)
+end)
+
+
+local function formatted(value)
+    T.event("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",Enum.AuctionHouseNotification.AuctionSold,value or item)
+end
+
+test("formatted auction sales reach the chosen chat away from AH without queries or accounting changes",function()
+    chatFixture(function(messages,output)
+        A.SaveViewChoice('saleChatWindow',3);A.ahOpen=false
+        local revision,ledger=A.uiRevision,A.ledgerRevision
+        formatted();eq(#output[3],1);eq(#messages,0)
+        check(output[3][1]:find('Sold:|r '..item,1,true))
+        check(A.Market.ownedDirty);eq(A.Market.ownedDirty.scope,A.Market.scope)
+        eq(#T.calls(),0);eq(#A.FeatureState().ledger,0)
+        eq(A.uiRevision,revision);eq(A.ledgerRevision,ledger)
+    end)
+end)
+
+test("plain formatted and system sale duplicates print once in every arrival order",function()
+    local orders={{modern,formatted,legacy},{modern,legacy,formatted},{formatted,modern,legacy},
+        {formatted,legacy,modern},{legacy,modern,formatted},{legacy,formatted,modern}}
+    for _,order in ipairs(orders)do fixture(function(messages)
+        for _,send in ipairs(order)do send()end;eq(#messages,1)
+        for _,send in ipairs(order)do send()end;eq(#messages,2)
+        eq(#T.calls(),0);eq(#A.FeatureState().ledger,0)
+    end)end
+end)
+
+test("multiple formatted sales of the same item are retained while all companion notices are paired",function()
+    fixture(function(messages)
+        for _=1,3 do formatted()end;eq(#messages,3)
+        for _=1,3 do modern()end;for _=1,3 do legacy()end;eq(#messages,3)
+        T.advance(3);formatted();eq(#messages,4);eq(#A.saleAlertReceipts,1)
+    end)
+end)
+
+test("formatted non-sales invalid payloads and disabled alerts never print a sale",function()
+    fixture(function(messages)
+        for _,kind in ipairs({1,2,3,5,999})do T.event('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION',kind,item)end
+        formatted('');formatted({});T.event('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION',4)
+        eq(#messages,0);check(not A.saleAlertReceipts)
+        A.options.saleAlerts=false;formatted();eq(#messages,0);check(not A.saleAlertReceipts)
+        check(A.Market.ownedDirty);eq(#T.calls(),0)
+    end)
+end)
+
+test("sale-chat menu test verifies the selected destination without fabricating a sale or changing preferences",function()
+    chatFixture(function(messages,output)
+        A.SaveViewChoice('saleChatWindow',3);A.OpenSuite('Settings')
+        local f=A.suite;local calls=#T.calls();A.Market.ownedDirty=nil
+        f.saleChatWindow.scripts.OnClick();T.choose('Send test message')
+        eq(#output[3],1);eq(#messages,0)
+        check(output[3][1]:find('Test:',1,true));check(not output[3][1]:find('Sold:',1,true))
+        check(f.settingsStatus:GetText():find('Test sent to Auctions (3)',1,true))
+        eq(A.ViewChoice('saleChatWindow'),3);check(A.Option('saleAlerts'))
+        check(not A.saleAlertReceipts and not A.Market.ownedDirty)
+        eq(#A.FeatureState().ledger,0);eq(#T.calls(),calls)
+        formatted();eq(#output[3],2)
+    end)
+end)
+
+test("sale-chat test uses the existing fallback and explains disabled alerts without enabling them",function()
+    chatFixture(function(messages,output,windows)
+        A.SaveViewChoice('saleChatWindow',3);A.options.saleAlerts=false
+        local status=A.TestSaleChat();eq(#output[3],1);eq(#messages,0)
+        check(status:find('OFF',1,true));check(output[3][1]:find('OFF',1,true))
+        eq(A.Option('saleAlerts'),false);eq(A.ViewChoice('saleChatWindow'),3)
+        windows[3].docked=0;status=A.TestSaleChat();eq(#messages,1)
+        check(status:find('selected tab unavailable',1,true));eq(#output[3],1)
+        formatted();eq(#messages,1);eq(#output[3],1)
+        eq(#T.calls(),0);eq(#A.FeatureState().ledger,0)
     end)
 end)
 

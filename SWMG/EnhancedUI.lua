@@ -761,13 +761,21 @@ function A.BuildSettingsUI(f)
     A.HelpTip(f.optionButtons.saleAlerts, "Auction sale chat alerts",
         "Prints a chat message when the server confirms a sale while you are online, even away from the auction house. Mail collection does not repeat alerts. Sale amounts and profit come from settled mail.")
     f.saleChatWindow = button(p, "", 555, -306, 490, function()
-        A.ChoiceMenu(p, f.saleChatWindow, A.SaleChatChoices(), A.ViewChoice("saleChatWindow", 0), function(id)
-            A.SaveViewChoice("saleChatWindow", id); A.RefreshSettings()
-        end, "ForeverSaleChatChoices")
+        local entries,current={},A.ViewChoice("saleChatWindow",0)
+        for _,choice in ipairs(A.SaleChatChoices()) do
+            local id=choice.value
+            entries[#entries+1]={text=choice.text,selected=id==current,action=function()
+                A.SaveViewChoice("saleChatWindow",id);A.RefreshSettings()
+            end}
+        end
+        entries[#entries+1]={text="Send test message",action=function()
+            f.settingsStatus:SetText(A.TestSaleChat())
+        end}
+        A.ToggleActionMenu(p,f.saleChatWindow,entries,"ForeverSaleChatChoices")
     end)
     A.MarkDropdown(f.saleChatWindow, true)
     A.HelpTip(f.saleChatWindow, function() return "Sale alerts: " .. select(2, A.SaleChatWindow()) end,
-        "Choose an existing chat window for sale alerts. Saved per character. If that tab is closed, alerts use the default chat window. Other SWMG messages keep their usual destination.")
+        "Choose an existing chat window for sale alerts. Send test message verifies delivery without waiting for a sale. Saved per character. If that tab is closed, alerts use the default chat window. Other SWMG messages keep their usual destination.")
     A.TextRole(label(p, "Market scans",25,-345,490,22),"heading")
     f.scanMode = button(p, A.Scanner:ModeLabel(A.scanMode), 555, -342, 490, function()
         local current=A.scanMode;if current=="summary" then current=nil end

@@ -43,6 +43,14 @@ function A.SaleChatWindow()
     return DEFAULT_CHAT_FRAME, "Default chat"
 end
 
+function A.TestSaleChat()
+    local frame,name=A.SaleChatWindow()
+    local enabled=A.Option("saleAlerts")
+    A.Print("|cff5fe3a1Test:|r Sale alert chat delivery is working."
+        ..(enabled and "" or " Auction sale alerts are currently OFF."),frame)
+    return "Test sent to "..name..(enabled and "." or ". Auction sale alerts are OFF.")
+end
+
 local saleFormat, salePattern
 local function saleFromSystem(message)
     local format = ERR_AUCTION_SOLD_S
@@ -61,7 +69,7 @@ local function saleFromSystem(message)
     return salePattern and message:match(salePattern)
 end
 function A.AuctionSaleAlert(event, arg, item)
-    if event == "AUCTION_HOUSE_SHOW_NOTIFICATION" then
+    if event == "AUCTION_HOUSE_SHOW_NOTIFICATION" or event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then
         local notifications = Enum and Enum.AuctionHouseNotification
         if not notifications or not notifications.AuctionSold or arg ~= notifications.AuctionSold then return end
     elseif event == "CHAT_MSG_SYSTEM" then
@@ -78,15 +86,16 @@ function A.AuctionSaleAlert(event, arg, item)
     for i = #receipts, 1, -1 do
         if now - receipts[i].at > 2 or now < receipts[i].at then table.remove(receipts, i) end
     end
-    -- Some clients emit both event forms for one sale. Pair only opposite
-    -- sources so two genuine sales of the same item still produce two alerts.
-    for i, receipt in ipairs(receipts) do
-        if receipt.name == name and receipt.event ~= event then
-            table.remove(receipts, i); return
+    -- A sale can arrive through plain, formatted and system notices. Match
+    -- each source once per receipt; another event from that same source is
+    -- another sale, even when the item name and timestamp are identical.
+    for _, receipt in ipairs(receipts) do
+        if receipt.name == name and not receipt.sources[event] then
+            receipt.sources[event]=true; return
         end
     end
     if #receipts >= 64 then table.remove(receipts, 1) end
-    receipts[#receipts + 1] = {name = name, event = event, at = now}
+    receipts[#receipts + 1] = {name = name, sources = {[event]=true}, at = now}
     A.Print("|cff5fe3a1Sold:|r " .. item, A.SaleChatWindow())
 end
 

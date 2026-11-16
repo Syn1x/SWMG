@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.145-alpha
+
+- Recognize formatted auction-sale notifications, fixing sales that never reached the selected chat window on Forever.
+- Deduplicate plain, formatted and system notices for one sale while retaining separate same-item sales.
+- Add Send test message inside the existing sale-chat dropdown to verify the destination immediately, including fallback and alerts-off feedback. No extra market queries or accounting changes.
+
 ## 0.9.144-alpha
 
 - Combine matching bag stacks into one Selling row showing total available stock, without double-counting the auction API count.
