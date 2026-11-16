@@ -1045,3 +1045,89 @@ test('mixed commodity price buckets do not make tied auctions cancellation candi
         check(not M.pending and not A.cancelUndercutBatch);check(M.status:find('unknown positions are skipped',1,true))
     end)
 end)
+
+
+local function startBoth()click(A.suite.cancelBoth.scripts.OnClick)end
+test('combined cancellation includes both categories once and skips ineligible listings',function()
+    fixture(11,function(w)
+        tied(M.owned[1]);tied(M.owned[3]);tied(M.owned[4]);tied(M.owned[11])
+        M.owned[3].itemsAhead=0;M.owned[4].itemsAhead=nil;M.owned[5].checked=time()-121
+        A.SetProtected(M.owned[6].key,true);M.owned[7].sold=true;w.live[7].status=1
+        M.owned[8].check,M.owned[8].undercut,M.owned[8].competitor='Lowest',false,1100
+        M.owned[9].check,M.owned[9].undercut,M.owned[9].competitor='No rivals',false,nil
+        M.owned[10].checked=nil;M.owned[#M.owned+1]=M.owned[2];A.RefreshSuite()
+        local f=A.suite;f.cancelBoth:Show();local old=AH.CancelAuction
+        AH.CancelAuction=function(id)
+            check(f.cancelBoth:IsShown() and f.cancelBoth.enabled,'Combined button changed before native submission')
+            check(not f.review:IsShown() and not f.reviewShade:IsShown());return old(id)
+        end
+        startBoth();local q=A.cancelUndercutBatch;eq(q.mode,'both');eq(#q.entries,3);eq(q.cost,150)
+        for i,id in ipairs({1,2,11})do
+            if i>1 then startBoth()end
+            eq(#w.sent,i);eq(w.sent[i],id);w.ack(id,0);T.event('AUCTION_CANCELED',0);T.tick(1)
+            eq(q.confirmed,i);eq(#w.sent,i)
+            if i<3 then
+                check(f.cancelBoth.enabled);check(not f.cancelTied.enabled and not f.cancelUndercuts.enabled)
+                eq(f.cancelBoth:GetText(),'Cancel next combined ('..(3-i)..')')
+            end
+        end
+        check(not M.pending and not A.cancelUndercutBatch);eq(#A.FeatureState().ledger,3)
+        eq(#T.calls(),3);check(M.status:find('Cancelled all 3 checked tied or undercut auctions',1,true))
+        eq(f.cancelBoth:GetText(),'Cancel all tied + undercut');check(f.cancelTied.enabled and f.cancelUndercuts.enabled and f.cancelBoth.enabled)
+    end)
+end)
+test('combined batches recheck tied positions before preparation approval and each next click',function()
+    for _,value in ipairs({0,false,30})do
+        for _,prepared in ipairs({true,false})do fixture(2,function(w)
+            tied(M.owned[2])
+            if prepared then click(A.PrepareCancelTiedUndercuts)else startBoth();w.ack(1)end
+            M.owned[prepared and 2 or 1].itemsAhead=value or nil;startBoth()
+            eq(#w.sent,prepared and 0 or 1);check(not M.pending and not A.cancelUndercutBatch)
+        end)end
+    end
+end)
+test('combined and single-category cancellation buttons never take over another active batch',function()
+    local starts={undercut=start,tied=startTied,both=startBoth}
+    for mode,begin in pairs(starts)do fixture(2,function(w)
+        if mode=='tied' then tied(M.owned[1]);tied(M.owned[2])elseif mode=='both' then tied(M.owned[2])end
+        begin();local p=M.pending;local q=A.cancelUndercutBatch
+        for other,action in pairs(starts)do if other~=mode then action();eq(M.pending,p);eq(#w.sent,1)end end
+        w.ack(1);eq(q.index,2)
+        for other,action in pairs(starts)do if other~=mode then action();eq(q.index,2);eq(#w.sent,1)end end
+        begin();eq(#w.sent,2);w.ack(2);check(not M.pending and not A.cancelUndercutBatch)
+    end)end
+end)
+test('combined cancellation waits through throttle and recovers from rejection without skipping an auction',function()
+    fixture(2,function(w)
+        tied(M.owned[2]);T.scan.ready(false);startBoth();eq(#w.sent,0)
+        check(A.suite.cancelBoth.enabled);check(not A.suite.cancelTied.enabled and not A.suite.cancelUndercuts.enabled)
+        check(M.status:find('Cancel all tied + undercut again',1,true));check(not A.suite.review:IsShown())
+        T.scan.ready(true);T.tick(1);eq(#w.sent,0);startBoth();eq(#w.sent,1);w.ack(1)
+        T.scan.ready(false);startBoth();eq(#w.sent,1);check(not M.pending)
+        T.scan.ready(true);startBoth();eq(#w.sent,2)
+        T.event('UI_ERROR_MESSAGE',1,ERR_AUCTION_DATABASE_ERROR)
+        check(not M.pending and not A.cancelUndercutBatch);eq(#A.FeatureState().ledger,1);eq(#M.owned,1)
+        check(A.suite.cancelBoth.enabled and A.suite.cancelTied.enabled and A.suite.cancelUndercuts.enabled)
+        T.tick(1);eq(#w.sent,2)
+    end)
+end)
+test('combined batches work with only one eligible category and respect total cancellation fees',function()
+    for _,mode in ipairs({'undercut','tied'})do fixture(1,function(w)
+        if mode=='tied' then tied(M.owned[1])end
+        w.money=49;startBoth();eq(#w.sent,0);check(not M.pending)
+        w.money=50;startBoth();eq(#w.sent,1);eq(A.cancelUndercutBatch.mode,'both');w.ack(1)
+        check(not M.pending and not A.cancelUndercutBatch);eq(#M.owned,0)
+    end)end
+end)
+test('empty combined batch stays inline without queries while stop preserves a sent receipt',function()
+    fixture(2,function(w)
+        tied(M.owned[1]);tied(M.owned[2]);M.owned[1].itemsAhead=0;M.owned[2].itemsAhead=nil
+        startBoth();eq(#w.sent,0);eq(#T.calls(),0);check(not M.pending and not A.cancelUndercutBatch)
+        check(M.status:find('No eligible tied or undercut',1,true));check(not A.suite.review:IsShown())
+    end)
+    fixture(2,function(w)
+        tied(M.owned[2]);startBoth();A.suite.stop.scripts.OnClick()
+        check(not A.cancelUndercutBatch);check(M.pending);w.ack(1);T.event('AUCTION_CANCELED',1)
+        eq(#A.FeatureState().ledger,1);T.tick(1);eq(#w.sent,1);check(not M.pending)
+    end)
+end)

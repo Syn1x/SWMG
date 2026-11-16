@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.154-alpha
+
+- Add Cancel all tied + undercut beside the separate Auctions cancellation buttons. Combine freshly checked undercuts and eligible ties in one batch, without a confirmation popup.
+- Keep front-of-line and unknown-position ties out of the combined batch, along with protected, sold and stale listings. Recheck tied positions and fees before each cancellation.
+- Continue from the same combined button after each confirmed cancellation, with the existing progress, sound, list updates and Stop control.
+
 ## 0.9.153-alpha
 
 - Add a sortable Items ahead column to Auctions, using the complete server-ordered results from Check undercuts. Count competing item quantities, excluding your own stock; hover a row for cheaper and same-price counts.
