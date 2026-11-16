@@ -287,6 +287,79 @@ test('First Aid expands its actual rows and counter while retaining the material
     eq(shownRows(v.rows),8);eq(#T.calls(),requests)
 end)
 
+
+local function auctionViewport(count)
+    reset()
+    for i=1,(count or 40)do
+        T.setupItem(90000+i,2,4,10)
+        M.owned[i]={auctionID=i,key=T.key(90000+i),name='Auction '..i,quantity=1,total=1000+i,price=1000+i,check='Lowest'}
+    end
+    open('My Auctions');A.SetSuiteDetached(true)
+    A.auctionFloat:SetSize(1096,716);A.RefreshSuite()
+    return A.suite,A.auctionFloat
+end
+test('expanded auction windows show all twelve listings instead of keeping eight rows',function()
+    local f,host=auctionViewport(12);eq(shownRows(f.rows),8)
+    local calls=#T.calls();host:SetSize(1096,1000)
+    check(f.visibleRows>8);eq(shownRows(f.rows),12);eq(f.rows[12].data.auctionID,12)
+    check(f.count:GetText():find('1-12 of 12',1,true));eq(#T.calls(),calls)
+end)
+
+
+test('auction list growth preserves selection moves cancel controls and reuses its row pool on shrink',function()
+    local f,host=auctionViewport()
+    f.rows[3].scripts.OnClick(f.rows[3]);local selected=f.selected
+    local requests=#T.calls();host:SetSize(1096,1000)
+    local extra=f.faCanvasHeight-660;local pool=#f.rows
+    eq(f.selected,selected);eq(f.cancel.point[3],-557-extra)
+    eq(f.previousPage.point[3],-436-extra);eq(f.detail.point[3],-475-extra)
+    check(199+f.visibleRows*28<-f.previousPage.point[3])
+    for _=1,30 do f.tablePanel.scripts.OnMouseWheel(f.tablePanel,-1)end
+    eq(f.offset,40-f.visibleRows);eq(f.rows[f.visibleRows].data.auctionID,40)
+    host:SetSize(1096,716);eq(f.visibleRows,8);eq(shownRows(f.rows),8);eq(f.selected,selected)
+    eq(f.cancel.point[3],-557);eq(#f.rows,pool)
+    host:SetSize(1096,1000);eq(#f.rows,pool);eq(f.selected,selected)
+    check(A.SetSuiteDetached(false));eq(f.visibleRows,8);eq(shownRows(f.rows),8)
+    eq(f.cancel.point[3],-557);eq(#T.calls(),requests)
+end)
+
+test('opening Shopping in an expanded window places new purchase controls beneath its extra rows',function()
+    local f,host=auctionViewport();host:SetSize(1096,1000)
+    A.OpenSuite('Shopping');M.rows={};M.view='offers'
+    for i=1,40 do M.rows[i]={key=T.key(90000+i),name='Item '..i,price=100,quantity=1,total=100}end
+    A.RefreshSuite();local extra=f.faCanvasHeight-660
+    check(f.visibleRows>8);eq(shownRows(f.rows),f.visibleRows)
+    eq(f.buy.point[3],-557-extra);eq(f.buyQty.point[3],-557-extra)
+    eq(f.maximum.point[3],-557-extra);eq(f.listCaption.point[3],-616-extra)
+    local row=f.rows[10];row.scripts.OnClick(row);local selected=f.selected
+    f.buyQty:SetText('7');f.maximum:SetText('1.2345');local calls=#T.calls()
+    host:SetSize(1096,716);eq(f.selected,selected);eq(f.buyQty:GetText(),'7');eq(f.maximum:GetText(),'1.2345')
+    eq(f.buy.point[3],-557);eq(shownRows(f.rows),8);eq(#T.calls(),calls)
+end)
+
+test('expanded Selling shows more bag items without moving or clearing the price editor',function()
+    local f,host=auctionViewport();host:SetSize(1096,1000)
+    A.OpenSuite('Selling');M.bags={}
+    for i=1,40 do M.bags[i]={key=T.key(90000+i),name='Bag '..i,quantity=2,bag=0,slot=i}end
+    A.RefreshSuite();check(f.visibleRows>8);eq(shownRows(f.rows),f.visibleRows)
+    local count=f.visibleRows;local extra=f.faCanvasHeight-660
+    eq(f.suggestUndercut.point[3],-633-extra)
+    f.sellQty:SetText('9');f.sellPrice:SetCopper(23456)
+    local x,y=f.sellOrder.point[2],f.sellOrder.point[3];local calls=#T.calls()
+    host:SetSize(1096,1005);eq(f.visibleRows,count);eq(f.sellOrder.point[2],x);eq(f.sellOrder.point[3],y)
+    host:SetSize(1096,716);eq(f.sellQty:GetText(),'9');eq(f.sellPrice:GetCopper(),23456)
+    eq(f.suggestUndercut.point[3],-633);eq(shownRows(f.rows),8);eq(#T.calls(),calls)
+end)
+
+test('shared list expansion keeps the same row pool across tabs and restores selected auction position',function()
+    local f,host=auctionViewport();host:SetSize(1096,1000)
+    f.offset=5;A.RefreshSuite();f.rows[4].scripts.OnClick(f.rows[4]);local id=f.selected.auctionID
+    local pool=#f.rows;local calls=#T.calls()
+    A.OpenSuite('Shopping');M.rows={};A.RefreshSuite();eq(#f.rows,pool)
+    A.OpenSuite('My Auctions');eq(#f.rows,pool);eq(f.offset,5);eq(f.selected.auctionID,id)
+    eq(shownRows(f.rows),f.visibleRows);eq(#T.calls(),calls)
+end)
+
 A.BuiltinRecipes=originalRecipes
 reset()
 CreateFrame, UIParent, AuctionHouseFrame, LibStub = originalCreate, originalParent, originalAH, originalLib

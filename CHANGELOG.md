@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.134-alpha
+
+- Show more rows when the floating Auctions, Shopping, Selling and other shared lists grow taller, instead of leaving them fixed at eight.
+- Move list navigation and bottom actions below the extra rows. Preserve selections, entered prices and scroll position while resizing, and reuse existing rows without new auction queries.
+
 ## 0.9.133-alpha
 
 - Keep material quotes and Approve & buy available when remainder price fields repaint. Programmatic text changes no longer count as manual price-limit edits or silently discard the quote.

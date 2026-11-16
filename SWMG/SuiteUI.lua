@@ -24,25 +24,25 @@ end
 local function compact(y) return y <= -540 and y + 112 or y end
 local function label(parent, text, x, y, width, height)
     local f = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f:SetPoint("TOPLEFT", x, compact(y)); f:SetSize(width, height or 24)
+    A.AnchorTableControl(f,parent,x,compact(y)); f:SetSize(width, height or 24)
     f:SetJustifyH("LEFT"); f:SetJustifyV("TOP"); f:SetText(text)
     return A.Style(f, "Font")
 end
 local function button(parent, text, x, y, width, fn)
     local f = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    f:SetPoint("TOPLEFT", x, compact(y)); f:SetSize(width, 25); f:SetText(text); f:SetScript("OnClick", fn)
+    A.AnchorTableControl(f,parent,x,compact(y)); f:SetSize(width, 25); f:SetText(text); f:SetScript("OnClick", fn)
     return A.Style(f, "Button")
 end
 local function input(parent, x, y, width, text)
     local f = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
-    f:SetPoint("TOPLEFT", x, compact(y)); f:SetSize(width, 25); f:SetAutoFocus(false); f:SetMaxLetters(100)
+    A.AnchorTableControl(f,parent,x,compact(y)); f:SetSize(width, 25); f:SetAutoFocus(false); f:SetMaxLetters(100)
     f:SetText(text or ""); f:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     f:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     return A.Style(f, "EditBox")
 end
 function A.CreateCoinInput(parent, x, y, value)
     local frame = CreateFrame("Frame", nil, parent)
-    frame:SetPoint("TOPLEFT", x, y); frame:SetSize(220, 25)
+    A.AnchorTableControl(frame,parent,x,y); frame:SetSize(220, 25)
     frame.fields = {}
     for i, coin in ipairs({{"g", 0, 70, 1, .82, .25}, {"s", 91, 43, .75, .8, .9}, {"c", 155, 43, .85, .55, .32}}) do
         local box = input(frame, coin[2], 0, coin[3], "")
@@ -272,6 +272,7 @@ function A.RegisterSuiteBuilder(f, page, build)
 end
 local customPages = {Home=true,Disenchant=true,Settings=true,Diagnostics=true,ProfitLoss=true,Profession=true,
     SellQueue=true,Profiles=true,Quality=true,Accounts=true,AccountExport=true,AccountTransfers=true,Repost=true}
+function A.IsSuiteTablePage(page) return page~=nil and not customPages[page] end
 function A.EnsureSuitePage(page)
     local f=A.suite; if not f then return end
     f.builtPages=f.builtPages or {}
@@ -281,14 +282,18 @@ function A.EnsureSuitePage(page)
     f.builtPages[page]=true
 end
 function A.SuitePageSize(f)
-    return f.tab=="Crafting" and math.min(80, PAGE+math.floor(A.CanvasExtraHeight(f)/28)) or PAGE
+    return A.IsSuiteTablePage(f.tab) and math.min(80, PAGE+math.floor(A.CanvasExtraHeight(f)/28)) or PAGE
 end
-function A.LayoutCraftingList(f)
+function A.LayoutSuiteTable(f)
     local count=A.SuitePageSize(f)
     f:EnsureRows(count);f.visibleRows=count
-    local extra=f.tab=="Crafting" and A.CanvasExtraHeight(f) or 0
-    if f.recipeLayoutExtra~=extra then
-        f.recipeLayoutExtra=extra
+    local extra=A.IsSuiteTablePage(f.tab) and A.CanvasExtraHeight(f) or 0
+    if f.tableLayoutExtra~=extra then
+        f.tableLayoutExtra=extra
+        for _,control in ipairs(f.tableFooterControls or {})do
+            control.widget:ClearAllPoints()
+            control.widget:SetPoint("TOPLEFT",control.x,control.y-extra)
+        end
         for _,cell in ipairs({{f.previousPage,20,-436},{f.nextPage,62,-436},{f.count,115,-443},{f.detail,24,-475}})do
             cell[1]:ClearAllPoints();cell[1]:SetPoint("TOPLEFT",cell[2],cell[3]-extra)
         end
@@ -321,6 +326,7 @@ function A.BuildSuite()
         end, widths[i])
         if f.secondaryTabs[name] or f.nestedTabs[name] then f.tabs[name]:Hide() else f.tabs[name]:Show();tabX = tabX + widths[i] end
         f.panels[name] = CreateFrame("Frame", nil, f)
+        if name~="Crafting" and A.IsSuiteTablePage(name) then f.panels[name].faTableOwner=f end
         f.panels[name]:SetAllPoints(f)
         f.panels[name]:Hide()
     end
@@ -336,6 +342,7 @@ function A.BuildSuite()
     f.moreTabs:Show()
     for name in pairs(A.WorkflowParents) do
         f.panels[name] = CreateFrame("Frame", nil, f)
+        if name~="Crafting" and A.IsSuiteTablePage(name) then f.panels[name].faTableOwner=f end
         f.panels[name]:SetAllPoints(f); f.panels[name]:Hide()
     end
     f.stop = button(f, "Stop", 652, -14, 60, function()
@@ -532,7 +539,7 @@ function A.BuildSuite()
     A.RegisterSuiteBuilder(f,"Selling",function()
     local p = f.panels.Selling
     f.sellAdvanced = CreateFrame("Frame", nil, p)
-    f.sellAdvanced:SetAllPoints(p); f.sellAdvanced:Hide()
+    f.sellAdvanced:SetAllPoints(p); f.sellAdvanced.faTableOwner=f; f.sellAdvanced:Hide()
     f.sellOrder=CreateFrame("Frame",nil,p);f.sellOrder:SetPoint("TOPLEFT",655,-244);f.sellOrder:SetSize(395,250)
     local order=f.sellOrder
     f.refreshBags = button(p, "Refresh bags", 20, -127, 130, function()
@@ -790,7 +797,7 @@ function A.RefreshSuite()
         for _, row in ipairs(f.data) do if A.SameRow(f.selected, row) then selected = row; break end end
         f.selected = selected
     end
-    local PAGE = A.LayoutCraftingList(f)
+    local PAGE = A.LayoutSuiteTable(f)
     f.offset = math.max(0, math.min(f.offset or 0, math.max(0, #f.data - PAGE)))
     f.previousPage:SetShown(#f.data > PAGE); f.nextPage:SetShown(#f.data > PAGE)
     f.previousPage:SetEnabled(f.offset > 0); f.nextPage:SetEnabled(f.offset + PAGE < #f.data)

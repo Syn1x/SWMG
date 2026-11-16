@@ -2,17 +2,17 @@ local _, A = ...
 local M = A.Market
 local function label(p, text, x, y, w, h)
     local f = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f:SetPoint("TOPLEFT", x, y); f:SetSize(w, h or 24); f:SetJustifyH("LEFT"); f:SetJustifyV("TOP"); f:SetText(text)
+    A.AnchorTableControl(f,p,x,y); f:SetSize(w, h or 24); f:SetJustifyH("LEFT"); f:SetJustifyV("TOP"); f:SetText(text)
     return A.Style(f, "Font")
 end
 local function button(p, text, x, y, w, fn)
     local f = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
-    f:SetPoint("TOPLEFT", x, y); f:SetSize(w, 25); f:SetText(text); f:SetScript("OnClick", fn)
+    A.AnchorTableControl(f,p,x,y); f:SetSize(w, 25); f:SetText(text); f:SetScript("OnClick", fn)
     return A.Style(f, "Button")
 end
 local function input(p, text, x, y, w)
     local f = CreateFrame("EditBox", nil, p, "InputBoxTemplate")
-    f:SetPoint("TOPLEFT", x, y); f:SetSize(w, 25); f:SetAutoFocus(false); f:SetText(text)
+    A.AnchorTableControl(f,p,x,y); f:SetSize(w, 25); f:SetAutoFocus(false); f:SetText(text)
     f:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     return A.Style(f, "EditBox")
 end

@@ -4,20 +4,20 @@ for child,parent in pairs({SellQueue="Selling",Profiles="Settings",Quality="Sett
 local gold={.93,.76,.39};local muted={.74,.77,.79};local green={.45,.88,.64}
 local function label(p,t,x,y,w,h,color)
     local f=p:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-    f:SetPoint("TOPLEFT",x,y);f:SetSize(w,h or 22);f:SetJustifyH("LEFT");f:SetJustifyV("TOP");f:SetText(t)
+    A.AnchorTableControl(f,p,x,y);f:SetSize(w,h or 22);f:SetJustifyH("LEFT");f:SetJustifyV("TOP");f:SetText(t)
     A.Style(f,"Font");if color then f:SetTextColor(unpack(color)) end;return f
 end
 local function button(p,t,x,y,w,fn)
-    local b=CreateFrame("Button",nil,p,"UIPanelButtonTemplate");b:SetPoint("TOPLEFT",x,y);b:SetSize(w,26);b:SetText(t);b:SetScript("OnClick",fn)
+    local b=CreateFrame("Button",nil,p,"UIPanelButtonTemplate");A.AnchorTableControl(b,p,x,y);b:SetSize(w,26);b:SetText(t);b:SetScript("OnClick",fn)
     return A.Style(b,"Button")
 end
 local function input(p,t,x,y,w,max)
-    local e=CreateFrame("EditBox",nil,p,"InputBoxTemplate");e:SetPoint("TOPLEFT",x,y);e:SetSize(w,26);e:SetAutoFocus(false);e:SetMaxLetters(max or 40);e:SetText(t or "")
+    local e=CreateFrame("EditBox",nil,p,"InputBoxTemplate");A.AnchorTableControl(e,p,x,y);e:SetSize(w,26);e:SetAutoFocus(false);e:SetMaxLetters(max or 40);e:SetText(t or "")
     e:SetScript("OnEscapePressed",function(self) self:ClearFocus() end);e:SetScript("OnEnterPressed",function(self)self:ClearFocus()end)
     return A.Style(e,"EditBox")
 end
 local function surface(p,x,y,w,h)
-    local f=CreateFrame("Button",nil,p);f:SetPoint("TOPLEFT",x,y);f:SetSize(w,h)
+    local f=CreateFrame("Button",nil,p);A.AnchorTableControl(f,p,x,y);f:SetSize(w,h)
     local bg=f:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints(f);bg:SetColorTexture(1,.9,.7,.035)
     f:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight","ADD")
     return f

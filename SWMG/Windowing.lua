@@ -51,12 +51,23 @@ end
 function A.CanvasExtraHeight(canvas)
     return math.max(0, (canvas and canvas.faCanvasHeight or BASE_H) - BASE_H)
 end
+-- Track only bottom controls of shared table pages. Their filters and
+-- right-hand item panels stay anchored while the list gains real rows.
+function A.AnchorTableControl(widget,parent,x,y)
+    local owner=parent.faTableOwner
+    if owner and y<=-428 then
+        owner.tableFooterControls=owner.tableFooterControls or {}
+        owner.tableFooterControls[#owner.tableFooterControls+1]={widget=widget,x=x,y=y}
+        y=y-A.CanvasExtraHeight(owner)
+    end
+    widget:SetPoint("TOPLEFT",x,y)
+end
 function A.SetCanvasHeight(canvas, height)
     if canvas.faCanvasHeight == height then return end
     canvas.faCanvasHeight = height; canvas:SetHeight(height)
-    A.ResizeRecipeLists(canvas)
+    A.ResizeWindowLists(canvas)
 end
-function A.ResizeRecipeLists(canvas)
+function A.ResizeWindowLists(canvas)
     if canvas.faResizingList then return end
     canvas.faResizingList = true
     if canvas == A.suite then
@@ -64,9 +75,9 @@ function A.ResizeRecipeLists(canvas)
         if v and canvas.panels and v:GetParent() == canvas.panels.Profession then
             A.SetCanvasHeight(v, canvas.faCanvasHeight or BASE_H)
         end
-        if canvas.tab == "Crafting" and canvas.rows and A.LayoutCraftingList then
+        if A.IsSuiteTablePage and A.IsSuiteTablePage(canvas.tab) and canvas.rows and A.LayoutSuiteTable then
             local previous = canvas.visibleRows
-            local count = A.LayoutCraftingList(canvas)
+            local count = A.LayoutSuiteTable(canvas)
             if previous ~= count and A.FrameVisible(canvas) then A.RefreshSuite() end
         end
     elseif canvas == A.professionPanel and canvas.fields and canvas.EnsureRows then

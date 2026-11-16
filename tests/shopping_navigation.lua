@@ -17,7 +17,8 @@ local function settle(id,commodity)T.tick();T.event(commodity and 'COMMODITY_SEA
 
 test('Shopping row navigation restores search sort scroll selection and entered values with Back',function()
     local f,id=view(false);local rows={}
-    for i=1,24 do
+    local total=math.max(24,A.SuitePageSize(f)+8)
+    for i=1,total do
         local key=T.key(100+i);T.setupItem(key.itemID,2,4,10);M:Remember(key,'Item '..i,100+i,1)
         rows[i]={key=key,name='Item '..i,price=100+i,quantity=1,savedEstimate=true}
     end
@@ -34,7 +35,7 @@ test('Shopping row navigation restores search sort scroll selection and entered 
     eq(#M.rows,1);eq(f.selected,nil);f.buyQty:SetText('9');f.maximum:SetText('9')
     A.FeatureState().sorts.Shopping={field='total',descending=false}
     f.shoppingBack.scripts.OnClick()
-    eq(M.view,'savedCatalogue');eq(#M.rows,24);eq(f.offset,8);eq(f.selected.key.itemID,id)
+    eq(M.view,'savedCatalogue');eq(#M.rows,total);eq(f.offset,8);eq(f.selected.key.itemID,id)
     eq(f.search:GetText(),'test query');eq(A.FeatureState().filters.shopping,'test query')
     eq(A.FeatureState().sorts.Shopping.field,'price');check(A.FeatureState().sorts.Shopping.descending)
     eq(f.buyQty:GetText(),'4');eq(f.maximum:GetText(),'1.2345')
