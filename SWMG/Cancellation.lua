@@ -15,11 +15,14 @@ function M:CancelVerificationTick(p)
         or type(AH.QueryOwnedAuctions)~="function" then return end
     local now=GetTime()
     local v=p.cancelVerification
-    if not v then v={due=p.at+2,requests=0};p.cancelVerification=v end
-    if v.requests>=2 or now<v.due
+    -- Give the normal receipt a short head start, then verify promptly.
+    -- Bound recovery to three queries, including a later slow-server check.
+    if not v then v={due=p.at+.25,requests=0};p.cancelVerification=v end
+    if v.requests>=3 or now<v.due
         or now-math.max(self.lastRequest or -1,A.lastAHRequest or -1)<.8
         or AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady() then return end
-    v.requests,v.waiting,v.due=v.requests+1,true,now+5
+    v.requests=v.requests+1
+    v.waiting,v.due=true,now+(v.requests==1 and 1.25 or 5)
     self.lastRequest,A.lastAHRequest=now,now
     -- Set waiting before the API: cached owned results may arrive synchronously.
     local ok,reason=pcall(AH.QueryOwnedAuctions,{})
@@ -32,12 +35,10 @@ function M:CancelOwnedUpdate()
     local v=p and p.cancelVerification
     -- Confirm() checked this exact auction in the live owned cache before
     -- submitting. Accept its removal on any complete native update; waiting
-    -- for our fallback query adds two seconds after the server already replied.
+    -- for any fallback delay would hold up a response we already received.
     if not submitted(p) or not A.ahOpen
         or not AH.HasFullOwnedAuctionResults or not AH.HasFullOwnedAuctionResults() then return end
-    local n=AH.GetNumOwnedAuctions()
-    if type(n)~="number" or n<0 or n~=math.floor(n) then return end
-    local rows,complete,sales=self:OwnedIndex(true)
+    local rows,complete,sales=self:OwnedIndex(true,p.row.auctionID)
     -- Missing rows or conflicting active identities are not proof of removal.
     if not complete then return end
     local target=rows[p.row.auctionID]

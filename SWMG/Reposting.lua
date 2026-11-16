@@ -41,12 +41,16 @@ function M:RemoveCancelledAuction(id)
 end
 -- Sold portions may share the active remainder's auction ID. All trading
 -- lookups must prefer the active record, independent of native row order.
-function M:OwnedIndex(trackSales)
+function M:OwnedIndex(trackSales,targetID)
     local rows,conflicts,sales,complete={},{},trackSales and {} or nil,true
-    for i=1,AH.GetNumOwnedAuctions()do
+    local count=AH.GetNumOwnedAuctions()
+    if type(count)~="number" or count<0 or count~=math.floor(count) then return rows,false,sales end
+    for i=1,count do
         local r=AH.GetOwnedAuctionInfo(i)
         if not r or not r.auctionID or not r.itemKey then complete=false
-        else
+        elseif not targetID or r.auctionID==targetID then
+            -- Cancellation still checks completeness, but only needs this ID's
+            -- active identity and sold portions, not every other listing's map.
             local id,previous=r.auctionID,rows[r.auctionID]
             if trackSales and r.status==1 then
                 local parts=sales[id] or {};sales[id]=parts
@@ -66,7 +70,7 @@ function M:OwnedIndex(trackSales)
     return rows,complete,sales
 end
 function M:OwnedAuction(id,trackSales)
-    local rows,complete,sales=self:OwnedIndex(trackSales)
+    local rows,complete,sales=self:OwnedIndex(trackSales,id)
     return rows[id],sales and sales[id],complete
 end
 function M:SameOwnedAuction(row,live)

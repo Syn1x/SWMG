@@ -603,9 +603,9 @@ test('an auction still present never receives a false confirmation and verificat
     fixture(1,function(w)
         start();local p=M.pending
         for _=1,140 do T.advance(.1);M:TradeTick();if ownedQueries()>0 then T.event('OWNED_AUCTIONS_UPDATED')end end
-        eq(ownedQueries(),2);eq(#w.sent,1);eq(M.pending,p);eq(#M.owned,1);eq(#A.FeatureState().ledger,0)
+        eq(ownedQueries(),3);eq(#w.sent,1);eq(M.pending,p);eq(#M.owned,1);eq(#A.FeatureState().ledger,0)
         T.advance(2);M:TradeTick();check(not M.pending and not A.cancelUndercutBatch)
-        check(M.status:find('Cancellation not confirmed',1,true));T.tick(20);eq(ownedQueries(),2);eq(#w.sent,1)
+        check(M.status:find('Cancellation not confirmed',1,true));T.tick(20);eq(ownedQueries(),3);eq(#w.sent,1)
     end)
 end)
 test('verification handles stale first results followed by a fresh removal',function()
@@ -650,7 +650,7 @@ test('owned-query errors and server throttling cannot lock cancellation forever 
         AH.QueryOwnedAuctions=function()reads=reads+1;error('Test owned-query failure')end
         local ok,why=pcall(function()
             start();for _=1,160 do T.advance(.1);M:TradeTick()end
-            check(not M.pending and not A.cancelUndercutBatch);eq(reads,2);eq(#w.sent,1)
+            check(not M.pending and not A.cancelUndercutBatch);eq(reads,3);eq(#w.sent,1)
         end)
         AH.QueryOwnedAuctions=query;check(ok,why)
     end)
@@ -1239,5 +1239,74 @@ test('conflicting active identities do not become a cancellation or a false remo
         w.live[2]={auctionID=1,itemKey=first.itemKey,quantity=1,buyoutAmount=first.buyoutAmount,status=0}
         T.event('OWNED_AUCTIONS_UPDATED');eq(M.pending,p);check(not p.removalVerified)
         eq(M:OwnedAuction(1),nil);eq(#A.FeatureState().ledger,0)
+    end)
+end)
+
+
+test('missing cancellation receipts start bounded verification after a quarter second',function()
+    fixture(2,function(w)
+        start();local p=M.pending;local at=GetTime()
+        T.advance(.24);M:TradeTick();eq(ownedQueries(),0);eq(M.pending,p)
+        T.advance(.02);M:TradeTick();eq(ownedQueries(),1,'Fallback should not wait two seconds')
+        removeActive(w,1);T.event('OWNED_AUCTIONS_UPDATED')
+        check(not M.pending);check(p.removalVerified);check(GetTime()-at<.3)
+        check(A.suite.cancelUndercuts.enabled);eq(#w.sent,1)
+        for i=1,20 do T.advance(.02);M:TradeTick()end
+        eq(ownedQueries(),1);eq(#w.sent,1)
+    end)
+end)
+test('a stale first fallback retries promptly and never confirms an auction still present',function()
+    fixture(1,function(w)
+        start();local p=M.pending
+        T.advance(.26);M:TradeTick();eq(ownedQueries(),1);T.event('OWNED_AUCTIONS_UPDATED');eq(M.pending,p)
+        T.advance(1.24);M:TradeTick();eq(ownedQueries(),1)
+        T.advance(.02);M:TradeTick();eq(ownedQueries(),2)
+        T.event('OWNED_AUCTIONS_UPDATED');eq(M.pending,p);eq(#M.owned,1)
+        for i=1,100 do T.advance(.1);M:TradeTick()end
+        eq(ownedQueries(),3);eq(#w.sent,1);eq(#A.FeatureState().ledger,0)
+    end)
+end)
+test('early verification still respects recent query spacing and server readiness',function()
+    fixture(1,function(w)
+        start();M.lastRequest=GetTime();A.lastAHRequest=GetTime()
+        T.advance(.3);M:TradeTick();eq(ownedQueries(),0)
+        T.advance(.51);T.scan.ready(false);M:TradeTick();eq(ownedQueries(),0)
+        T.scan.ready(true);M:TradeTick();eq(ownedQueries(),1)
+        removeActive(w,1);T.event('OWNED_AUCTIONS_UPDATED');check(not M.pending)
+    end)
+end)
+test('a quick native receipt avoids all early verification traffic',function()
+    fixture(1,function(w)
+        start();T.advance(.1);w.ack(1);check(not M.pending)
+        T.advance(.2);M:TradeTick();eq(ownedQueries(),0);eq(#w.sent,1)
+    end)
+end)
+test('single-auction checks avoid indexing unrelated sold histories',function()
+    fixture(1,function(w)
+        soldCopies(w,true)
+        for i=1,2000 do w.live[#w.live+1]={auctionID=100+i,itemKey=T.key(300+i),quantity=1,buyoutAmount=500,status=1}end
+        local key=A.Key;local reads=0
+        A.Key=function(...)reads=reads+1;return key(...)end
+        local ok,why=pcall(function()
+            local active,sales,complete=M:OwnedAuction(1,true)
+            check(complete);eq(active.status,0);eq(active.auctionID,1)
+            local count=0;for _ in pairs(sales)do count=count+1 end;eq(count,1)
+            check(reads<5,'Target lookup processed every unrelated sold portion: '..reads)
+        end)
+        A.Key=key;check(ok,why)
+    end)
+end)
+
+
+test('a later bounded fallback still recovers server removals after both fast checks',function()
+    fixture(2,function(w)
+        start();local p=M.pending
+        T.advance(.26);M:TradeTick();T.event('OWNED_AUCTIONS_UPDATED');eq(ownedQueries(),1);eq(M.pending,p)
+        T.advance(1.26);M:TradeTick();T.event('OWNED_AUCTIONS_UPDATED');eq(ownedQueries(),2);eq(M.pending,p)
+        T.advance(3);removeActive(w,1);M:TradeTick();eq(ownedQueries(),2);eq(M.pending,p)
+        T.advance(2.01);M:TradeTick();eq(ownedQueries(),3);T.event('OWNED_AUCTIONS_UPDATED')
+        check(not M.pending);check(p.removalVerified);eq(#w.sent,1);eq(#M.owned,1)
+        check(A.suite.cancelUndercuts.enabled);eq(#A.FeatureState().ledger,0)
+        T.advance(10);M:TradeTick();eq(ownedQueries(),3);eq(#w.sent,1)
     end)
 end)

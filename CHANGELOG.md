@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.156-alpha
+
+- Speed up cancellation verification when the normal server confirmation is missing: begin checking after 0.25 seconds instead of 2 seconds, then retry after 1.25 seconds if needed. Keep one later recovery check for slow server responses.
+- Process native confirmations immediately and preserve server readiness checks, shared query spacing and a limit of three read-only recovery requests. Never resubmit a cancellation automatically.
+- Reduce work for single-auction checks by indexing only the target auction and its sold portions, while retaining complete-result, identity and sale-race checks. Keep active and sold portions separate throughout cancellation.
+
 ## 0.9.155-alpha
 
 - Fix active auction cancellation when sold portions share its auction ID. Use one active-first lookup for single cancellations, every cancellation batch, repost checks and undercut comparisons, regardless of native row order.
