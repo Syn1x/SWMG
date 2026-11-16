@@ -80,24 +80,23 @@ test('recipe zero negative malformed and fractional limits never become unlimite
     end
 end)
 
-test('recipe capped batches account for owned stock and reserve only the balanced amount',function()
+test('recipe capped batches ignore owned stock and reserve nothing until purchased',function()
     local r=reset();stock[A.Key(T.key(201))]=5;stock[A.Key(T.key(202))]=100
-    local p=checked(r);eq(p.crafts,25);eq(p.entries[1].need,20);eq(p.entries[2].need,0)
+    local p=checked(r);eq(p.crafts,20);eq(p.entries[1].need,20);eq(p.entries[2].need,20)
     local order=A.FeatureState().craftShopping.orders[p.reservationKey]
-    eq(order.amounts[A.Key(T.key(201))],5);eq(order.amounts[A.Key(T.key(202))],25);noPurchase()
+    check(not order);eq(p.entries[1].bags,5);eq(p.entries[2].bags,100);noPurchase()
 end)
 
-test('recipe valid empty under-limit stock can still cover crafts from owned materials',function()
+test('owned materials cannot hide a lack of buyable stock within the requested price limit',function()
     local r=reset();stock[A.Key(T.key(201))]=5;A.SetCraftMaterialLimit(r,201,'1c')
-    local p=checked(r);eq(p.crafts,5);eq(p.entries[1].need,0);eq(p.entries[2].need,5)
-    eq(p.prepared.entry.key.itemID,202);eq(p.prepared.quote.quantity,5);noPurchase()
+    local p=checked(r);check(not p.ready and not p.prepared);eq(p.entries[1].need,100);noPurchase()
 end)
 
 test('recipe batch sizing respects reagent ratios and minimum output',function()
     local r=reset();r.minimumOutput=3;r.output=3;r.reagents[1].quantity=3;r.reagents[2].quantity=2
     stock[A.Key(T.key(201))]=2
-    local p=checked(r);eq(p.requestedCrafts,34);eq(p.crafts,7);eq(p.output,21)
-    eq(p.entries[1].need,19);eq(p.entries[2].need,14);noPurchase()
+    local p=checked(r);eq(p.requestedCrafts,34);eq(p.crafts,6);eq(p.output,18)
+    eq(p.entries[1].need,18);eq(p.entries[2].need,12);noPurchase()
 end)
 
 test('recipe failed searches cannot be treated as verified zero stock for a smaller batch',function()
@@ -264,9 +263,8 @@ test('a price increase after remainder approval still rejects the server purchas
     eq(calls('confirmPurchase'),confirmations);check(not M.pending and not p.auto);eq(p.spent,5000)
 end)
 
-test('bags target and recipe limit changes invalidate an unapproved remainder',function()
-    for _,change in ipairs({function(r)stock[A.Key(T.key(201))]=21 end,
-        function(r)A.suite.craftCount:SetText('200')end,
+test('target and recipe limit changes invalidate an unapproved remainder',function()
+    for _,change in ipairs({function(r)A.suite.craftCount:SetText('200')end,
         function(r)A.SetCraftMaterialLimit(r,201,'1s')end})do
         local r=reset();finishLimitedBatch(r);local p=review();local starts=calls('startPurchase')
         change(r);buy();eq(calls('startPurchase'),starts);check(p.priceReview)

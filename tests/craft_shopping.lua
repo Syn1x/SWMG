@@ -72,11 +72,11 @@ test('craft material planning rejects bad quantities unknown yields and incomple
 end)
 
 
-test('material checks subtract bags ignore alt bank stock and never buy or use a full scan',function()
+test('material checks quote full batches regardless of bags or alt bank stock without buying or full scans',function()
     local r=reset();stock[A.Key(T.key(201))]=2;A.options.includeAlts=true
     A.db.inventory[M.scope]={interface=16001,bank={counts={[A.Key(T.key(202))]=999},at=time()}}
-    local p=checkPrices(r);eq(p.entries[1].need,4);eq(p.entries[1].cost,500);eq(p.entries[2].need,3);eq(p.entries[2].cost,150)
-    eq(A.CraftMaterialTotals(p),650);check(p.ready);eq(calls('search'),3);eq(calls('browse'),0);eq(calls('replicate'),0);eq(calls('startPurchase'),0);noPurchases()
+    local p=checkPrices(r);eq(p.entries[1].need,6);eq(p.entries[1].cost,900);eq(p.entries[2].need,3);eq(p.entries[2].cost,150)
+    eq(A.CraftMaterialTotals(p),1050);check(p.ready);eq(calls('search'),3);eq(calls('browse'),0);eq(calls('replicate'),0);eq(calls('startPurchase'),0);noPurchases()
 end)
 
 
@@ -88,16 +88,16 @@ end)
 
 test('buy materials starts the full first ingredient and later ingredients need Buy next clicks',function()
     local r=reset();stock[A.Key(T.key(201))]=2;local p=checkPrices(r)
-    approveOrder();eq(M.pending.quantity,4);eq(M.pending.maxTotal,500);eq(p.approvedRemaining,650);noPurchases()
-    confirmCommodity();eq(p.spent,500);eq(p.entries[1].need,0);check(M:Busy());eq(calls('confirmPurchase'),1)
+    approveOrder();eq(M.pending.quantity,6);eq(M.pending.maxTotal,900);eq(p.approvedRemaining,1050);noPurchases()
+    confirmCommodity();eq(p.spent,900);eq(p.entries[1].need,0);check(M:Busy());eq(calls('confirmPurchase'),1)
     settle();check(not M.pending);check(p.prepared);eq(p.approvedRemaining,150);eq(calls('startPurchase'),1)
     eq(A.suite.craftMaterials.buy:GetText(),'Buy next');buyNext()
     eq(M.pending.key.itemID,202);eq(M.pending.quantity,3);eq(calls('confirmPurchase'),1)
-    confirmCommodity();eq(p.spent,650);eq(p.entries[2].need,0);check(not M.pending);check(not M:Busy());check(not p.auto)
+    confirmCommodity();eq(p.spent,1050);eq(p.entries[2].need,0);check(not M.pending);check(not M:Busy());check(not p.auto)
     eq(#A.FeatureState().ledger,2);eq(calls('confirmPurchase'),2);eq(A.suite.selected.recipe.id,11)
-    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(p.spent,650);eq(#A.FeatureState().ledger,2)
-    local queries=calls('search');p=checkPrices(r);eq(A.CraftMaterialTotals(p),0);eq(calls('search'),queries)
-    stock[A.Key(T.key(201))]=6;stock[A.Key(T.key(202))]=3;p=checkPrices(r);eq(p.entries[1].incoming,0);eq(p.entries[1].need,0)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(p.spent,1050);eq(#A.FeatureState().ledger,2)
+    local queries=calls('search');p=checkPrices(r);eq(A.CraftMaterialTotals(p),1050);eq(calls('search'),queries+3)
+    stock[A.Key(T.key(201))]=8;stock[A.Key(T.key(202))]=3;p=checkPrices(r);eq(p.entries[1].incoming,0);eq(p.entries[1].need,6)
     stock[A.Key(T.key(201))]=0;stock[A.Key(T.key(202))]=0;p=checkPrices(r);eq(p.entries[1].need,6);eq(p.entries[2].need,3)
 end)
 
@@ -128,9 +128,9 @@ test('cancellation failure timeout and Stop never advance or credit unconfirmed 
 end)
 
 
-test('bag changes target changes and page changes revoke a material approval',function()
+test('bag changes preserve full-batch purchases while target and page changes revoke approvals',function()
     local r=reset();local p=checkPrices(r)
-    stock[A.Key(T.key(201))]=6;approveOrder();check(not M.pending);eq(calls('startPurchase'),0);noPurchases()
+    stock[A.Key(T.key(201))]=6;approveOrder();check(M.pending);eq(M.pending.quantity,6);eq(calls('startPurchase'),1);M:ClearTrade();noPurchases()
     stock={};p=checkPrices(r);approveOrder();A.suite.craftCount:SetText('9')
     T.event('COMMODITY_PRICE_UPDATED',200,900);check(not M.pending);check(not p.approvedRemaining);noPurchases()
     A.suite.craftCount:SetText('3');p=checkPrices(r);A.SelectSuiteTab('Scan');settle();check(not M.pending);check(not p.auto);noPurchases()
@@ -426,8 +426,8 @@ test('two recipes each buy five shared vials instead of reusing the first purcha
     approveOrder();check(M.pending,M.status);eq(M.pending.quantity,5);confirmCommodity();eq(p.entries[1].need,0)
     eq(calls('startPurchase'),2);eq(calls('confirmPurchase'),2)
     local searches=calls('search')
-    eq(chooseRecipe(first,5).entries[1].need,0);eq(chooseRecipe(second,5).entries[1].need,0)
-    eq(calls('search'),searches);eq(calls('startPurchase'),2)
+    eq(chooseRecipe(first,5).entries[1].need,5);eq(chooseRecipe(second,5).entries[1].need,5)
+    eq(calls('search'),searches+4);eq(calls('startPurchase'),2)
 end)
 
 test('recipe reservations survive collection and reload without double counting incoming stock',function()
@@ -442,26 +442,33 @@ test('recipe reservations survive collection and reload without double counting 
     eq(calls('confirmPurchase'),2)
 end)
 
-test('checking reserves existing stock once while previews never reserve materials',function()
+test('checking full batches leaves existing stock unreserved and previews never reserve materials',function()
     local first,second,key=singleMaterialRecipes();stock[key]=10
     for _=1,10 do eq(A.CraftMaterialPlan(first,5).entries[1].owned,10);eq(A.CraftMaterialPlan(second,5).entries[1].owned,10)end
     check(not A.HasCraftMaterialReservation(first));noPurchases()
     chooseRecipe(first,5);local p=chooseRecipe(second,5)
-    eq(p.entries[1].owned,5);eq(p.entries[1].need,0);eq(p.entries[1].reserved,5);noPurchases();eq(calls('search'),0)
-    eq(A.CraftMaterialPlan(first,10).entries[1].need,5)
+    eq(p.entries[1].owned,10);eq(p.entries[1].need,5);eq(p.entries[1].reserved,0);noPurchases();eq(calls('search'),4)
+    check(not A.HasCraftMaterialReservation(first));eq(A.CraftMaterialPlan(first,10).entries[1].need,0)
 end)
+
+-- Saved reservations from earlier sessions still need correct cleanup.
+local function legacyReservation(recipe,n)
+    local p=A.CraftMaterialPlan(recipe,n);local amounts={}
+    for _,e in ipairs(p.entries)do amounts[A.Key(e.key)]=e.required end
+    A.FeatureState().craftShopping.orders[p.reservationKey]={at=time(),amounts=amounts}
+end
 
 test('resizing or releasing a recipe makes its unused ingredients available without buying',function()
     local first,second,key=singleMaterialRecipes();stock[key]=10
-    chooseRecipe(first,10);eq(A.CraftMaterialPlan(second,5).entries[1].need,5)
-    chooseRecipe(first,5);eq(A.CraftMaterialPlan(second,5).entries[1].need,0)
+    legacyReservation(first,10);eq(A.CraftMaterialPlan(second,5).entries[1].need,5)
+    legacyReservation(first,5);eq(A.CraftMaterialPlan(second,5).entries[1].need,0)
     check(A.HasCraftMaterialReservation(first));check(A.ReleaseCraftMaterials(first));check(not A.HasCraftMaterialReservation(first))
     eq(A.CraftMaterialPlan(second,10).entries[1].need,0);eq(stock[key],10);eq(calls('search'),0);noPurchases()
 end)
 
 test('confirmed crafts consume their own reservation even when recipes are crafted out of order',function()
     local first,second,key=singleMaterialRecipes();stock[key]=10
-    chooseRecipe(first,5);chooseRecipe(second,5)
+    legacyReservation(first,5);legacyReservation(second,5)
     local before={};for k,n in pairs(stock)do before[k]=n end
     A.Profession.craftRun={recipe=second,before={counts=before},required={[key]=1},started=GetTime(),confirmed=true,quantity=1}
     stock[key]=9;stock[A.Key(second.key)]=1;T.event('BAG_UPDATE_DELAYED')
@@ -493,7 +500,7 @@ end)
 
 test('untracked bag removals cannot leave more material reservations than actual stock',function()
     local first,second,key=singleMaterialRecipes();stock[key]=10
-    chooseRecipe(first,5);chooseRecipe(second,5);stock[key]=7;A.CaptureInventory(false)
+    legacyReservation(first,5);legacyReservation(second,5);stock[key]=7;A.CaptureInventory(false)
     local a,b=A.CraftMaterialPlan(first,5),A.CraftMaterialPlan(second,5)
     eq(a.entries[1].owned+b.entries[1].owned,7);eq(a.entries[1].need+b.entries[1].need,3)
     stock[key]=0;A.CaptureInventory(false)
@@ -503,7 +510,7 @@ end)
 
 local function reservedCrafts()
     local first,second,key=singleMaterialRecipes();stock[key]=20
-    chooseRecipe(first,5);chooseRecipe(second,5)
+    legacyReservation(first,5);legacyReservation(second,5)
     first.spellID,second.spellID=first.id,second.id
     A.ahOpen=false;A.suite:Hide();A.Profession.craftRun=nil
     return first,second,key
@@ -578,7 +585,7 @@ test('reservation cleanup handles multiple ingredients and output yields without
     local herb=A.Key(T.key(201));stock[herb]=20
     second.minimumOutput,second.output=2,2;second.reagents={{id=202,quantity=1},{id=201,quantity=2}}
     A.Profession:Changed();A.RefreshSuite();for _=1,1000 do A.BackgroundTick();if not A.craftCatalogueJob then break end end
-    chooseRecipe(second,6);A.ahOpen=false;T.event('TRADE_SKILL_CRAFT_BEGIN',second.id)
+    legacyReservation(second,6);A.ahOpen=false;T.event('TRADE_SKILL_CRAFT_BEGIN',second.id)
     for i=1,3 do craftReceipt(second,i)end
     stock[key]=17;stock[herb]=14;stock[A.Key(second.key)]=6;T.event('BAG_UPDATE_DELAYED')
     check(not A.HasCraftMaterialReservation(second));check(A.HasCraftMaterialReservation(first));noPurchases()
@@ -588,7 +595,7 @@ test('recipes sharing an output attribute reservation cleanup to the most recent
     local first,second,key=reservedCrafts();A.ahOpen=true;A.suite:Show();A.ReleaseCraftMaterials(second)
     second.itemID,second.key=first.itemID,first.key
     A.Profession:Changed();A.RefreshSuite();for _=1,1000 do A.BackgroundTick();if not A.craftCatalogueJob then break end end
-    chooseRecipe(second,5);A.ahOpen=false
+    legacyReservation(second,5);A.ahOpen=false
     T.event('TRADE_SKILL_CRAFT_BEGIN',first.id);craftReceipt(first,1)
     stock[key]=19;stock[A.Key(first.key)]=1;T.event('BAG_UPDATE_DELAYED');A.Profession:TransactionTick()
     T.event('TRADE_SKILL_CRAFT_BEGIN',second.id)
@@ -647,15 +654,15 @@ end)
 test('material progress counts server receipts and survives completion refreshes and tab changes',function()
     local r=reset();stock[A.Key(T.key(201))]=2;local plan=checkPrices(r)
     approveOrder();local g=plan.tradeProgress
-    eq(g.total,2);eq(g.done,0);eq(g.unitTotal,7);eq(g.units,0);eq(g.state,'Waiting for quote')
+    eq(g.total,2);eq(g.done,0);eq(g.unitTotal,9);eq(g.units,0);eq(g.state,'Waiting for quote')
     local pending=M.pending;local quote=pending.craftOrder.entry.quote
     T.event('COMMODITY_PRICE_UPDATED',quote.highest,quote.cost)
     eq(g.done,0);eq(g.state,'Waiting for server')
-    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(g.done,1);eq(g.units,4);eq(g.spent,500)
-    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(g.done,1);eq(g.spent,500)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(g.done,1);eq(g.units,6);eq(g.spent,900)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(g.done,1);eq(g.spent,900)
     settle();eq(g.state,'Ready for next click')
     check(T.plain(A.suite.craftMaterials.status:GetText()):find('1/2 materials',1,true))
-    buyNext();confirmCommodity();eq(g.done,2);eq(g.units,7);eq(g.spent,650);eq(g.state,'Complete')
+    buyNext();confirmCommodity();eq(g.done,2);eq(g.units,9);eq(g.spent,1050);eq(g.state,'Complete')
     local queries=calls('search');A.OpenSuite('Scan');A.OpenSuite('Crafting')
     local row;for _,candidate in ipairs(A.suite.data)do if candidate.recipe.id==11 then row=candidate end end
     A.SelectItemRow(row);A.suite.craftCount:SetText('3');A.RefreshSuite()
@@ -674,6 +681,52 @@ test('material timeout and Stop retain counts without claiming an unconfirmed pu
     r=reset();plan=checkPrices(r);approveOrder();g=plan.tradeProgress
     T.advance(46);M:Tick();eq(g.done,0);eq(g.spent,0);eq(g.state,'Not confirmed')
     check(A.suite.craftMaterials.status:GetText():find('Action timed out',1,true));check(not plan.auto)
+end)
+
+
+test('owned materials stay visible but never block buying a complete additional recipe batch',function()
+    local r=reset();stock[A.Key(T.key(201))]=999;stock[A.Key(T.key(202))]=999
+    A.inventoryRevision=A.inventoryRevision+1;A.RefreshSuite()
+    local ui=A.suite.craftMaterials
+    eq(ui.rows[1].have:GetText(),'999');eq(ui.rows[1].buy:GetText(),'6')
+    eq(ui.rows[2].have:GetText(),'999');eq(ui.rows[2].buy:GetText(),'3')
+    local p=checkPrices(r);check(p.ready and ui.buy.enabled);eq(A.CraftMaterialTotals(p),1050)
+    check(not A.HasCraftMaterialReservation(r))
+    approveOrder();eq(M.pending.quantity,6);confirmCommodity();settle()
+    eq(p.entries[1].purchased,6);eq(p.entries[1].need,0);eq(p.entries[2].need,3)
+    eq(ui.rows[1].have:GetText(),'1005');eq(ui.rows[1].buy:GetText(),'0')
+    buyNext();confirmCommodity();check(not p.auto);eq(p.entries[2].need,0)
+    local order=A.FeatureState().craftShopping.orders[p.reservationKey]
+    eq(order.amounts[A.Key(T.key(201))],6);eq(order.amounts[A.Key(T.key(202))],3)
+    p=checkPrices(r);eq(p.spent,0);eq(p.entries[1].need,6);eq(p.entries[2].need,3)
+    eq(calls('confirmPurchase'),2)
+end)
+
+test('rechecking a partial recipe batch after a limit edit does not repurchase its confirmed first material',function()
+    local r=reset();local p=checkPrices(r);approveOrder();confirmCommodity();settle()
+    eq(p.entries[1].purchased,6);eq(p.entries[2].need,3);eq(p.spent,900)
+    A.SetCraftMaterialLimit(r,202,'60c')
+    local searches=calls('search');check(A.CheckCraftMaterials(r,3));settle()
+    p=A.craftMaterialOrder;eq(p.entries[1].purchased,6);eq(p.entries[1].need,0)
+    eq(p.entries[2].need,3);eq(p.spent,900);eq(A.CraftMaterialTotals(p),150)
+    eq(calls('search'),searches+2);eq(p.prepared.entry.key.itemID,202)
+    stock[A.Key(T.key(201))]=6;A.CaptureInventory(false);A.RefreshSuite()
+    check(p.ready);eq(p.entries[1].incoming,0);eq(p.entries[1].need,0)
+    buyNext();eq(M.pending.key.itemID,202);confirmCommodity();eq(p.spent,1050)
+    local order=A.FeatureState().craftShopping.orders[p.reservationKey]
+    eq(order.amounts[A.Key(T.key(201))],6);eq(order.amounts[A.Key(T.key(202))],3)
+    eq(calls('confirmPurchase'),2)
+end)
+
+test('repeat completed batches reserve only new purchases and cleanup consumes both batches once',function()
+    local first,_,key=singleMaterialRecipes()
+    local p=chooseRecipe(first,5);approveOrder();confirmCommodity()
+    p=chooseRecipe(first,5);eq(p.entries[1].need,5);approveOrder();confirmCommodity()
+    local order=A.FeatureState().craftShopping.orders[p.reservationKey]
+    eq(order.amounts[key],10);eq(p.entries[1].incoming,10)
+    stock[key]=10;A.CaptureInventory(false);eq(p.entries[1].need,0)
+    A.CraftMaterialsConsumed(first,{[key]=10},{[key]=0})
+    check(not A.HasCraftMaterialReservation(first));eq(calls('confirmPurchase'),2)
 end)
 
 A.BagSnapshot,GetMoney=originalBags,originalMoney

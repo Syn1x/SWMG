@@ -201,13 +201,13 @@ function P:RefreshFirstAidUI(v,meta,preparing)
     if not (plan and plan.firstAid and A.FirstAidOrderCurrent(plan))then
         if not A.CraftMaterialMatches(u.preview,row and row.recipe,target) or u.inventoryRevision~=A.inventoryRevision
             or u.materialRevision~=A.craftMaterialRevision or u.priceRevision~=priceRevision then
-            u.preview=A.CraftMaterialPreview(row and row.recipe,target);u.priceRevision=priceRevision
+            u.preview=A.CraftMaterialPreview(row and row.recipe,target,true);u.priceRevision=priceRevision
         end
         plan=u.preview
     end
     u.inventoryRevision,u.materialRevision=A.inventoryRevision,A.craftMaterialRevision;u.plan=plan
     for i,b in ipairs(u.rows)do local e=plan and plan.entries[i];b:SetShown(e~=nil)
-        if e then A.SetItemIcon(b.icon,e);b.name:SetText(A.ItemLabel(e));b.have:SetText(e.owned);b.buy:SetText(e.need);b.cost:SetText(A.CraftMaterialCostText(e))end
+        if e then A.SetItemIcon(b.icon,e);b.name:SetText(A.ItemLabel(e));b.have:SetText(e.bags+e.incoming);b.buy:SetText(e.need);b.cost:SetText(A.CraftMaterialCostText(e))end
     end
     local text=self.status or self:FirstAidBuyStatus(v)
     if not self.status and plan and plan~=A.craftMaterialOrder and self:FirstAidDraft(v) then

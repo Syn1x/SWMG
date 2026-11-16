@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.142-alpha
+
+- Buy a full requested material batch in Crafting and First Aid regardless of existing inventory. Keep Have visible as the bags-plus-incoming count.
+- Count only confirmed purchases in the current batch toward its remaining Buy quantities. Rechecking partial batches and reviewing higher-priced remainders retain that progress; checking a completed order starts another full batch.
+- Preserve unit-price limits, whole-stack and balanced-batch checks, budgets and click-to-purchase behavior. Reserve only confirmed purchases and keep automatic crafting cleanup.
+
 ## 0.9.141-alpha
 
 - Color gold, silver and copper amounts consistently across lists, details, tooltips, charts and transaction messages, including fractional-copper DE estimates.

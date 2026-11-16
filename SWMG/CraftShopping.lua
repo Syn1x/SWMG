@@ -133,6 +133,21 @@ local function reserve(plan)
         return
     end
     local order=orders[plan.reservationKey] or {at=time(),amounts={}}
+    if plan.buyFullBatch then
+        -- Reserve only confirmed purchases, never inventory merely shown in
+        -- Have. Keep earlier unconsumed batches without allocating twice.
+        local changed=false
+        for _,e in ipairs(plan.entries)do
+            local amount=math.min(e.required,e.purchased or 0)
+            local added=amount-(e.reservedPurchased or 0)
+            if added>0 then
+                local key=A.Key(e.key);order.amounts[key]=(order.amounts[key] or 0)+added
+                e.reservedPurchased=amount;changed=true
+            end
+        end
+        if changed then orders[plan.reservationKey]=order;changedReservations() end
+        return
+    end
     order.amounts={}
     for _,e in ipairs(plan.entries)do
         local amount=math.min(e.required,e.owned)
@@ -254,6 +269,16 @@ function A.CraftReservationEvent(event,arg,arg2,arg3)
         if match then match.results=match.results+1;match.at=GetTime();A.craftReservationsDirty=true end
     end
 end
+local function credited(plan,entry)
+    return (plan.buyFullBatch or plan.forged) and (entry.purchased or 0) or entry.owned
+end
+local function unboughtBatch(plan)
+    for _,e in ipairs(plan.entries)do
+        local required=e.required/plan.crafts*(plan.requestedCrafts or plan.crafts)
+        if required>(e.purchased or 0) then return true end
+    end
+    return false
+end
 local function updateNeeds(plan)
     local counts,credits,changed=inventory(),receipts(),false
     local _,orders=receipts();local other=reservedTotals(orders,plan.reservationKey)
@@ -262,7 +287,7 @@ local function updateNeeds(plan)
         e.bags=counts[k] or 0;e.incoming=credits[k] and credits[k].incoming or 0
         e.reserved=other[k] or 0
         e.owned=math.max(0,e.bags+e.incoming-e.reserved)
-        local need=math.max(0,e.required-(plan.forged and (e.purchased or 0) or e.owned))
+        local need=math.max(0,e.required-credited(plan,e))
         if e.need~=need then e.need=need;e.quote=nil;e.writPrices=nil;e.cost=need==0 and 0 or nil;changed=true end
         credits[k]=credits[k] or {bags=e.bags,incoming=0}
     end
@@ -283,11 +308,11 @@ function A.CraftsForItems(recipe,target)
     if crafts>10000 then return nil,"This order exceeds 10000 crafts." end
     return crafts,yield
 end
-function A.CraftMaterialPlan(recipe, target)
+function A.CraftMaterialPlan(recipe, target, buyFullBatch)
     local crafts,yield=A.CraftsForItems(recipe,target)
     if not crafts then return nil,yield end
     local plan={recipe=recipe,recipeKey=recipeKey(recipe),state=A.FeatureState(),scope=M.scope,target=target,
-        reservationKey=reservationKey(recipe),crafts=crafts,output=crafts*yield,entries={},spent=0,status="Check live prices for missing materials."}
+        reservationKey=reservationKey(recipe),crafts=crafts,output=crafts*yield,entries={},spent=0,buyFullBatch=buyFullBatch==true,status="Check live material prices."}
     plan.limits=materialLimits(recipe);plan.limitRevision=plan.limits.revision
     local combined={}
     for _,r in ipairs(recipe.reagents or {})do
@@ -307,8 +332,8 @@ function A.CraftMaterialPlan(recipe, target)
     return plan
 end
 -- Display-only estimates never make a plan ready or become a purchase quote.
-function A.CraftMaterialPreview(recipe,target)
-    local plan,reason=A.CraftMaterialPlan(recipe,target)
+function A.CraftMaterialPreview(recipe,target,buyFullBatch)
+    local plan,reason=A.CraftMaterialPlan(recipe,target,buyFullBatch)
     if not plan then return nil,reason end
     for _,e in ipairs(plan.entries)do
         local q=A.MarketEstimate(e.key)
@@ -417,7 +442,7 @@ local function balanceMaterials(plan)
     for _,e in ipairs(plan.entries)do
         if writEntry(plan,e) and e.need>0 and not e.quote then return false,e.reason or ("No single-copy "..(plan.crate and "crate" or "writ").." available")end
         if e.need>0 and not e.safeResult then return false,e.reason or "Material listings unavailable" end
-        crafts=math.min(crafts,math.floor((e.owned+(e.quote and e.quote.quantity or 0))/(e.required/plan.crafts)))
+        crafts=math.min(crafts,math.floor((credited(plan,e)+(e.quote and e.quote.quantity or 0))/(e.required/plan.crafts)))
     end
     if crafts<1 then return false,"Not enough stock within your limits for one complete craft" end
     plan.requestedCrafts=plan.crafts;plan.requestedOutput=plan.output
@@ -436,7 +461,7 @@ function A.CanReviewCraftRemainder(plan)
     local remaining=false
     for _,e in ipairs(plan.entries)do
         local required=e.required/plan.crafts*(plan.requestedCrafts or plan.crafts)
-        if required>e.owned then
+        if required>credited(plan,e) then
             if not e.unitMaximum then return false end
             remaining=true
         end
@@ -469,7 +494,7 @@ end
 function A.CheckCraftMaterials(recipe,target,limits)
     if not M:Ready() then return false end
     if A.Profession.craftRun then M:Status("Wait for the current craft and bag update before checking materials.");return false end
-    local plan,why=A.CraftMaterialPlan(recipe,target)
+    local plan,why=A.CraftMaterialPlan(recipe,target,not (limits and limits.writ))
     if not plan then M:Status(why);return false end
     plan.writ=limits and limits.writ or nil
     plan.crate=limits and limits.crate or nil
@@ -506,7 +531,22 @@ function A.CheckCraftMaterials(recipe,target,limits)
             end
         end
     end
-    if not plan.forged and A.CraftMaterialMatches(A.craftMaterialOrder,recipe,target) then plan.spent=A.craftMaterialOrder.spent end
+    local previous=A.craftMaterialOrder
+    if plan.buyFullBatch and previous and previous.buyFullBatch and previous.state==plan.state
+        and previous.scope==plan.scope and previous.recipeKey==plan.recipeKey and previous.target==plan.target
+        and previous.firstAid==plan.firstAid and unboughtBatch(previous) then
+        -- A recheck or approved remainder resumes this batch, even after a
+        -- limit edit. A completed batch starts fresh on the next Check prices.
+        local bought={}
+        for _,e in ipairs(previous.entries)do bought[A.Key(e.key)]=e end
+        for _,e in ipairs(plan.entries)do
+            local old=bought[A.Key(e.key)]
+            if old then e.purchased,e.reservedPurchased=old.purchased,old.reservedPurchased end
+        end
+        plan.spent=previous.spent;updateNeeds(plan)
+    elseif not plan.buyFullBatch and not plan.forged and A.CraftMaterialMatches(previous,recipe,target) then
+        plan.spent=previous.spent
+    end
     A.craftMaterialOrder=plan;plan.checking=true
     local entries={};for _,e in ipairs(plan.entries)do if e.need>0 then entries[#entries+1]=e end end
     local sequence={entries=entries,craftMaterials=plan}
@@ -737,7 +777,7 @@ function A.NextCraftMaterial()
         plan.auto=false;plan.prepared=nil;plan.approvedRemaining=nil
         A.TradeProgressStage(plan,"Complete")
         plan.status=(plan.requestedCrafts and plan.crafts<plan.requestedCrafts and
-            ("Materials for "..plan.crafts.." of "..plan.requestedCrafts.." crafts covered; the rest were not bought. ") or plan.forged and (plan.target.." empty crate(s) purchased. Receipts cost "..(15*plan.target).." Favor at the scribe. ") or plan.crateBatch and (plan.crafts.." crate sets purchased / covered. ") or plan.crate and "Crate and filling items purchased / covered. " or plan.writ and "Writ and turn-in items purchased / covered. " or "All materials purchased / covered. ")
+            ("Materials for "..plan.crafts.." of "..plan.requestedCrafts.." crafts covered; the rest were not bought. ") or plan.forged and (plan.target.." empty crate(s) purchased. Receipts cost "..(15*plan.target).." Favor at the scribe. ") or plan.crateBatch and (plan.crafts.." crate sets purchased / covered. ") or plan.crate and "Crate and filling items purchased / covered. " or plan.writ and "Writ and turn-in items purchased / covered. " or plan.buyFullBatch and "Batch materials purchased. Check prices to buy another batch. " or "All materials purchased / covered. ")
             .."Collect purchases from your mailbox.";M:Status(plan.status);return
     end
     plan.prepared=nil
@@ -783,7 +823,7 @@ function A.CraftMaterialTradeCompleted(p)
     -- Keep incoming purchases across reloads and reserve the required amount
     -- for this recipe. Whole-stack surplus remains available to other recipes.
     credit.incoming=credit.incoming+quantity;credits[k]=credit
-    if plan.forged then e.purchased=(e.purchased or 0)+quantity end
+    if plan.forged or plan.buyFullBatch then e.purchased=(e.purchased or 0)+quantity end
     local previous=e.cost or 0
     updateNeeds(plan);e.cost=e.need==0 and 0 or math.max(0,previous-p.total)
     reserve(plan)

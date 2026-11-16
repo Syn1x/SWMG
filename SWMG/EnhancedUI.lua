@@ -362,7 +362,7 @@ function A.RefreshCraftMaterialControls(f,busy)
         if not A.CraftMaterialMatches(v.preview,recipe,target) or v.inventoryRevision~=A.inventoryRevision
             or v.materialRevision~=A.craftMaterialRevision or v.limitRevision~=A.craftMaterialLimitRevision
             or v.priceRevision~=priceRevision then
-            v.preview,v.reason=A.CraftMaterialPreview(recipe,target);v.offset=0;v.priceRevision=priceRevision
+            v.preview,v.reason=A.CraftMaterialPreview(recipe,target,true);v.offset=0;v.priceRevision=priceRevision
         end
         plan=v.preview
     elseif not busy and (v.inventoryRevision~=A.inventoryRevision or v.materialRevision~=A.craftMaterialRevision) then
@@ -388,7 +388,7 @@ function A.RefreshCraftMaterialControls(f,busy)
     for i,row in ipairs(v.rows)do
         local e=plan and plan.entries[v.offset+i];row.data=e;row:SetShown(e~=nil)
         if e then
-            row.name:SetText(A.ItemLabel(e));row.have:SetText(e.owned);row.buy:SetText(e.need)
+            row.name:SetText(A.ItemLabel(e));row.have:SetText(e.bags+e.incoming);row.buy:SetText(e.need)
             row.cost:SetText(A.CraftMaterialCostText(e));A.SetItemIcon(row.icon,e)
             local text=review and e.unitMaximum and A.CraftMaterialMoneyText(e.unitMaximum) or A.CraftMaterialLimitText(recipe,e.key.itemID)
             v.updatingLimits=true
@@ -408,7 +408,7 @@ function A.RefreshCraftMaterialControls(f,busy)
             v.batchRow,v.batchCrafts,v.batchPriceRevision=f.selected,plan.crafts,priceRevision;v.batchQuote=A.CraftQuote(recipe,plan.crafts)
         end
         local batch=v.batchQuote
-        text=plan.crafts.." crafts -> at least "..plan.output.." items | Available to this recipe"
+        text=plan.crafts.." crafts -> at least "..plan.output.." items | Full batch"
             .."\n"..(plan.checking and "Checking ingredient prices..." or (missing>0 and A.WarningText(missing.." materials need prices / stock")
                 or A.ValueText("Remaining: "..A.Money(cost),"cost",cost)))
             ..(extra>0 and " | "..extra.." extra in whole stacks" or "")
@@ -480,7 +480,8 @@ local function buildCraftMaterials(f,p)
             local e=self.data;if not e then return end
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:ClearLines();GameTooltip:AddLine(A.ItemLabel(e))
             GameTooltip:AddLine("Required: "..e.required.." | Bags: "..e.bags.." | Purchased / incoming: "..e.incoming,1,1,1,true)
-            if (e.reserved or 0)>0 then GameTooltip:AddLine("Reserved for other recipes: "..e.reserved.." | Available here: "..e.owned,1,.78,.4,true) end
+            GameTooltip:AddLine("Have is informational. Only purchases in this batch reduce Buy.",.75,.8,.85,true)
+            if (e.reserved or 0)>0 then GameTooltip:AddLine("Reserved for other recipes: "..e.reserved,1,.78,.4,true) end
             GameTooltip:AddLine("Live cost: "..A.MoneyText(e.cost,"cost"),1,1,1,true)
             GameTooltip:AddLine("Maximum per unit: "..A.CraftMaterialLimitText(f.selected and f.selected.recipe,e.key.itemID),.75,.8,.85,true)
             if v.plan and v.plan.priceReview and e.unitMaximum then
@@ -650,7 +651,7 @@ function A.BuildEnhancedUI(f, columns)
         end
     end)
     f.craftCount:SetScript("OnEnterPressed", function(self) self:ClearFocus(); A.RefreshSuite() end)
-    A.HelpTip(f.craftCount,"Items to make","Enter the number of finished items you want. The minimum output per craft determines how many crafts and ingredients are needed. Extra output is shown. Purchased materials arrive through the mailbox; crafting remains in the normal profession window.")
+    A.HelpTip(f.craftCount,"Items to make","Enter the number of finished items you want. The minimum output per craft determines how many crafts and ingredients are needed. Extra output is shown. Have is informational: buying requests the full batch regardless of existing bags or mail. Purchases made in this batch count toward it. Purchased materials arrive through the mailbox; crafting remains in the normal profession window.")
     f.craftQueueAdd=button(p,"Add to queue",20,-557,195,function()
         if M.pending then return end
         local row=f.selected
