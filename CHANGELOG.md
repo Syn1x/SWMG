@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.150-alpha
+
+- Post and cancel directly from their page buttons without SWMG confirmation popups. Any extra posting click required by the server uses the same inline button.
+- Ctrl-click Selling rows to select several bag items. Check selected prices together, then click Undercut & post for each posting. Successful posts advance through the selection; failed posts keep the current item.
+- Keep grouped stacks, manual quantities, price floors and protected-item rules intact. Duplicate equipment copies remain selected until posted, and expired prices refresh only the current item.
+- Keep cancellation batches click-driven: Cancel all undercut starts the first cancellation immediately, then Cancel next handles each remaining checked undercut.
+
 ## 0.9.149-alpha
 
 - Restyle the Settings gear as a smaller, desaturated silver icon to match the dark title-bar controls. Use a muted teal tint on the active Settings page and retain dimming during pending transactions.

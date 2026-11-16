@@ -81,7 +81,7 @@ local function selling(fn)
     AH.GetAvailablePostCount=old;check(ok,why)
 end
 local function post(f,id)
-    f.post.scripts.OnClick();check(M.pending and M.pending.state=='review')
+    f.post.scripts.OnClick();check(M.pending and M.pending.state=='waiting')
     f.review.confirm.scripts.OnClick();T.event('AUCTION_HOUSE_AUCTION_CREATED',id or 901)
 end
 

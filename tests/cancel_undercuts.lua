@@ -35,8 +35,8 @@ local function fixture(n,fn)
     GetMoney=money;A.StopUndercutCancellation();M.pending=nil;A.HideReview()
     check(ok,err)
 end
-local function prepare()click(A.CancelNextUndercut);check(M.pending and M.pending.kind=='cancelUndercuts',M.status)end
-local function start()prepare();click(function()M:Confirm()end)end
+local function prepare()click(A.PrepareCancelUndercuts);check(M.pending and M.pending.kind=='cancelUndercuts',M.status)end
+local function start()click(A.suite.cancelUndercuts.scripts.OnClick)end
 
 test('zero-ID cancellation receipts unlock each next auction without automatic submissions',function()
     fixture(3,function(w)
@@ -103,17 +103,17 @@ test('late zero-ID cancellation responses cannot revive a rejected batch',functi
     end)
 end)
 
-test('batch start submits before hiding the clicked cancellation confirmation',function()
+test('batch start submits directly while the clicked page button stays available',function()
     fixture(2,function(w)
-        prepare()
+        A.suite.cancelUndercuts:Show() -- The mock defaults new frames to hidden.
         local old=AH.CancelAuction
         AH.CancelAuction=function(id)
             local f=A.suite
-            check(f.review:IsShown() and f.reviewShade:IsShown(),'Batch review hidden before submission')
-            check(f.review.confirm:IsShown() and f.review.confirm.enabled,'Start cancelling button changed before submission')
-            eq(f.review.confirm:GetText(),'Start cancelling');return old(id)
+            check(not f.review:IsShown() and not f.reviewShade:IsShown(),'Unexpected cancellation popup')
+            check(f.cancelUndercuts:IsShown() and f.cancelUndercuts.enabled,'Clicked button changed before submission')
+            return old(id)
         end
-        click(A.suite.review.confirm.scripts.OnClick);eq(#w.sent,1)
+        click(A.suite.cancelUndercuts.scripts.OnClick);eq(#w.sent,1)
         check(not A.suite.review:IsShown());check(not A.suite.reviewShade:IsShown())
         eq(A.cancelUndercutBatch.confirmed,0);w.ack(1);eq(A.cancelUndercutBatch.confirmed,1)
     end)
@@ -123,7 +123,7 @@ test('cancel all undercut reviews one exact batch and sends each cancellation on
     fixture(3,function(w)
         prepare();local q=A.cancelUndercutBatch
         eq(#q.entries,3);eq(q.quantity,6);eq(q.cost,150);eq(#w.sent,0)
-        eq(A.suite.review.confirm:GetText(),'Start cancelling');check(A.suite.review:IsShown())
+        check(not A.suite.review:IsShown());check(A.suite.cancelUndercuts.enabled)
         click(function()M:Confirm()end);eq(#w.sent,1);eq(w.sent[1],1);check(not A.suite.review:IsShown())
         M:TradeEvent('AUCTION_CANCELED',99);eq(q.confirmed,0);check(M.pending)
         w.ack(1);eq(q.confirmed,1);eq(#M.owned,2);eq(A.suite.cancelUndercuts:GetText(),'Cancel next (2)')
@@ -171,7 +171,7 @@ end)
 test('undercut batch keeps throttled approval open and never retries automatically',function()
     fixture(2,function(w)
         prepare();T.scan.ready(false);click(function()M:Confirm()end)
-        check(A.suite.review:IsShown());check(A.suite.review.notice:GetText():find('Server busy',1,true));eq(#w.sent,0)
+        check(not A.suite.review:IsShown());check(M.status:find('Server busy',1,true));check(A.suite.cancelUndercuts.enabled);eq(#w.sent,0)
         T.scan.ready(true);T.tick(1);eq(#w.sent,0)
         click(function()M:Confirm()end);eq(#w.sent,1)
     end)
@@ -233,7 +233,7 @@ test('undercut batch blocks competing refreshes and unchanged UI does no owned-d
     end)
 end)
 
-test('cancel all opens a confirmation when Auctions is the first lazily built trading page',function()
+test('cancel all acts directly when Auctions is the first lazily built trading page',function()
     fixture(3,function(w)
         local fields={'suite','suiteHost','auctionButton','auctionTabHost','auctionFloat','dockProxy','window','priceWindow','tabLibrary','sectionGlow','professionPanel','professionHost','suiteDetached'}
         local previous={};for _,field in ipairs(fields)do previous[field]=A[field]end
@@ -246,8 +246,8 @@ test('cancel all opens a confirmation when Auctions is the first lazily built tr
             A.OpenSuite('My Auctions');A.suite.selected=M.owned[1]
             check(not A.suite.sellPrice and not A.suite.buy)
             click(A.suite.cancelUndercuts.scripts.OnClick)
-            check(A.suite.review:IsShown() and A.suite.reviewShade:IsShown());eq(#w.sent,0)
-            click(A.suite.review.confirm.scripts.OnClick);eq(#w.sent,1);w.ack(1)
+            check(not A.suite.review:IsShown() and not A.suite.reviewShade:IsShown());eq(#w.sent,1)
+            w.ack(1)
             check(not A.suite.review:IsShown() and not A.suite.reviewShade:IsShown())
         end)
         if A.suite then A.suite:Hide()end
@@ -257,49 +257,34 @@ test('cancel all opens a confirmation when Auctions is the first lazily built tr
     end)
 end)
 
-test('cancellation confirmation opens before fallible page redraws and leaves the review usable',function()
+test('prepared cancellation reports page redraw errors without creating a modal',function()
     fixture(2,function(w)
-        local refresh=A.RefreshSuite
-        A.RefreshSuite=function()error('Injected page rendering failure')end
-        local ok,err=pcall(A.CancelNextUndercut)
-        A.RefreshSuite=refresh
+        local refresh=A.RefreshSuite;A.RefreshSuite=function()error('Injected page rendering failure')end
+        local ok,err=pcall(A.PrepareCancelUndercuts);A.RefreshSuite=refresh
         check(ok,err);check(M.pending and M.pending.kind=='cancelUndercuts')
         check(M.reviewError:find('Injected page rendering failure',1,true))
-        check(A.suite.review:IsShown() and A.suite.reviewShade:IsShown());eq(#w.sent,0)
-        click(A.suite.review.confirm.scripts.OnClick);eq(#w.sent,1);w.ack(1)
+        check(not A.suite.review:IsShown() and not A.suite.reviewShade:IsShown());eq(#w.sent,0)
+        click(A.suite.cancelUndercuts.scripts.OnClick);eq(#w.sent,1);w.ack(1)
     end)
 end)
 
-test('an open cancellation modal skips page data and skin refreshes until dismissed',function()
+test('prepared cancellation permits page redraws and Stop releases its state',function()
     fixture(2,function(w)
-        local ensure,reads=A.EnsureSuitePage,0
-        A.EnsureSuitePage=function(...)reads=reads+1;return ensure(...)end
-        local ok,err=pcall(function()
-            prepare()
-            for _=1,100 do A.RefreshSuite()end
-            eq(reads,0);check(A.suite.review:IsShown());eq(#w.sent,0)
-            A.suite.review.cancel.scripts.OnClick()
-            check(reads>0);check(not M.pending and not A.cancelUndercutBatch)
-            check(not A.suite.reviewShade:IsShown());check(A.suite.cancelUndercuts.enabled)
-        end)
-        A.EnsureSuitePage=ensure;check(ok,err)
+        prepare()
+        for _=1,100 do A.RefreshSuite()end
+        check(not A.suite.review:IsShown());eq(#w.sent,0);check(A.suite.cancelUndercuts.enabled)
+        M:ClearTrade();A.RefreshSuite()
+        check(not M.pending and not A.cancelUndercutBatch);check(A.suite.cancelUndercuts.enabled)
     end)
 end)
 
-test('failed cancellation dialog creation releases the batch lock and every modal blocker',function()
-    for _,fails in ipairs({true,false})do fixture(2,function(w)
-        local show=A.ShowReview
-        A.ShowReview=function()
-            A.suite.reviewShade:Show()
-            if fails then error('Injected dialog failure')end
-        end
-        local ok,err=pcall(A.CancelNextUndercut);A.ShowReview=show
-        check(ok,err);check(not M.pending and not A.cancelUndercutBatch)
-        check(not A.suite.review:IsShown() and not A.suite.reviewShade:IsShown())
-        check(M.status:find('No request sent',1,true));check(M.reviewError);eq(#w.sent,0)
-        check(A.suite.cancelUndercuts.enabled)
-        prepare();check(not M.reviewError);A.suite.review.cancel.scripts.OnClick()
-    end)end
+test('cancel all never invokes the legacy confirmation window',function()
+    fixture(2,function(w)
+        local show=A.ShowReview;A.ShowReview=function()error('Unexpected confirmation popup')end
+        local ok,err=pcall(function()start()end);A.ShowReview=show
+        check(ok,err);eq(#w.sent,1);check(M.pending)
+        check(not A.suite.review:IsShown() and not A.suite.reviewShade:IsShown());w.ack(1)
+    end)
 end)
 
 test('blocked cancellation requests stop immediately without waiting or auto retrying',function()
@@ -311,14 +296,13 @@ test('blocked cancellation requests stop immediately without waiting or auto ret
     end)end
 end)
 
-test('cancellation confirmation restores its frame strata above a reskinned host',function()
+test('reskinned hosts never show a cancellation modal or input blocker',function()
     fixture(2,function(w)
         local f=A.suite
-        for _,frame in ipairs({f.reviewShade,f.review,f.review.confirm,f.review.cancel})do frame:SetFrameStrata('BACKGROUND')end
-        prepare()
-        for _,frame in ipairs({f.reviewShade,f.review,f.review.confirm,f.review.cancel})do eq(frame:GetFrameStrata(),'FULLSCREEN_DIALOG')end
-        check(f.review:GetFrameLevel()>f.reviewShade:GetFrameLevel());eq(#w.sent,0)
-        A.suite.review.cancel.scripts.OnClick()
+        f:SetFrameStrata('DIALOG');f:SetFrameLevel(900)
+        start();eq(#w.sent,1)
+        check(not f.review:IsShown() and not f.reviewShade:IsShown())
+        w.ack(1);check(f.cancelUndercuts.enabled)
     end)
 end)
 
@@ -353,11 +337,11 @@ end)
 
 test('single cancellation keeps its review usable when the server throttle is busy',function()
     fixture(1,function(w)
-        M:PrepareCancel(M.owned[1]);local pending=M.pending;T.scan.ready(false)
+        A.suite.selected=M.owned[1];M:PrepareCancel(M.owned[1]);local pending=M.pending;T.scan.ready(false)
         click(A.suite.review.confirm.scripts.OnClick)
         eq(#w.sent,0);eq(M.pending,pending);eq(pending.state,'review')
-        check(A.suite.review:IsShown() and A.suite.review.confirm.enabled)
-        check(A.suite.review.notice:GetText():find('Server busy',1,true))
+        check(not A.suite.review:IsShown() and A.suite.cancel.enabled)
+        check(M.status:find('Server busy',1,true))
         eq(#A.FeatureState().ledger,0);T.scan.ready(true)
         click(A.suite.review.confirm.scripts.OnClick);eq(#w.sent,1)
         w.ack(1,0);check(not M.pending);eq(#A.FeatureState().ledger,1)

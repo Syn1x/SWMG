@@ -56,7 +56,7 @@ local function cancel(body)
 end
 local function confirm()A.suite.review.confirm.scripts.OnClick()end
 
-test('posting and cancellation keep their clicked confirmation visible until submission',function()
+test('posting and cancellation stay inline through every native submission',function()
     reset()
     local implementations={}
     for _,name in ipairs(actions)do
@@ -67,8 +67,7 @@ test('posting and cancellation keep their clicked confirmation visible until sub
                 if action=='PlaceBid' or action=='ConfirmCommoditiesPurchase' then
                     check(not f.review:IsShown(),'Purchase opened an unwanted dialog')
                 else
-                    check(f.review:IsShown() and f.reviewShade:IsShown(),action..' hid the clicked dialog before submission')
-                    check(f.review.confirm:IsShown() and f.review.confirm.enabled,action..' changed the clicked confirmation before submission')
+                    check(not f.review:IsShown() and not f.reviewShade:IsShown(),action..' opened an unwanted dialog')
                 end
                 return action=='PostItem' or action=='PostCommodity'
             end

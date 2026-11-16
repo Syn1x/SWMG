@@ -62,6 +62,8 @@ function A.QueueUndercuts()
     return added
 end
 function A.ReviewRepostCancel(id)
+    local p=M.pending
+    if p and p.kind=="cancel" and p.state=="review" and p.repostID==id then M:Confirm();return true end
     local e=A.RepostEntry(id)
     if not e or (e.stage~="Review cancellation" and e.stage~="No longer undercut" and e.stage~="Auction changed") or not M:Ready()then return false end
     if A.IsProtected(e.key)then M:Status("This item is protected. Remove it from this queue or change its protection first.");return false end
@@ -78,7 +80,10 @@ function A.ReviewRepostCancel(id)
         e.stage="Review cancellation"
         local row={auctionID=e.auctionID,key=e.key,name=e.name,link=e.link,quantity=e.quantity,total=e.total}
         M:PrepareCancel(row)
-        if M.pending and M.pending.kind=="cancel" and M.pending.row==row then M.pending.repostID=id end
+        if M.pending and M.pending.kind=="cancel" and M.pending.row==row then
+            M.pending.repostID=id
+            M:Status("Price checked. Click Cancel auction to cancel this listing.")
+        end
     end)
     return true
 end
@@ -140,6 +145,7 @@ function A.SelectRepost(id)
     if not e or e.stage~="Ready to repost" or not M:Ready()then return false end
     A.OpenSuite("Selling");if not A.suite or A.suite.tab~="Selling"then return false end
     for _,r in ipairs(M.bags)do if A.Key(r.key)==A.Key(e.key) and not A.IsProtected(r.key)then
+        A.sellSelection=nil
         A.repostCurrent,A.repostID=r,id;A.sellQueueCurrent,A.sellQueueID=nil,nil
         A.SelectItemRow(r);A.SetSellQuantity(math.min(r.commodity and r.quantity or 1,e.remaining,e.collected or 0),false)
         return true
@@ -192,7 +198,7 @@ function A.StopUndercutCancellation()
     A.TradeProgressStop(A.cancelUndercutBatch)
     A.cancelUndercutBatch=nil
 end
-function A.PrepareCancelUndercuts()
+function A.PrepareCancelUndercuts(deferReview)
     if not M:Ready()then return end
     if not AH.HasFullOwnedAuctionResults()then M:Status("Refresh your auctions, then check undercuts first.");return end
     local live,seen=ownedIndex(),{}
@@ -219,14 +225,18 @@ function A.PrepareCancelUndercuts()
     lines[#lines+1]="One click per auction. Collect returns from your mailbox."
     A.cancelUndercutBatch=q
     A.CancelProgress(q)
-    A.TradeProgressStage(q,"Review cancellation","Review the checked auctions, then click Start cancelling.")
+    A.TradeProgressStage(q,"Ready to cancel","Click Cancel all undercut to start.")
     M.pending={kind="cancelUndercuts",state="review",batch=q,at=GetTime()}
-    M:Review(table.concat(lines,"\n"))
+    if not deferReview then M:Review(table.concat(lines,"\n")) end
     return q
 end
 function A.CancelNextUndercut()
     local q=A.cancelUndercutBatch
-    if not q or not q.approved then return A.PrepareCancelUndercuts()end
+    if not q or not q.approved then
+        if not q then q=A.PrepareCancelUndercuts(true) end
+        if q and M.pending and M.pending.kind=="cancelUndercuts" then M:Confirm() end
+        return
+    end
     if not M:Ready(true)then return end
     local ready=AH.IsThrottledMessageSystemReady
     -- A confirmed request and the native ready signal permit the next click.
@@ -259,7 +269,7 @@ function A.ConfirmCancelUndercuts(p)
     end end
     if q.cost>GetMoney()then M:ClearTrade();M:Status("Not enough money for the batch cancellation fees. Nothing cancelled.");return end
     if AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady()then
-        A.ReviewNotice("Server busy. Nothing cancelled; click Start cancelling again when ready.");return
+        A.ReviewNotice("Server busy. Nothing cancelled; click Cancel all undercut again when ready.");return
     end
     q.approved=true;M.pending=nil
     A.CancelNextUndercut()

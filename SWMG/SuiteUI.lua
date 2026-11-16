@@ -5,8 +5,8 @@ local pageHelp = {
     Home="Your saved market, selling queue, profession opportunities and recorded profit at a glance. Update market scans the whole AH; the adjacent Refresh list button checks the current filtered items and materials. Opening a page uses saved data.",
     Scan="Search filters the loaded catalogue by name or item ID. Refresh list checks matching items and re-sorts them; Update market scans the entire AH. View listings checks the selected item. Click a column heading to sort.\n\nUnit asks and catalogue starting asks are different: starting asks can be bids. View listings before buying. Scan modes and Load complete scan are in Settings (gear button). Search current saved prices in Shopping; this view also displays snapshots opened from History.",
     Shopping="Search searches your latest market and 90-day price history, including away from the auction house. Missing names load gradually; a link or item ID also works. History rows show an older observation, not current stock. Click an item at the auction house to open its current buyouts. Back restores your search or saved list, including its scroll position. Select a live listing, enter a quantity and maximum, then Buy now.\n\nSave to list creates or updates an item target. Use list opens or creates a named list. A maximum of 0 uses the ask. Buy now purchases the selected quantity or whole auction without a confirmation popup.",
-    Selling="Matching bag stacks share one row with the total available quantity; different gear variants remain separate. Selecting a bag item fills its available quantity; bag changes update it until you type a manual quantity. Earlier postings do not limit a new selection. Set quantity and unit price in gold, silver and copper. Review posting lets you review a manual price. Undercut & post subtracts the Undercut / item amount from the lowest checked other-seller unit buyout and sends the selected posting on your click. The amount defaults to 10 copper and is saved for this character. Set 0 to match the lowest whole-copper price. Editing the amount does not change your manual unit price.\n\nIf that check is missing or over 30 seconds old, Check & undercut checks only this item; click again to post. No posting starts from a search callback. Price floors, protected items and selling-group limits still apply. Warnings and server-required confirmations remain separate reviews.\n\nAdvanced contains price floor, saved settings, price suggestions and queue tools. Equipment posts one item at a time.",
-    ["My Auctions"]="Refresh list above loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nEqual prices are not undercuts. Commodity prices are verified against your own live listings. Cancel all undercut reviews the freshly checked undercuts together. Start cancelling sends the first; Cancel next handles the rest from one button, with one click per auction. Stop ends the batch. Tied, protected, sold and unchecked auctions are excluded. Cancellations lose the deposit. Collect mail before reposting.",
+    Selling="Matching bag stacks share one row with the total available quantity; different gear variants remain separate. Selecting a bag item fills its available quantity; bag changes update it until you type a manual quantity. Earlier postings do not limit a new selection. Set quantity and unit price in gold, silver and copper. Post now submits your manual price directly. Ctrl-click rows to select several items, then Check selected prices. Each Undercut & post click posts the current selection and moves to the next after success. Undercut & post subtracts the Undercut / item amount from the lowest checked other-seller unit buyout and sends the selected posting on your click. The amount defaults to 10 copper and is saved for this character. Set 0 to match the lowest whole-copper price. Editing the amount does not change your manual unit price.\n\nIf that check is missing or over 30 seconds old, Check & undercut checks only this item; click again to post. No posting starts from a search callback. Price floors, protected items and selling-group limits still apply. No confirmation popup opens. If the server requires an extra posting click, the same button becomes Complete posting.\n\nAdvanced contains price floor, saved settings, price suggestions and queue tools. Equipment posts one item at a time.",
+    ["My Auctions"]="Refresh list above loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nEqual prices are not undercuts. Commodity prices are verified against your own live listings. Cancel all undercut sends the first checked cancellation immediately; Cancel next handles the rest from one button, with one click per auction. Stop ends the batch. Tied, protected, sold and unchecked auctions are excluded. Cancellations lose the deposit. Collect mail before reposting.",
     Disenchant="Select a result and click Check prices to load its live price here. Buy now purchases that checked auction without a popup. An exact auction stays exact; saved possibilities use the cheapest available auction with the selected quantity. Use View listings to compare offers in Shopping.\n\nRecalculate uses saved prices. Refresh DE gear collects weapon/armor prices in pages and reuses saved materials. Options > Verify candidates runs slower, detailed gear and material searches. Options also contains advanced filters, Use latest scan and Bag workbench. Starting asks may be bids.\n\nMinimum profit accepts gold, silver and copper. Fee and buffer reduce the estimated DE value; the live buyout must still meet your profit, return and cost filters.",
     Materials="A price cap lowers a known material price used in valuation; it cannot fill a missing price. Set 0 to remove a cap. Prices are asking prices, not guaranteed proceeds.",
     SaleHistory="Your settled auction sales, newest first. Use the character and date filters to view up to 90 days of records. Unit sale is the gross price per item; net proceeds subtract the AH fee and exclude returned deposits. Select a sale for its costs and realized profit. Unknown costs stay unknown.\n\nSales are imported when auction mail is read. Recorded time is the import time, not necessarily when the buyer purchased. New records update automatically; Refresh list reloads local records without an AH query. Market price history and Scan log are under Settings > Scan options > Market history, and charts remain in item details.",
@@ -107,12 +107,13 @@ local function selectRow(row,openListings)
         A.StopCraftMaterialOrder()
     end
     if A.CloseRecipeSettings then A.CloseRecipeSettings()end
+    if f.tab=="Selling" and f.selected~=row then A.SaveSellSelectionDraft() end
     f.selected = row
     f.inlineStatus=nil
     f.craftRangeOpen=nil
     if f.tab == "Selling" then
         M.sellResult = nil
-        if A.ApplySellProfile then A.ApplySellProfile(row)
+        if A.ApplySellProfile then A.ApplySellProfile(row);A.ApplySellSelection(row)
         else f.sellQty:SetText(tostring(row.quantity)); f.sellPrice:SetCopper(nil) end
     elseif f.tab == "Shopping" and row.maximum then
         f.buyQty:SetText(tostring(row.quantity)); f.maximum:SetText(gold(row.maximum))
@@ -136,7 +137,7 @@ local function selectTab(tab)
     if M.pending then
         M:Status(M.pending.state=="waiting" and "Waiting for the server result before changing tabs."
             or M.pending.state=="quote" and "Waiting for a price quote. Use Stop to cancel before changing tabs."
-            or "Finish or dismiss the current transaction review before changing tabs.");return
+            or "Complete the pending action or use Stop before changing tabs.");return
     end
     A.PrepareSuiteMemory()
     if A.cancelUndercutBatch then M:Stop("Cancellation batch stopped after changing tabs.") end
@@ -177,24 +178,11 @@ function A.OpenSuite(tab)
     selectTab(tab or A.suite.tab or "Home")
 end
 function A.ShowReview(text)
-    if not A.suite then return end
-    A.CloseActionMenu()
-    local f = A.suite.review
-    local level = A.suite:GetFrameLevel()
-    level = math.max(200, (type(level)=="number" and level or 0)+100)
-    -- Floating canvases use DIALOG too. A normal child at that strata sits
-    -- below the nested table/material frames, including their mouse targets.
-    A.suite.reviewShade:SetFrameStrata("FULLSCREEN_DIALOG");f:SetFrameStrata("FULLSCREEN_DIALOG")
-    f.confirm:SetFrameStrata("FULLSCREEN_DIALOG");f.cancel:SetFrameStrata("FULLSCREEN_DIALOG")
-    A.suite.reviewShade:SetFrameLevel(level)
-    f:SetFrameLevel(level+1);f.confirm:SetFrameLevel(level+2);f.cancel:SetFrameLevel(level+2)
-    f.failure=nil;f.title:SetText("Review transaction");f.confirm:Show();f.confirm:SetEnabled(true)
-    f.cancel:SetText("Back");f.cancel:SetEnabled(true)
-    f.confirm:SetText(M.pending and (M.pending.kind=="cancelUndercuts" and "Start cancelling" or M.pending.kind=="cancel" and "Cancel auction" or M.pending.kind=="post" and "Post now") or "Confirm")
-    f.notice:SetText("");f.text:SetText(text);A.suite.reviewShade:Show();f:Show()
+    -- Compatibility entry point: transaction feedback stays on the page.
+    A.CloseActionMenu();A.HideReview();M:Status(text)
 end
 function A.ReviewNotice(text)
-    if A.suite then A.suite.review.notice:SetText(A.WarningText(text)) end
+    M:Status(text)
 end
 function A.HideReview()
     if A.suite then A.suite.review:Hide();A.suite.reviewShade:Hide() end
@@ -220,7 +208,10 @@ function A.RefreshSellingDraft()
     if not f or not f.sellNote then return end
     if f.tab=="Selling" and not M.pending then A.SyncSellQuantity(f.selected) end
     local price, reason = A.UndercutPrice(f.selected)
-    f.undercutPost:SetText(reason == "refresh" and "Check & undercut" or "Undercut & post")
+    local continuation=M.pending and M.pending.kind=="post" and M.pending.state=="serverReview"
+    f.post:SetText(continuation and "Complete posting" or "Post now")
+    f.undercutPost:SetText(continuation and "Complete posting" or reason=="refresh" and "Check & undercut" or "Undercut & post")
+    f.checkSellPrices:SetText(#A.SellSelection().entries>0 and "Check selected prices" or A.ActionText.checkPrices)
     local unit, quantity = f.sellPrice:GetCopper(), tonumber(f.sellQty:GetText())
     local text = "Select a bag item to start."
     if f.selected then
@@ -233,6 +224,9 @@ function A.RefreshSellingDraft()
         elseif reason == "refresh" then text = text .. "\nCheck prices first; click again to post."
         else text = text .. "\n" .. reason end
     end
+    if continuation then text="The server needs another click. Complete posting uses the same quantity and price." end
+    local count=#A.SellSelection().entries
+    if count>0 then text=tostring(count).." selected | One posting per click.\n"..text end
     f.sellNote:SetText(text)
 end
 local undercutRoles={Undercut="negative",["Tied lowest"]="warning",Lowest="positive",["No rivals"]="positive",
@@ -262,7 +256,8 @@ function A.AfterTrade(kind, trade)
     if trade and trade.craftOrder then A.CraftMaterialTradeCompleted(trade);if A.suite then A.RefreshSuite() end;return end
     if kind=="post" and trade then
         M:UpdatePostedBags(trade)
-        if trade.queueID and A.suite and A.suite.tab=="Selling" then A.NextSellItem() end
+        if trade.sellSelection then A.FinishSelectedPost(trade)
+        elseif trade.queueID and A.suite and A.suite.tab=="Selling" then A.NextSellItem() end
     end
     if A.suite then A.RefreshSuite() end
 end
@@ -440,6 +435,7 @@ function A.BuildSuite()
                 ChatEdit_InsertLink(self.data.link)
                 if f.tab=="Shopping" then return end
             end
+            if f.tab=="Selling" then A.SellingRowClick(self.data,IsControlKeyDown and IsControlKeyDown());return end
             selectRow(self.data,true)
         end)
         r:SetScript("OnEnter", function(self)
@@ -575,7 +571,7 @@ function A.BuildSuite()
         if M:Busy() or M.pending or A.Scanner:Busy() or not A.ahOpen then return end
         f.selected, f.offset = nil, 0; M.sellResult = nil; M:ReadBags()
     end);f.refreshBags:Hide()
-    f.checkSellPrices = button(p, A.ActionText.checkPrices, 20, -127, 155, function() M:SellSearch(f.selected) end)
+    f.checkSellPrices = button(p, A.ActionText.checkPrices, 20, -127, 155, A.CheckSellingSelection)
     local function suggest(amount)
         if not M:Ready() then return end
         local price, reason = A.UndercutPrice(f.selected, amount)
@@ -596,6 +592,7 @@ function A.BuildSuite()
         local busy=M:Busy() or M.pending or A.Scanner:Busy()
         A.ToggleActionMenu(p,f.sellOptions,{
             {text="Refresh bags",disabled=busy or not A.ahOpen,action=f.refreshBags:GetScript("OnClick")},
+            {text="Clear selection",disabled=busy or #A.SellSelection().entries==0,action=A.ClearSellSelection},
             {text="Saved queue",disabled=busy,action=f.savedQueueLink:GetScript("OnClick")},
             {text=f.sellAdvancedOpen and "Hide advanced settings" or "Advanced settings",disabled=busy,action=f.sellAdvancedToggle:GetScript("OnClick")},
         },"ForeverSellingOptionsMenu")
@@ -615,16 +612,9 @@ function A.BuildSuite()
         end,"ForeverSellingChoices",function()return not M:Busy()end)
     end)
     A.MarkDropdown(f.duration,true)
-    f.post = button(order, "Review posting", 0, -132, 190, function()
-        if not M:Ready() then return end
-        local price = f.sellPrice:GetCopper()
-        if not price or price <= 0 or not A.SaveSellProfile(f.selected, tonumber(f.sellQty:GetText()), price, f.sellFloor:GetCopper(), f.durationIndex) then
-            M:Status("Select an item and enter a valid quantity, price and minimum."); return
-        end
-        M:PreparePost(f.selected, tonumber(f.sellQty:GetText()), price, f.durationIndex)
-    end)
+    f.post = button(order, "Post now", 0, -132, 190, A.PostSelectedItem)
     f.undercutPost = button(order, "Check & undercut", 200, -132, 195, A.UndercutAndPost)
-    f.sellNote = A.TextRole(label(order, "Select an item, set its price, then review or undercut and post.", 0, -172, 395, 40), "muted")
+    f.sellNote = A.TextRole(label(order, "Ctrl-click items to select several, check prices, then undercut and post.", 0, -172, 395, 40), "muted")
     f.sellFeedback=label(order,"",0,-220,395,32)
     f.sellPrice.changed=function()
         A.RefreshSellingDraft()
@@ -645,10 +635,10 @@ function A.BuildSuite()
     local p = f.panels["My Auctions"]
     button(p, "Check undercuts", 20, -127, 155, function() f.selected, f.offset = nil, 0; M:LoadOwned(true) end)
     f.cancelUndercuts=button(p,"Cancel all undercut",185,-127,190,A.CancelNextUndercut)
-    A.HelpTip(f.cancelUndercuts,"Cancel checked undercuts","Review all freshly checked undercuts together. Then click Cancel next for each auction without selecting rows or reopening reviews. Tied, sold, protected and unchecked auctions are excluded. Stop ends the batch; confirmed cancellations forfeit their deposits.")
-    f.cancel = button(p, "Review cancellation", 20, -669, 190, function() M:PrepareCancel(f.selected) end)
+    A.HelpTip(f.cancelUndercuts,"Cancel checked undercuts","Cancel the first freshly checked undercut immediately, then click Cancel next for each remaining auction. Tied, sold, protected and unchecked auctions are excluded. Stop ends the batch; confirmed cancellations forfeit their deposits.")
+    f.cancel = button(p, "Cancel auction", 20, -669, 190, function() A.CancelAuctionNow(f.selected) end)
     label(p, "Cancelling forfeits the original deposit.", 235, -660, 790, 30)
-    A.HelpTip(f.cancel,"Review cancellation","Undercut means another seller has a strictly lower unit ask for the same variant. Equal asks are not flagged. Review each cancellation, collect returns at a mailbox, then repost from Selling.")
+    A.HelpTip(f.cancel,"Cancel auction","Undercut means another seller has a strictly lower unit ask for the same variant. Equal asks are not flagged. Click to cancel the selected auction, collect returns at a mailbox, then repost from Selling.")
 
     end)
     A.RegisterSuiteBuilder(f,"History",function()
@@ -863,6 +853,7 @@ function A.RefreshSuite()
             end
             if A.SameRow and A.SameRow(f.selected, r) then f.selected = r end
             A.SelectReadableRow(display,f.selected==r)
+            if f.tab=="Selling" and A.SellSelectionEntry(r) then display.faSelection:Show() end
             local extra, status = "", ""
             if f.tab == "Scan" then extra, status = r.checked and (r.bulk and "Bulk unit ask" or "Live unit ask") or "Starting ask", age(r.seen)
             elseif f.tab == "Materials" then extra, status = r.cap and money(r.cap) or "No cap", r.price and "Priced" or "Missing price"
@@ -956,18 +947,20 @@ function A.RefreshSuite()
         f.shoppingItem:SetText(offers and M.result and A.ItemLabel(M.result) or "")
         for _,control in ipairs({f.search,f.findSaved,f.shoppingSavedList,f.shoppingRefreshSaved})do control:SetShown(not offers)end
     end
-    if f.post then f.post:SetEnabled(not busy and r ~= nil and f.tab == "Selling") end
+    local continuingPost=M.pending and M.pending.kind=="post" and M.pending.state=="serverReview" and A.ahOpen and not InCombatLockdown()
+    if f.post then f.post:SetEnabled(f.tab=="Selling" and r~=nil and (not busy or continuingPost)) end
     if f.checkSellPrices then f.checkSellPrices:SetEnabled(not busy and r ~= nil and f.tab == "Selling") end
-    if f.undercutPost then f.undercutPost:SetEnabled(not busy and r ~= nil and f.tab == "Selling") end
+    if f.undercutPost then f.undercutPost:SetEnabled(f.tab=="Selling" and r~=nil and (not busy or continuingPost)) end
     if f.sellUndercut then
         for _, field in ipairs(f.sellUndercut.fields) do field:SetEnabled(not busy) end
     end
     if f.tab == "Selling" then A.RefreshSellingDraft() end
-    if f.cancel then f.cancel:SetEnabled(not busy and r ~= nil and f.tab == "My Auctions" and not r.sold) end
+    local preparedCancel=M.pending and M.pending.kind=="cancel" and M.pending.state=="review" and r and M.pending.row.auctionID==r.auctionID
+    if f.cancel then f.cancel:SetEnabled((not busy or preparedCancel) and A.ahOpen and r ~= nil and f.tab == "My Auctions" and not r.sold) end
     if f.cancelUndercuts then
         local q=A.cancelUndercutBatch
         f.cancelUndercuts:SetText(q and q.approved and ("Cancel next ("..(#q.entries-q.confirmed)..")") or "Cancel all undercut")
-        f.cancelUndercuts:SetEnabled(not M:Busy() and not A.Scanner:Busy() and not M.pending
+        f.cancelUndercuts:SetEnabled(not M:Busy() and not A.Scanner:Busy() and (not M.pending or M.pending.kind=="cancelUndercuts" and M.pending.state=="review")
             and A.ahOpen and not InCombatLockdown() and f.tab=="My Auctions" and #M.owned>0)
     end
     if A.RefreshItemPane then A.RefreshItemPane(r) end

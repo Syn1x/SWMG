@@ -290,7 +290,7 @@ test('posting review applies the edited minimum and queue advances only after co
     reset(); setup(101, 2, 4, 10); T.bag({itemID = 101, hyperlink = 'item:101'}); A.OpenSuite('Selling')
     A.QueueSellItem(M.bags[1]); A.NextSellItem()
     A.suite.sellFloor:SetCopper(2000); A.suite.sellPrice:SetCopper(1000); A.suite.post.scripts.OnClick(); check(not M.pending)
-    A.suite.sellPrice:SetCopper(3000); A.suite.post.scripts.OnClick(); eq(M.pending.state, 'review'); eq(#A.features.ledger, 0)
+    A.suite.sellPrice:SetCopper(3000); A.suite.post.scripts.OnClick(); eq(M.pending.state, 'waiting'); eq(#A.features.ledger, 0)
     M:Confirm(); eq(M.pending.state, 'waiting'); T.bag(nil); T.event('AUCTION_HOUSE_AUCTION_CREATED', 888)
     eq(#A.features.ledger, 1); eq(A.features.ledger[1].kind, 'Posting'); check(not M.pending); check(not A.sellQueueCurrent)
 end)

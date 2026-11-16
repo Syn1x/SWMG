@@ -35,27 +35,13 @@ local function auctionUIError(message)
     return false
 end
 function M:Review(text, status)
-    -- A pending review disables trading. Display it before refreshing the
-    -- underlying page: a chart/skin error there must not strand the lock.
+    -- Keep prepared/required actions in the page status; never open a modal.
     self.reviewError=nil
-    local ok,reason=pcall(function()
-        if A.ShowReview then A.ShowReview(text) end
-        if A.suite and (not A.suite.review:IsShown() or not A.suite.reviewShade:IsShown()) then
-            error("The confirmation window did not become visible")
-        end
-    end)
-    if not ok then
-        self.reviewError=tostring(reason)
-        self:ClearTrade()
-        local message="Could not open confirmation. No request sent; please reopen the auction window."
-        self.status=message
-        pcall(self.Status,self,message)
-        if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("SWMG: "..message.." "..self.reviewError) end
-        return false
-    end
-    ok,reason=pcall(self.Status,self,status or text)
+    if A.CloseActionMenu then A.CloseActionMenu() end
+    if A.HideReview then A.HideReview() end
+    local ok,reason=pcall(self.Status,self,status or text)
     if not ok then self.reviewError=tostring(reason) end
-    return true
+    return ok
 end
 function M:FailTrade(reason, trade)
     local p=trade or self.pending
@@ -234,7 +220,8 @@ function M:PreparePost(row, quantity, price, duration, deferReview)
         .. " | Total: " .. A.MoneyText(price * quantity) .. "\nDuration: " .. ({2, 8, 24})[duration]
         .. " hours | Deposit charged now: " .. A.MoneyText(deposit,"cost")
         .. "\nProceeds if sold, after configured fee: " .. A.MoneyText(net) .. warning
-    if not deferReview or warning~="" then self:Review(text) end
+    if not deferReview then self:Review(text) end
+    A.CaptureSelectedPost(self.pending)
     return self.pending, warning
 end
 local function validUndercut(amount)
@@ -258,8 +245,9 @@ function A.UndercutPrice(row, amount)
         if field then amount = field:GetCopper() else amount = A.SellingUndercut() end
     end
     if not validUndercut(amount) then return nil, "Undercut needs whole gold, silver and copper; silver/copper must be 0-99." end
-    local result = M.sellResult
-    if not row or not result or A.Key(result.key) ~= A.Key(row.key) or result.serial ~= M.serial
+    local selectedQuote=A.SellSelectionQuote(row)
+    local result = selectedQuote or M.sellResult
+    if not row or not result or A.Key(result.key) ~= A.Key(row.key) or (not selectedQuote and result.serial ~= M.serial)
         or not result.seen or time() - result.seen < 0 or time() - result.seen > 30 then return nil, "refresh" end
     local lowest = result.competitor
     if not lowest then return nil, "No other seller has a buyout. Enter your own price." end
@@ -270,7 +258,28 @@ function A.UndercutPrice(row, amount)
     end
     return math.floor(lowest - amount)
 end
+function A.ContinueInlinePost()
+    local p=M.pending
+    if p and p.kind=="post" and p.state=="serverReview" then M:Confirm();return true end
+end
+function A.PostSelectedItem()
+    if A.ContinueInlinePost() then return end
+    local f=A.suite
+    if not f or f.tab~="Selling" or not M:Ready() then return end
+    local price=f.sellPrice:GetCopper()
+    if not price or price<=0 or not A.SaveSellProfile(f.selected,tonumber(f.sellQty:GetText()),price,f.sellFloor:GetCopper(),f.durationIndex) then
+        M:Status("Select an item and enter a valid quantity, price and minimum.");return
+    end
+    if M:PreparePost(f.selected,tonumber(f.sellQty:GetText()),price,f.durationIndex,true) then M:Confirm() end
+end
+function A.CancelAuctionNow(row)
+    local p=M.pending
+    if p and p.kind=="cancel" and p.state=="review" and row and p.row.auctionID==row.auctionID then M:Confirm();return end
+    M:PrepareCancel(row,true)
+    p=M.pending;if p and p.kind=="cancel" and p.state=="review" and p.row==row then M:Confirm() end
+end
 function A.UndercutAndPost()
+    if A.ContinueInlinePost() then return end
     local f = A.suite
     local row = f and f.tab == "Selling" and f.selected
     if not row then M:Status("Select a bag item first."); return end
@@ -296,18 +305,18 @@ function A.UndercutAndPost()
     if not pending then return end
     -- Only this explicit button click sends the post. Search completion,
     -- tab changes and queue advancement never post automatically.
-    if warning == "" then M:Confirm() end
+    M:Confirm()
     if f.selected==row then f.sellPrice:SetCopper(price) end
 end
-function M:PrepareCancel(row)
+function M:PrepareCancel(row, deferReview)
     if not row or not self:Ready() then return end
     local live = self:OwnedAuction(row.auctionID)
     if not self:SameOwnedAuction(row,live) or not AH.CanCancelAuction(row.auctionID) then self:Status("This auction changed or cannot be cancelled. Refresh your auctions."); return end
     local cost = AH.GetCancelCost(row.auctionID)
     if not affordable(cost) then self:Status("Not enough money for the cancellation fee."); return end
     self.pending = {kind = "cancel", state = "review", row = row, cost = cost, at = GetTime()}
-    self:Review("Cancel " .. row.quantity .. " x " .. A.ItemLabel(row) .. "\nCancellation fee: " .. A.MoneyText(cost,"cost")
-        .. "\nThe original deposit is forfeited. Recover the item from your mailbox before reposting.")
+    if not deferReview then self:Review("Cancel " .. row.quantity .. " x " .. A.ItemLabel(row) .. "\nCancellation fee: " .. A.MoneyText(cost,"cost")
+        .. "\nThe original deposit is forfeited. Recover the item from your mailbox before reposting.") end
 end
 function M:Confirm()
     local p = self.pending
@@ -379,7 +388,7 @@ function M:Confirm()
         p.state = "serverReview"
         A.RepostServerReview(p)
         local entry = p.queueID and A.SellQueueEntry(p.queueID); if entry then entry.sentAt = nil end
-        self:Review("The server requires an additional posting confirmation.\n" .. p.quantity .. " x " .. A.ItemLabel(p.row)
+        self:Review("The server requires another click. Click Complete posting on this page.\n" .. p.quantity .. " x " .. A.ItemLabel(p.row)
             .. "\nUnit price: " .. A.MoneyText(p.price) .. " | Deposit: " .. A.MoneyText(p.deposit,"cost"))
     else
         if p.craftOrder then A.ShowCraftPurchaseState(p)

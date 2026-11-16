@@ -10,9 +10,9 @@ local function reset(tab)
 end
 local blank='|cff1eff00|Hitem:101|h[]|h|r'
 local function reviewName(name)
-    local text=T.plain(A.suite.review.text:GetText())
+    local text=T.plain(M.status)
     check(text:find(name,1,true),text);check(not text:find('|h[]|h',1,true),text)
-    check(A.suite.review:IsShown() and A.suite.reviewShade:IsShown())
+    check(not A.suite.review:IsShown() and not A.suite.reviewShade:IsShown())
 end
 local function count(name)local n=0;for _,c in ipairs(T.calls())do if c.name==name then n=n+1 end end;return n end
 local function restore(fn,cleanup)local ok,err=pcall(fn);cleanup();check(ok,err)end
@@ -34,7 +34,7 @@ test('commodity purchase status resolves missing names without a confirmation di
     eq(count('confirmPurchase'),1);T.event('COMMODITY_PURCHASE_SUCCEEDED');check(not A.suite.reviewShade:IsShown())
 end)
 
-test('selling and server-required posting reviews resolve blank names without changing the source link',function()
+test('selling and server-required posting inline prompts resolve blank names without changing the source link',function()
     reset('Selling');local row={key=T.key(101),itemID=101,link=blank,name='',quantity=1,commodity=false,location={}}
     local validate,post=M.ValidatePost,AH.PostItem
     M.ValidatePost=function()return 100 end
@@ -46,7 +46,7 @@ test('selling and server-required posting reviews resolve blank names without ch
     end,function()M.ValidatePost,AH.PostItem=validate,post end)
 end)
 
-test('auction cancellation review recovers missing names and preserves exact auction identity',function()
+test('auction cancellation preparation recovers missing names and preserves exact auction identity',function()
     reset('My Auctions');local own,can=M.OwnedAuction,AH.CanCancelAuction
     local row={auctionID=11,key=T.key(101),link=blank,name='',quantity=2,total=1000}
     M.OwnedAuction=function()return {auctionID=11,itemKey=T.key(101),quantity=2,buyoutAmount=1000,status=0}end
@@ -83,12 +83,12 @@ test('dropdown layers follow raised windows and reused menus remain above their 
     eq(#T.calls(),0)
 end)
 
-test('transaction review closes dropdowns and cancellation removes every modal blocker',function()
+test('inline transaction status closes dropdowns and cancellation removes every modal blocker',function()
     reset();local f=A.suite
     A.ToggleActionMenu(f,f.moreTabs,{{text='Test option',action=function()end}},'CrossAuditMenu')
     local menu=A.actionMenu
     M.pending={kind='item',state='review',at=GetTime()};M:Review('Review fixture')
-    check(not menu:IsShown() and not A.actionMenu);check(f.reviewShade:IsShown())
+    check(not menu:IsShown() and not A.actionMenu);check(not f.reviewShade:IsShown())
     f.review.cancel.scripts.OnClick();check(not M.pending and not f.review:IsShown() and not f.reviewShade:IsShown())
     eq(#T.calls(),0)
 end)

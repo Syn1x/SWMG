@@ -39,7 +39,7 @@ test('selling coin fields preserve exact copper and reject invalid denominations
     local fields=f.sellPrice.fields
     fields[1]:SetText('12');fields[2]:SetText('34');fields[3]:SetText('56')
     eq(f.sellPrice:GetCopper(),123456)
-    f.post.scripts.OnClick();eq(M.pending.price,123456);eq(M.pending.state,'review');eq(calls('postItem'),0)
+    f.post.scripts.OnClick();eq(M.pending.price,123456);eq(M.pending.state,'waiting');eq(calls('postItem'),1)
     M:ClearTrade()
     for _,invalid in ipairs({'-1','1.5','abc','100'})do
         fields[2]:SetText(invalid);f.post.scripts.OnClick();check(not M.pending);check(not f.sellPrice:GetCopper())
@@ -106,17 +106,18 @@ test('undercut validates bag protection availability groups and auction house st
         A.Profession.ValidateGroup=old
     end
 end)
-test('undercut preserves server confirmation and below-vendor warning reviews',function()
+test('undercut keeps required server clicks inline and posts below vendor without a popup',function()
     local f,row=selling();quote(row,3000)
     local original=C_AuctionHouse.PostItem
     C_AuctionHouse.PostItem=function(...)original(...);return true end
     f.undercutPost.scripts.OnClick();eq(M.pending.state,'serverReview');eq(calls('postItem'),1)
-    M:Confirm();eq(calls('confirmPostItem'),1);C_AuctionHouse.PostItem=original
+    eq(f.undercutPost:GetText(),'Complete posting');check(f.undercutPost.enabled);check(not f.review:IsShown())
+    f.undercutPost.scripts.OnClick();eq(calls('confirmPostItem'),1);C_AuctionHouse.PostItem=original
     f,row=selling();quote(row,3000)
     local getInfo=C_Item.GetItemInfo
     C_Item.GetItemInfo=function(...)local data={getInfo(...)};data[11]=5000;return unpack(data,1,17)end
-    f.undercutPost.scripts.OnClick();eq(M.pending.state,'review');eq(calls('postItem'),0)
-    check(M.status:find('below vendor',1,true));C_Item.GetItemInfo=getInfo
+    f.undercutPost.scripts.OnClick();eq(M.pending.state,'waiting');eq(calls('postItem'),1)
+    check(not f.review:IsShown());C_Item.GetItemInfo=getInfo
 end)
 test('competitor completion preserves edits to any denomination',function()
     local f,row,id=selling();f.sellPrice:SetCopper(12345)
@@ -234,7 +235,7 @@ test('selling bag refresh waits for transactions and stays idle on other pages',
     A.OpenSuite('Scan');M.bagsDirty=true
     local reads,original=0,M.ReadBags;M.ReadBags=function(self,...)reads=reads+1;return original(self,...)end
     M:RefreshDirtyBags();eq(reads,0);M.ReadBags=original
-    A.OpenSuite('Selling');check(not M.bagsDirty);eq(calls('postItem'),0)
+    A.OpenSuite('Selling');check(not M.bagsDirty);eq(calls('postItem'),1)
 end)
 
 local function withSellStock(initial, fn)
@@ -430,7 +431,7 @@ test('a grouped posting still refuses a changed representative slot at confirmat
     local bags={[0]={[1]=bagItem(10940,20),[2]=bagItem(10940,2)}}
     withSellingBags(bags,function(f)
         A.SelectItemRow(M.bags[1]);f.sellPrice:SetCopper(1000);f.sellFloor:SetCopper(0)
-        f.post.scripts.OnClick();check(M.pending)
+        M:PreparePost(f.selected,22,1000,2);check(M.pending)
         bags[0][1]=bagItem(101);f.review.confirm.scripts.OnClick()
         check(not M.pending);eq(calls('postCommodity'),0);eq(calls('postItem'),0)
     end)
@@ -445,5 +446,142 @@ test('grouped equipment reposting retains one-copy posting while showing every a
         check(not f.sellAutoQuantity);bags[0][3]=bagItem(101);refresh()
         eq(f.selected.quantity,3);eq(f.sellQty:GetText(),'1')
         check(M:ValidatePost(f.selected,1,2000,2));eq(calls('postItem'),0)
+    end)
+end)
+
+local function chooseRows(f)
+    local rows={};for i,row in ipairs(f.data)do rows[i]=row end
+    f.selected=nil
+    for _,row in ipairs(rows)do A.SellingRowClick(row,true)end
+    return rows
+end
+local function finishChecks()
+    local guard=0
+    while M:Busy() do
+        guard=guard+1;check(guard<30,'Selected-price checks failed to finish')
+        T.tick(1)
+        local job=M.job
+        if job and job.waiting then
+            T.event(job.commodity and 'COMMODITY_SEARCH_RESULTS_UPDATED' or 'ITEM_SEARCH_RESULTS_UPDATED',job.commodity and job.key.itemID or job.key)
+        end
+    end
+end
+local function quotesFor(rows)
+    for _,row in ipairs(rows)do
+        T.scan.listings(row.itemID,row.commodity and {{unitPrice=5000,quantity=100}} or {T.itemOffer(row.itemID+1000,5000,1)},row.commodity,true)
+    end
+end
+
+test('Ctrl-click Selling rows toggles highlights locally and plain click clears the selection',function()
+    withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102),[3]=bagItem(10940,20)}},function(f)
+        f.selected=nil;local old=IsControlKeyDown;IsControlKeyDown=function()return true end
+        f.rows[1].scripts.OnClick(f.rows[1]);f.rows[2].scripts.OnClick(f.rows[2]);IsControlKeyDown=old
+        eq(#A.SellSelection().entries,2);check(f.rows[1].faSelection:IsShown());check(f.rows[2].faSelection:IsShown())
+        check(A.SellSelectionEntry(f.selected));eq(calls('search'),0);eq(calls('postItem'),0)
+        A.SellingRowClick(f.data[2],true);eq(#A.SellSelection().entries,1)
+        A.SellingRowClick(f.data[3],false);eq(#A.SellSelection().entries,0);eq(f.selected,f.data[3])
+        eq(calls('search'),0)
+    end)
+end)
+
+test('selected checks cover unique market keys once and never submit a posting',function()
+    local bags={[0]={[1]=bagItem(101),[2]=bagItem(101,1,'item:101:2'),[3]=bagItem(102),[4]=bagItem(10940,20)}}
+    withSellingBags(bags,function(f)
+        local rows=chooseRows(f);quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
+        eq(#A.SellSelection().entries,4);eq(calls('search'),3);eq(calls('postItem'),0);eq(calls('postCommodity'),0)
+        eq(f.selected,rows[1]);eq(f.sellPrice:GetCopper(),4990)
+        for _,row in ipairs(rows)do eq(A.SellSelectionQuote(row).competitor,5000)end
+        check(not M.pending);check(not f.review:IsShown())
+    end)
+end)
+
+test('multi-selection posts in checked table order and advances only on successful receipts',function()
+    withSellingBags({[0]={[1]=bagItem(10940,20),[2]=bagItem(102),[3]=bagItem(101)}},function(f)
+        local rows=chooseRows(f);quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
+        local original=C_AuctionHouse.PostItem
+        for i,row in ipairs(rows)do
+            eq(f.selected.itemID,row.itemID)
+            local before=calls('postItem')+calls('postCommodity')
+            f.undercutPost:Show()
+            C_AuctionHouse.PostItem=function(...)
+                check(f.undercutPost:IsShown() and f.undercutPost.enabled,'Clicked post control changed before submission')
+                check(not f.review:IsShown());return original(...)
+            end
+            f.undercutPost.scripts.OnClick();C_AuctionHouse.PostItem=original
+            eq(M.pending.price,4990);eq(M.pending.row.itemID,row.itemID);eq(#A.SellSelection().entries,#rows-i+1)
+            f.undercutPost.scripts.OnClick();eq(calls('postItem')+calls('postCommodity'),before+1)
+            T.event('AUCTION_HOUSE_AUCTION_CREATED',950+i)
+            eq(#A.SellSelection().entries,#rows-i);eq(calls('postItem')+calls('postCommodity'),before+1)
+        end
+        check(not f.selected and not M.pending);eq(calls('search'),3)
+    end)
+end)
+
+test('multi-selection failures retain the current item and cannot skip or submit the next',function()
+    withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102)}},function(f)
+        local rows=chooseRows(f);quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
+        f.undercutPost.scripts.OnClick();T.event('UI_ERROR_MESSAGE',1,ERR_AUCTION_DATABASE_ERROR)
+        check(not M.pending);eq(#A.SellSelection().entries,2);eq(f.selected,rows[1]);eq(calls('postItem'),1)
+        T.tick(1);eq(calls('postItem'),1)
+        f.undercutPost.scripts.OnClick();eq(M.pending.row.itemID,rows[1].itemID);eq(calls('postItem'),2)
+        M:ClearTrade()
+    end)
+end)
+
+test('a selected commodity uses a manual quantity then moves on without selling the remainder',function()
+    withSellingBags({[0]={[1]=bagItem(10940,20),[2]=bagItem(101)}},function(f)
+        local rows=chooseRows(f);local cloth,gear
+        for _,r in ipairs(rows)do if r.commodity then cloth=r else gear=r end end
+        A.SelectItemRow(cloth);A.SetSellQuantity(5,false);f.sellPrice:SetCopper(1234);f.sellFloor:SetCopper(0)
+        A.SelectItemRow(gear);A.SelectItemRow(cloth)
+        eq(f.sellQty:GetText(),'5');eq(f.sellPrice:GetCopper(),1234)
+        f.post.scripts.OnClick();eq(M.pending.quantity,5);T.event('AUCTION_HOUSE_AUCTION_CREATED',951)
+        eq(f.selected.itemID,gear.itemID);eq(#A.SellSelection().entries,1)
+        for _,r in ipairs(M.bags)do if r.commodity then eq(r.quantity,15);check(not A.SellSelectionEntry(r))end end
+        eq(calls('postCommodity'),1);M:Stop()
+    end)
+end)
+
+test('selected duplicate equipment stays on its next copy before advancing to the next item',function()
+    local bags={[0]={[1]=bagItem(101),[2]=bagItem(101),[3]=bagItem(102)}}
+    withSellingBags(bags,function(f)
+        local rows=chooseRows(f);quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
+        local first=f.selected;check(first.itemID==101);eq(first.quantity,2)
+        f.undercutPost.scripts.OnClick();T.event('AUCTION_HOUSE_AUCTION_CREATED',951)
+        eq(f.selected.itemID,101);eq(f.selected.slot,2);eq(#A.SellSelection().entries,2);eq(calls('postItem'),1)
+        f.undercutPost.scripts.OnClick();T.event('AUCTION_HOUSE_AUCTION_CREATED',952)
+        eq(f.selected.itemID,102);eq(#A.SellSelection().entries,1);eq(calls('postItem'),2)
+        eq(calls('search'),2)
+    end)
+end)
+
+test('expired selected prices check only the current item instead of restarting the entire selection',function()
+    withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102)}},function(f)
+        local rows=chooseRows(f);quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks();T.tick(31)
+        local before=calls('search');local current=f.selected
+        f.undercutPost.scripts.OnClick();finishChecks()
+        eq(calls('search'),before+1);eq(f.selected,current);eq(#A.SellSelection().entries,2);eq(calls('postItem'),0)
+        f.undercutPost.scripts.OnClick();eq(calls('postItem'),1);M:ClearTrade()
+    end)
+end)
+
+test('selected bag movement preserves selection identity and manual drafts',function()
+    local bags={[0]={[1]=bagItem(101),[2]=bagItem(10940,20)},[1]={}}
+    withSellingBags(bags,function(f,refresh)
+        chooseRows(f);local current=f.selected
+        f.sellPrice:SetCopper(4500);f.sellFloor:SetCopper(3000);A.SaveSellSelectionDraft()
+        bags[1][5]=bags[0][current.slot];bags[0][current.slot]=nil;refresh()
+        eq(#A.SellSelection().entries,2);check(A.SellSelectionEntry(f.selected));eq(f.selected.bag,1)
+        eq(f.sellPrice:GetCopper(),4500);eq(f.sellFloor:GetCopper(),3000);eq(calls('search'),0)
+    end)
+end)
+
+test('selected items remain protected by floors and Keep flags without opening confirmations',function()
+    withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102)}},function(f)
+        local rows=chooseRows(f);quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
+        local row=f.selected;f.sellFloor:SetCopper(5000);f.undercutPost.scripts.OnClick()
+        eq(calls('postItem'),0);check(not M.pending);eq(f.selected,row)
+        f.sellFloor:SetCopper(0);A.SetProtected(row.key,true);f.undercutPost.scripts.OnClick()
+        eq(calls('postItem'),0);check(not M.pending);eq(#A.SellSelection().entries,2);check(not f.review:IsShown())
     end)
 end)
