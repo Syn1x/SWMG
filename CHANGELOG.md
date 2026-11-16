@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.157-alpha
+
+- Allow freshly checked Tied lowest auctions with Unknown Items ahead in Cancel all tied and Cancel all tied + undercut. Continue skipping ties confirmed to have zero competing items ahead.
+- Keep unknown queue positions distinct from zero, including combined commodity price buckets. Revalidate position changes, active auction identity, fees and check age before each cancellation.
+- Update cancellation help text to explain the behavior. Single-auction cancellation remains independent of queue-position and price checks. No extra AH requests, polling or saved-data changes.
+
 ## 0.9.156-alpha
 
 - Speed up cancellation verification when the normal server confirmation is missing: begin checking after 0.25 seconds instead of 2 seconds, then retry after 1.25 seconds if needed. Keep one later recovery check for slow server responses.

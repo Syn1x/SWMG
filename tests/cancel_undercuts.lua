@@ -1015,13 +1015,17 @@ test('empty tied cancellation gives an inline hint without queries or a confirma
 end)
 
 
-test('tied batches skip front and unknown positions but keep checked competing units ahead',function()
+test('tied batches include unknown positions but skip confirmed front positions',function()
     fixture(6,function(w)
         for _,row in ipairs(M.owned)do tied(row)end
         M.owned[1].itemsAhead=0;M.owned[2].itemsAhead=nil;M.owned[3].itemsAhead=-1
         M.owned[4].itemsAhead=0/0;M.owned[5].itemsAhead=1.5
-        startTied();eq(#w.sent,1);eq(w.sent[1],6);eq(#A.cancelUndercutBatch.entries,1)
-        w.ack(6);check(not A.cancelUndercutBatch);eq(#M.owned,5)
+        startTied();local q=A.cancelUndercutBatch;eq(#q.entries,5)
+        for i,id in ipairs({2,3,4,5,6})do
+            if i>1 then startTied()end
+            eq(#w.sent,i);eq(w.sent[i],id);w.ack(id);eq(q.confirmed,i)
+        end
+        check(not A.cancelUndercutBatch);eq(#M.owned,1);eq(M.owned[1].auctionID,1)
     end)
 end)
 test('position changes after batch preparation or between clicks stop tied cancellations',function()
@@ -1034,15 +1038,16 @@ test('position changes after batch preparation or between clicks stop tied cance
         end)end
     end
 end)
-test('mixed commodity price buckets do not make tied auctions cancellation candidates',function()
+test('mixed commodity price buckets allow verified price ties with unknown queue position',function()
     fixture(1,function(w)
         T.setupItem(10940,1,7,1)
         local row=M.owned[1];row.key=T.key(10940);row.quantity=6;row.total=1200
         w.live[1].itemKey,w.live[1].quantity,w.live[1].buyoutAmount=row.key,6,1200
         T.scan.listings(10940,{{auctionID=1,unitPrice=1200,quantity=20,numOwnerItems=6,containsOwnerItem=true}},true,true)
         M:CheckUndercuts();T.tick();T.event('COMMODITY_SEARCH_RESULTS_UPDATED',10940)
-        eq(row.check,'Tied lowest');eq(row.itemsAhead,nil);startTied();eq(#w.sent,0)
-        check(not M.pending and not A.cancelUndercutBatch);check(M.status:find('unknown positions are skipped',1,true))
+        eq(row.check,'Tied lowest');eq(row.itemsAhead,nil);eq(M:ItemsAhead(row),nil)
+        startTied();eq(#w.sent,1);eq(w.sent[1],1);check(M.pending)
+        w.ack(1);check(not M.pending and not A.cancelUndercutBatch);eq(#M.owned,0)
     end)
 end)
 
@@ -1061,18 +1066,18 @@ test('combined cancellation includes both categories once and skips ineligible l
             check(f.cancelBoth:IsShown() and f.cancelBoth.enabled,'Combined button changed before native submission')
             check(not f.review:IsShown() and not f.reviewShade:IsShown());return old(id)
         end
-        startBoth();local q=A.cancelUndercutBatch;eq(q.mode,'both');eq(#q.entries,3);eq(q.cost,150)
-        for i,id in ipairs({1,2,11})do
+        startBoth();local q=A.cancelUndercutBatch;eq(q.mode,'both');eq(#q.entries,4);eq(q.cost,200)
+        for i,id in ipairs({1,2,4,11})do
             if i>1 then startBoth()end
             eq(#w.sent,i);eq(w.sent[i],id);w.ack(id,0);T.event('AUCTION_CANCELED',0);T.tick(1)
             eq(q.confirmed,i);eq(#w.sent,i)
-            if i<3 then
+            if i<4 then
                 check(f.cancelBoth.enabled);check(not f.cancelTied.enabled and not f.cancelUndercuts.enabled)
-                eq(f.cancelBoth:GetText(),'Cancel next combined ('..(3-i)..')')
+                eq(f.cancelBoth:GetText(),'Cancel next combined ('..(4-i)..')')
             end
         end
-        check(not M.pending and not A.cancelUndercutBatch);eq(#A.FeatureState().ledger,3)
-        eq(#T.calls(),3);check(M.status:find('Cancelled all 3 checked tied or undercut auctions',1,true))
+        check(not M.pending and not A.cancelUndercutBatch);eq(#A.FeatureState().ledger,4)
+        eq(#T.calls(),4);check(M.status:find('Cancelled all 4 checked tied or undercut auctions',1,true))
         eq(f.cancelBoth:GetText(),'Cancel all tied + undercut');check(f.cancelTied.enabled and f.cancelUndercuts.enabled and f.cancelBoth.enabled)
     end)
 end)
@@ -1121,7 +1126,7 @@ test('combined batches work with only one eligible category and respect total ca
 end)
 test('empty combined batch stays inline without queries while stop preserves a sent receipt',function()
     fixture(2,function(w)
-        tied(M.owned[1]);tied(M.owned[2]);M.owned[1].itemsAhead=0;M.owned[2].itemsAhead=nil
+        tied(M.owned[1]);tied(M.owned[2]);M.owned[1].itemsAhead=0;M.owned[2].itemsAhead=0
         startBoth();eq(#w.sent,0);eq(#T.calls(),0);check(not M.pending and not A.cancelUndercutBatch)
         check(M.status:find('No eligible tied or undercut',1,true));check(not A.suite.review:IsShown())
     end)
@@ -1309,4 +1314,37 @@ test('a later bounded fallback still recovers server removals after both fast ch
         check(A.suite.cancelUndercuts.enabled);eq(#A.FeatureState().ledger,0)
         T.advance(10);M:TradeTick();eq(ownedQueries(),3);eq(#w.sent,1)
     end)
+end)
+
+
+test('individual cancellation needs neither an ahead count nor a competitor price check',function()
+    fixture(1,function(w)
+        local row=M.owned[1];row.itemsAhead,row.checked,row.price,row.competitor,row.check,row.undercut=nil,nil,nil,nil,nil,nil
+        A.SelectItemRow(row);A.RefreshSuite();check(A.suite.cancel.enabled)
+        click(A.suite.cancel.scripts.OnClick);eq(#w.sent,1);eq(w.sent[1],1)
+        w.ack(1);check(not M.pending);eq(#M.owned,0)
+    end)
+end)
+
+test('unknown ties still exclude unchecked stale protected sold and mismatched prices',function()
+    for _,begin in ipairs({startTied,startBoth})do fixture(7,function(w)
+        for _,row in ipairs(M.owned)do tied(row);row.itemsAhead=nil end
+        M.owned[1].checked=nil;M.owned[2].checked=time()-121
+        A.SetProtected(M.owned[3].key,true);M.owned[4].sold=true;w.live[4].status=1
+        M.owned[5].competitor=nil;M.owned[6].competitor=1100
+        begin();eq(#w.sent,1);eq(w.sent[1],7);eq(#A.cancelUndercutBatch.entries,1)
+        w.ack(7);check(not M.pending and not A.cancelUndercutBatch);eq(#M.owned,6)
+    end)end
+end)
+
+test('unknown ties are revalidated if their position becomes known before cancellation',function()
+    for _,begin in ipairs({startTied,startBoth})do
+        for _,count in ipairs({0,10})do fixture(2,function(w)
+            for _,row in ipairs(M.owned)do tied(row);row.itemsAhead=nil end
+            begin();w.ack(1);M.owned[1].itemsAhead=count
+            begin();eq(#w.sent,1);check(not M.pending and not A.cancelUndercutBatch)
+            begin();eq(#w.sent,count==0 and 1 or 2)
+            if count>0 then w.ack(2);eq(#M.owned,0)else eq(#M.owned,1)end
+        end)end
+    end
 end)

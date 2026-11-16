@@ -211,7 +211,8 @@ local function checkedCancellation(r,mode)
         and r.competitor>0 and r.price>0 and (r.quantity or 0)>0
         and not A.IsProtected(r.key)
         and ((mode=="tied" or mode=="both") and r.check=="Tied lowest" and r.undercut==false and r.price==r.competitor
-                and (M:ItemsAhead(r) or 0)>0
+                -- A missing queue count does not invalidate a verified price tie.
+                and M:ItemsAhead(r)~=0
             or (mode=="undercut" or mode=="both") and r.check=="Undercut" and r.undercut==true and r.price>r.competitor)
 end
 local function batchMode(q) return q and q.mode or "undercut" end
@@ -224,7 +225,7 @@ local function batchEntryValid(q,e,live)
     local source=e.source
     return q.source==M.owned and checkedCancellation(source,batchMode(q)) and source.checked==e.checked
         and source.price==e.price and source.competitor==e.competitor
-        and (source.check~="Tied lowest" or source.itemsAhead==e.itemsAhead)
+        and (source.check~="Tied lowest" or M:ItemsAhead(source)==e.itemsAhead)
         and M:SameOwnedAuction(e,live) and AH.CanCancelAuction(e.auctionID)
         and AH.GetCancelCost(e.auctionID)==e.cost
 end
@@ -243,13 +244,13 @@ local function prepareCancellations(mode,deferReview)
             local cost=AH.GetCancelCost(r.auctionID)
             if validCancelCost(cost)then
                 q.entries[#q.entries+1]={source=r,auctionID=r.auctionID,key=M.CopyKey(r.key),name=r.name,link=r.link,
-                    quantity=r.quantity,total=r.total,price=r.price,competitor=r.competitor,checked=r.checked,cost=cost,itemsAhead=r.itemsAhead}
+                    quantity=r.quantity,total=r.total,price=r.price,competitor=r.competitor,checked=r.checked,cost=cost,itemsAhead=M:ItemsAhead(r)}
                 q.cost=q.cost+cost;q.quantity=q.quantity+r.quantity;seen[r.auctionID]=true
             end
         end
     end
-    if #q.entries==0 then M:Status(mode=="both" and "No eligible tied or undercut auctions. Click Check undercuts first. Front-of-line and unknown-position ties, sold, protected and stale listings are skipped."
-        or mode=="tied" and "No cancellable ties behind competitors. Click Check undercuts first. Only Tied lowest listings with items ahead are included; front-of-line and unknown positions are skipped."
+    if #q.entries==0 then M:Status(mode=="both" and "No eligible tied or undercut auctions. Click Check undercuts first. Confirmed front-of-line ties, sold, protected and stale listings are skipped."
+        or mode=="tied" and "No eligible tied auctions. Click Check undercuts first. Only Tied lowest listings are included; confirmed front-of-line, sold, protected and stale listings are skipped."
         or "No freshly checked, cancellable undercuts. Click Check undercuts first. Tied, sold and protected items are excluded.");return end
     if q.cost>GetMoney()then M:Status("Not enough money for the batch cancellation fees.");return end
     local lines={"Cancel "..#q.entries.." checked "..batchName(mode).." auctions ("..q.quantity.." items)?",
