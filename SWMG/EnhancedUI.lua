@@ -661,17 +661,17 @@ function A.BuildEnhancedUI(f, columns)
         M:Status(why or (ok and "Added to the crafting queue." or "Select a learned recipe and enter a whole craft count."))
         A.RefreshSuite()
     end)
-    f.craftAdvanced=CreateFrame("Frame",nil,p);f.craftAdvanced:SetAllPoints(p);f.craftAdvanced:Hide()
-    label(f.craftAdvanced, "Minimum profit / craft", 20, -470, 240)
+    f.craftAdvanced=CreateFrame("Frame",nil,p);f.craftAdvanced:SetSize(620,48);f.craftAdvanced:Hide()
+    label(f.craftAdvanced, "Minimum profit / craft", 0, 0, 240)
     local g, s, c = A.CopperToCoins(tonumber(A.FeatureState().filters.craftMinimum) or 0)
     f.craftProfitInputs = {}
     for i, coin in ipairs({{"g", g}, {"s", s}, {"c", c}}) do
-        local x = 25 + (i - 1) * 79
-        f.craftProfitInputs[i] = input(f.craftAdvanced, tostring(coin[2]), x, -492, 53)
+        local x = 5 + (i - 1) * 79
+        f.craftProfitInputs[i] = input(f.craftAdvanced, tostring(coin[2]), x, -22, 53)
         f.craftProfitInputs[i]:SetMaxLetters(i == 1 and 9 or 2)
-        label(f.craftAdvanced, coin[1], x + 56, -496, 20)
+        label(f.craftAdvanced, coin[1], x + 56, -26, 20)
     end
-    f.craftApply = button(f.craftAdvanced, "Apply minimum", 280, -492, 155, function()
+    f.craftApply = button(f.craftAdvanced, "Apply minimum", 260, -22, 155, function()
         local boxes = f.craftProfitInputs
         local value, reason = A.CoinsToCopper(boxes[1]:GetText(), boxes[2]:GetText(), boxes[3]:GetText())
         if not value then M:Status(reason or "Enter valid gold, silver and copper amounts."); return end
@@ -683,7 +683,7 @@ function A.BuildEnhancedUI(f, columns)
     f.craftPriceAll = button(p, "Refresh list", 20, -127, 135, A.RefreshCurrentList);f.craftPriceAll:Hide()
     A.HelpTip(f.craftPriceAll,"Refresh this list","Refresh outputs and materials for every recipe matching this view, including offscreen rows. Set All margins to include losses. Prices are saved for every page; buying still verifies exact prices. Use Update market at the top for a full market scan.")
     f.craftFind = button(p, "Find craft profits", 650, -64, 155, A.FindCraftProfits);f.craftFind:Hide()
-    f.craftSummary = A.TextRole(label(p, "", 20, -603, 880, 48),"muted")
+    f.craftSummary = A.TextRole(label(p, "", 20, -611, 880, 42),"muted")
     f.craftOptions=button(p,"Options",885,-127,160,function()
         local busy=M:Busy() or A.Scanner:Busy() or M.pending
         if A.RecipeDiscovery() then
@@ -704,7 +704,7 @@ function A.BuildEnhancedUI(f, columns)
             {text=A.ActionText.checkPrices,disabled=busy or not A.ahOpen or not f.selected,action=f.craftPriceCheck:GetScript("OnClick")},
             {text=A.ActionText.importProfession,disabled=busy or A.Profession.importJob~=nil,action=function() A.ImportRecipes();f.selected=nil;M:Status(A.craftingStatus);A.RefreshSuite() end},
             {text="Level / skill",action=A.ToggleCraftingRanges},
-            {text=f.craftAdvanced:IsShown() and "Hide minimum profit" or "Minimum profit",action=function() f.craftAdvanced:SetShown(not f.craftAdvanced:IsShown()) end},
+            {text=f.craftAdvanced:IsShown() and "Hide minimum profit" or "Minimum profit",action=function() f.craftAdvanced:SetShown(not f.craftAdvanced:IsShown());A.RefreshSuite() end},
             {text="Find craft profits",disabled=busy,action=A.FindCraftProfits},
             {text="Verify candidates",disabled=busy or not A.ahOpen,action=function() A.RefreshCraftPrices() end},
         }

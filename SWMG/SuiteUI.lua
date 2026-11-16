@@ -281,28 +281,38 @@ function A.EnsureSuitePage(page)
     for _,build in ipairs(f.pageBuilders[page] or {}) do build() end
     f.builtPages[page]=true
 end
+function A.SuiteTableFooter(f)
+    local extra=A.IsSuiteTablePage(f.tab) and A.CanvasExtraHeight(f) or 0
+    if f.tab=="Crafting" then
+        -- Only reserve the minimum-profit editor when it is open. The normal
+        -- recipe view needs navigation plus its two-line summary at the bottom.
+        return 660+extra-(f.craftAdvanced and f.craftAdvanced:IsShown() and 151 or 81)
+    end
+    return 436+extra
+end
 function A.SuitePageSize(f)
+    if f.tab=="Crafting" then return math.min(80,math.max(PAGE,math.floor((A.SuiteTableFooter(f)-209)/28))) end
     return A.IsSuiteTablePage(f.tab) and math.min(80, PAGE+math.floor(A.CanvasExtraHeight(f)/28)) or PAGE
 end
 function A.LayoutSuiteTable(f)
     local count=A.SuitePageSize(f)
     f:EnsureRows(count);f.visibleRows=count
     local extra=A.IsSuiteTablePage(f.tab) and A.CanvasExtraHeight(f) or 0
-    if f.tableLayoutExtra~=extra then
-        f.tableLayoutExtra=extra
+    local footer=A.SuiteTableFooter(f)
+    if f.tableLayoutExtra~=extra or f.tableFooterY~=footer then
+        f.tableLayoutExtra,f.tableFooterY=extra,footer
         for _,control in ipairs(f.tableFooterControls or {})do
             control.widget:ClearAllPoints()
             control.widget:SetPoint("TOPLEFT",control.x,control.y-extra)
         end
-        for _,cell in ipairs({{f.previousPage,20,-436},{f.nextPage,62,-436},{f.count,115,-443},{f.detail,24,-475}})do
-            cell[1]:ClearAllPoints();cell[1]:SetPoint("TOPLEFT",cell[2],cell[3]-extra)
+        for _,cell in ipairs({{f.previousPage,20,0},{f.nextPage,62,0},{f.count,115,-7},{f.detail,24,-39}})do
+            cell[1]:ClearAllPoints();cell[1]:SetPoint("TOPLEFT",cell[2],cell[3]-footer)
         end
     end
     if f.craftSummary and f.craftLayoutExtra~=extra then
         f.craftLayoutExtra=extra
-        f.craftSummary:ClearAllPoints();f.craftSummary:SetPoint("TOPLEFT",20,-603-extra)
-        f.craftAdvanced:ClearAllPoints();f.craftAdvanced:SetPoint("TOPLEFT",f.panels.Crafting,"TOPLEFT",0,-extra)
-        f.craftAdvanced:SetSize(1080,660)
+        f.craftSummary:ClearAllPoints();f.craftSummary:SetPoint("TOPLEFT",20,-611-extra)
+        f.craftAdvanced:ClearAllPoints();f.craftAdvanced:SetPoint("TOPLEFT",f.panels.Crafting,"TOPLEFT",20,-543-extra)
     end
     return count
 end

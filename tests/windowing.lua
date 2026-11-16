@@ -3,6 +3,8 @@ local A, M, test, eq, check, near = T.A, T.M, T.test, T.eq, T.check, T.near
 local originalCreate, originalParent, originalAH, originalLib = CreateFrame, UIParent, AuctionHouseFrame, LibStub
 local function geometry(f, width, height)
     f.width, f.height, f.scale = width, height, 1
+    local createFontString=f.CreateFontString
+    f.CreateFontString=function(self,...)return geometry(createFontString(self,...))end
     f.SetSize = function(self, w, h)
         local changed = self.width ~= w or self.height ~= h; self.width, self.height = w, h
         if changed and self.scripts.OnSizeChanged then self.scripts.OnSizeChanged(self, w, h) end
@@ -212,9 +214,19 @@ local function shownRows(rows)
     local count=0;for _,row in ipairs(rows)do if row:IsShown()then count=count+1 end end;return count
 end
 
+test('crafting uses the unused footer for recipes with only a compact summary below navigation',function()
+    local f,host=recipeViewport();host:SetSize(1096,912)
+    local height=f.faCanvasHeight;local footer=height-81
+    eq(f.visibleRows,math.floor((footer-209)/28));eq(shownRows(f.rows),f.visibleRows)
+    eq(f.previousPage.point[3],-footer);eq(f.craftSummary.point[3],49-height)
+    local gap=footer-(199+f.visibleRows*28)
+    check(gap>=10 and gap<38);check(height+f.craftSummary.point[3]<=49)
+    check(f.craftSummary:GetHeight()<=49)
+end)
+
 test('taller crafting windows show additional real recipe rows at normal text size',function()
     local f,host=recipeViewport()
-    eq(#f.data,40);eq(shownRows(f.rows),8)
+    eq(#f.data,40);eq(shownRows(f.rows),13)
     local cache=A.craftCache;local requests=#T.calls()
     host:SetSize(1400,1000)
     eq(f:GetScale(),1);check(f.visibleRows>8);eq(shownRows(f.rows),f.visibleRows)
@@ -227,15 +239,15 @@ end)
 test('expanded crafting paging and wheel scrolling reach the last recipe and hide spare controls',function()
     local f,host=recipeViewport();host:SetSize(1096,1000)
     local size=f.visibleRows;check(size>8)
-    f.nextPage.scripts.OnClick();eq(f.offset,size)
+    f.nextPage.scripts.OnClick();eq(f.offset,math.min(size,#f.data-size))
     f.tablePanel.scripts.OnMouseWheel(f.tablePanel,-100)
     eq(f.offset,#f.data-size);eq(f.rows[size].data,f.data[#f.data])
     check(not f.nextPage.enabled);check(f.count:GetText():find('40 of 40',1,true))
     local pool=#f.rows
     host:SetSize(1096,716)
-    eq(f.visibleRows,8);eq(shownRows(f.rows),8);eq(#f.rows,pool)
-    for i=9,#f.rows do check(not f.rows[i]:IsShown());check(f.rows[i].data==nil)end
-    f.tablePanel.scripts.OnMouseWheel(f.tablePanel,-100);eq(f.rows[8].data,f.data[40])
+    eq(f.visibleRows,13);eq(shownRows(f.rows),13);eq(#f.rows,pool)
+    for i=14,#f.rows do check(not f.rows[i]:IsShown());check(f.rows[i].data==nil)end
+    f.tablePanel.scripts.OnMouseWheel(f.tablePanel,-100);eq(f.rows[13].data,f.data[40])
 end)
 
 test('resizing and docking preserve selected craft drafts and transaction state',function()
@@ -244,7 +256,7 @@ test('resizing and docking preserve selected craft drafts and transaction state'
     M.pending=pending
     host:SetSize(1300,960);eq(M.pending,pending);eq(f.selected,selected);eq(f.craftCount:GetText(),'7')
     host:SetSize(780,540);eq(M.pending,pending);eq(f.selected,selected);eq(f.craftCount:GetText(),'7')
-    M.pending=nil;check(A.SetSuiteDetached(false));eq(f.visibleRows,8);eq(f.faCanvasHeight,660)
+    M.pending=nil;check(A.SetSuiteDetached(false));eq(f.visibleRows,13);eq(f.faCanvasHeight,660)
     eq(f.selected,selected);eq(f.craftCount:GetText(),'7');eq(#T.calls(),requests)
 end)
 
@@ -252,10 +264,41 @@ test('craft minimum controls and summary move below expanded rows without reallo
     local f,host=recipeViewport();host:SetSize(1096,1000)
     local pool=#f.rows;local first=f.rows[1];local last=f.rows[pool];local cache=A.craftCache;local requests=#T.calls()
     local extra=f.faCanvasHeight-660
-    eq(f.previousPage.point[3],-436-extra);eq(f.craftSummary.point[3],-603-extra)
-    eq(f.craftAdvanced.point[5],-extra);check(199+f.visibleRows*28<436+extra)
+    eq(f.previousPage.point[3],-579-extra);eq(f.craftSummary.point[3],-611-extra)
+    eq(f.craftAdvanced.point[5],-543-extra);check(199+f.visibleRows*28<579+extra)
     for _=1,10 do host:SetSize(1096,716);host:SetSize(1096,1000)end
     eq(#f.rows,pool);eq(f.rows[1],first);eq(f.rows[pool],last);eq(A.craftCache,cache);eq(#T.calls(),requests)
+end)
+
+test('crafting reserves a compact editor only while minimum profit is open without losing drafts',function()
+    local f,host=recipeViewport();host:SetSize(1096,912)
+    f.rows[2].scripts.OnClick(f.rows[2]);local selected=f.selected
+    f.craftCount:SetText('7');f.craftProfitInputs[2]:SetText('23')
+    local count=f.visibleRows;local cache=A.craftCache;local requests=#T.calls()
+    local function choose(label)
+        f.craftOptions.scripts.OnClick()
+        for _,r in ipairs(A.actionMenu.rows)do
+            if r:IsShown() and r:GetText()==label then r.scripts.OnClick(r);return end
+        end
+        error('Missing menu action: '..label)
+    end
+    choose('Minimum profit');check(f.craftAdvanced:IsShown());check(f.visibleRows<count)
+    local footer=-f.previousPage.point[3];local editor=-f.craftAdvanced.point[5]
+    check(199+f.visibleRows*28+10<=footer);check(footer+25<editor)
+    check(editor+48<-f.craftSummary.point[3]);check(editor+48<f.faCanvasHeight)
+    eq(f.selected,selected);eq(f.craftCount:GetText(),'7');eq(f.craftProfitInputs[2]:GetText(),'23')
+    host:SetSize(1096,716);eq(f.visibleRows,10);eq(f.craftAdvanced.point[5],-543)
+    choose('Hide minimum profit');eq(f.visibleRows,13);eq(f.craftCount:GetText(),'7')
+    eq(f.craftProfitInputs[2]:GetText(),'23');eq(A.craftCache,cache);eq(#T.calls(),requests)
+end)
+
+test('switching between compact crafting and auction lists restores each footer at the same height',function()
+    local f,host=recipeViewport();host:SetSize(1096,912)
+    local count=f.visibleRows;local footer=f.previousPage.point[3];local requests=#T.calls()
+    A.OpenSuite('My Auctions');eq(f.previousPage.point[3],-436-A.CanvasExtraHeight(f))
+    A.OpenSuite('Crafting');eq(f.visibleRows,count);eq(f.previousPage.point[3],footer)
+    check(A.SetSuiteDetached(false));eq(f.visibleRows,13);eq(f.previousPage.point[3],-579)
+    check(199+f.visibleRows*28<-f.previousPage.point[3]);eq(#T.calls(),requests)
 end)
 
 test('Craft to DE and recipe pages gain rows with footer controls kept below the viewport',function()

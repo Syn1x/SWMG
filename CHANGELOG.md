@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.135-alpha
+
+- Use the Crafting page's unused footer space for additional recipe rows, including in the docked view. Keep pagination and the recipe summary together near the bottom.
+- Reserve space for minimum-profit fields only while that editor is open. Resizing and toggling the editor preserve recipe selection, purchase quantities and entered minimums without new market requests.
+
 ## 0.9.134-alpha
 
 - Show more rows when the floating Auctions, Shopping, Selling and other shared lists grow taller, instead of leaving them fixed at eight.
