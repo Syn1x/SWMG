@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.152-alpha
+
+- Add Cancel all tied beside Cancel all undercut on Auctions. It targets freshly checked Tied lowest listings with equal competing unit prices, independent of posting order.
+- Start the first tied cancellation directly, then use Cancel next tied for each remaining listing. Keep tied and undercut batches separate, with the existing receipt updates, sounds, Stop control, fee checks and protected-item exclusions.
+
 ## 0.9.151-alpha
 
 - Add a seven-day profit bar chart above the History sales list, including today, with green profits, red losses, and exact amounts on hover.

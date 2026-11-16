@@ -171,14 +171,18 @@ end
 
 -- A cancellation batch is session-only. Only a physical button click sends
 -- an auction request; acknowledgements advance the position, never transact.
-local function checkedUndercut(r)
+local function checkedCancellation(r,mode)
     local age=r.checked and time()-r.checked
-    return r.check=="Undercut" and r.undercut==true and age and age>=0 and age<=120
+    return age and age>=0 and age<=120
         and not r.sold and not r.cancelled and r.key and r.auctionID
         and type(r.price)=="number" and type(r.competitor)=="number"
-        and r.competitor>0 and r.price>r.competitor and (r.quantity or 0)>0
+        and r.competitor>0 and r.price>0 and (r.quantity or 0)>0
         and not A.IsProtected(r.key)
+        and (mode=="tied" and r.check=="Tied lowest" and r.undercut==false and r.price==r.competitor
+            or mode=="undercut" and r.check=="Undercut" and r.undercut==true and r.price>r.competitor)
 end
+local function batchMode(q) return q and q.mode or "undercut" end
+local function batchButton(mode) return mode=="tied" and "Cancel all tied" or "Cancel all undercut" end
 local function validCancelCost(cost)
     return type(cost)=="number" and cost>=0 and cost<=1e12 and cost==math.floor(cost)
 end
@@ -189,7 +193,7 @@ local function ownedIndex()
 end
 local function batchEntryValid(q,e,live)
     local source=e.source
-    return q.source==M.owned and checkedUndercut(source) and source.checked==e.checked
+    return q.source==M.owned and checkedCancellation(source,batchMode(q)) and source.checked==e.checked
         and source.price==e.price and source.competitor==e.competitor
         and M:SameOwnedAuction(e,live) and AH.CanCancelAuction(e.auctionID)
         and AH.GetCancelCost(e.auctionID)==e.cost
@@ -198,13 +202,13 @@ function A.StopUndercutCancellation()
     A.TradeProgressStop(A.cancelUndercutBatch)
     A.cancelUndercutBatch=nil
 end
-function A.PrepareCancelUndercuts(deferReview)
+local function prepareCancellations(mode,deferReview)
     if not M:Ready()then return end
     if not AH.HasFullOwnedAuctionResults()then M:Status("Refresh your auctions, then check undercuts first.");return end
     local live,seen=ownedIndex(),{}
-    local q={source=M.owned,entries={},index=1,confirmed=0,cost=0,quantity=0}
+    local q={mode=mode,source=M.owned,entries={},index=1,confirmed=0,cost=0,quantity=0}
     for _,r in ipairs(M.owned)do
-        if checkedUndercut(r) and not seen[r.auctionID] and M:SameOwnedAuction(r,live[r.auctionID])
+        if checkedCancellation(r,mode) and not seen[r.auctionID] and M:SameOwnedAuction(r,live[r.auctionID])
             and AH.CanCancelAuction(r.auctionID)then
             local cost=AH.GetCancelCost(r.auctionID)
             if validCancelCost(cost)then
@@ -214,9 +218,10 @@ function A.PrepareCancelUndercuts(deferReview)
             end
         end
     end
-    if #q.entries==0 then M:Status("No freshly checked, cancellable undercuts. Click Check undercuts first. Tied, sold and protected items are excluded.");return end
+    if #q.entries==0 then M:Status(mode=="tied" and "No freshly checked, cancellable ties. Click Check undercuts first. Only Tied lowest listings are included."
+        or "No freshly checked, cancellable undercuts. Click Check undercuts first. Tied, sold and protected items are excluded.");return end
     if q.cost>GetMoney()then M:Status("Not enough money for the batch cancellation fees.");return end
-    local lines={"Cancel "..#q.entries.." checked undercut auctions ("..q.quantity.." items)?",
+    local lines={"Cancel "..#q.entries.." checked "..mode.." auctions ("..q.quantity.." items)?",
         "Fees: "..A.MoneyText(q.cost,"cost")..". Original deposits are forfeited."}
     for i=1,math.min(3,#q.entries)do
         local e=q.entries[i];lines[#lines+1]=e.quantity.." x "..A.ItemLabel(e)
@@ -225,15 +230,20 @@ function A.PrepareCancelUndercuts(deferReview)
     lines[#lines+1]="One click per auction. Collect returns from your mailbox."
     A.cancelUndercutBatch=q
     A.CancelProgress(q)
-    A.TradeProgressStage(q,"Ready to cancel","Click Cancel all undercut to start.")
+    A.TradeProgressStage(q,"Ready to cancel","Click "..batchButton(mode).." to start.")
     M.pending={kind="cancelUndercuts",state="review",batch=q,at=GetTime()}
     if not deferReview then M:Review(table.concat(lines,"\n")) end
     return q
 end
-function A.CancelNextUndercut()
+function A.PrepareCancelUndercuts(deferReview) return prepareCancellations("undercut",deferReview) end
+function A.PrepareCancelTied(deferReview) return prepareCancellations("tied",deferReview) end
+local function cancelNext(mode)
     local q=A.cancelUndercutBatch
+    if q and batchMode(q)~=mode then
+        M:Status("Finish or stop the current cancellation batch before switching categories.");return
+    end
     if not q or not q.approved then
-        if not q then q=A.PrepareCancelUndercuts(true) end
+        if not q then q=prepareCancellations(mode,true) end
         if q and M.pending and M.pending.kind=="cancelUndercuts" then M:Confirm() end
         return
     end
@@ -258,6 +268,8 @@ function A.CancelNextUndercut()
     M:Confirm()
     if M.pending==p and p.state=="waiting"then M:Status("Cancelling "..(q.confirmed+1).." / "..#q.entries..". Waiting for the server...")end
 end
+function A.CancelNextUndercut() return cancelNext("undercut") end
+function A.CancelNextTied() return cancelNext("tied") end
 function A.ConfirmCancelUndercuts(p)
     local q=p.batch
     if A.cancelUndercutBatch~=q or q.approved or not AH.HasFullOwnedAuctionResults()then
@@ -269,10 +281,10 @@ function A.ConfirmCancelUndercuts(p)
     end end
     if q.cost>GetMoney()then M:ClearTrade();M:Status("Not enough money for the batch cancellation fees. Nothing cancelled.");return end
     if AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady()then
-        A.ReviewNotice("Server busy. Nothing cancelled; click Cancel all undercut again when ready.");return
+        A.ReviewNotice("Server busy. Nothing cancelled; click "..batchButton(batchMode(q)).." again when ready.");return
     end
     q.approved=true;M.pending=nil
-    A.CancelNextUndercut()
+    cancelNext(batchMode(q))
     if not M.pending then A.HideReview() end
 end
 function A.UndercutCancellationCompleted(p)
@@ -283,8 +295,8 @@ function A.UndercutCancellationCompleted(p)
     if A.cancelUndercutBatch~=q then M:Status(p.removalVerified and "Auction no longer listed. Batch stopped; check your mailbox."
         or "Cancellation confirmed. Batch stopped; collect returns from your mailbox.")
     elseif q.index>#q.entries then
-        A.StopUndercutCancellation();M:Status(q.verifiedRemovals and ("All "..q.confirmed.." checked undercut auctions are no longer listed. Check your mailbox.")
-            or ("Cancelled all "..q.confirmed.." checked undercut auctions. Collect returns from your mailbox."))
+        A.StopUndercutCancellation();M:Status(q.verifiedRemovals and ("All "..q.confirmed.." checked "..batchMode(q).." auctions are no longer listed. Check your mailbox.")
+            or ("Cancelled all "..q.confirmed.." checked "..batchMode(q).." auctions. Collect returns from your mailbox."))
     else
         A.TradeProgressStage(q,"Ready for next click","Next: "..A.ItemLabel(q.entries[q.index])..". Click Cancel next.")
         M:Status((q.verifiedRemovals and "Removed " or "Cancelled ")..q.confirmed.." / "..#q.entries..". Next: "..A.ItemLabel(q.entries[q.index])..". Click Cancel next.")

@@ -883,3 +883,131 @@ test('batch cancellation keeps conservative pacing only when the client has no r
         AH.IsThrottledMessageSystemReady=ready;check(ok,why)
     end)
 end)
+
+local function tied(row)
+    row.check,row.undercut,row.competitor='Tied lowest',false,row.price
+end
+local function startTied()click(A.suite.cancelTied.scripts.OnClick)end
+
+test('Cancel all tied starts directly and advances only its tied listings after receipts',function()
+    fixture(4,function(w)
+        tied(M.owned[1]);tied(M.owned[3]);tied(M.owned[4]);A.RefreshSuite()
+        local f=A.suite;f.cancelTied:Show();local old=AH.CancelAuction
+        AH.CancelAuction=function(id)
+            check(f.cancelTied:IsShown() and f.cancelTied.enabled,'Clicked tied button changed before submission')
+            check(not f.review:IsShown() and not f.reviewShade:IsShown());return old(id)
+        end
+        startTied();local q=A.cancelUndercutBatch;eq(q.mode,'tied');eq(#q.entries,3);eq(q.cost,150);eq(w.sent[1],1)
+        for i,id in ipairs({1,3,4})do
+            if i>1 then startTied();eq(w.sent[i],id)end
+            eq(#w.sent,i);w.ack(id,0);eq(q.confirmed,i);T.tick(1);eq(#w.sent,i)
+            if i<3 then check(f.cancelTied.enabled);check(not f.cancelUndercuts.enabled);eq(f.cancelTied:GetText(),'Cancel next tied ('..(3-i)..')')end
+        end
+        check(not A.cancelUndercutBatch and not M.pending);eq(#M.owned,1);eq(M.owned[1].auctionID,2)
+        eq(#A.FeatureState().ledger,3);check(M.status:find('Cancelled all 3 checked tied',1,true))
+        check(f.cancelUndercuts.enabled);eq(f.cancelTied:GetText(),'Cancel all tied')
+        eq(#T.calls(),3)
+    end)
+end)
+
+test('tied cancellation excludes undercuts own-only lowest protected sold stale and unresolved listings',function()
+    fixture(12,function(w)
+        for _,row in ipairs(M.owned)do tied(row)end
+        M.owned[2].check,M.owned[2].undercut,M.owned[2].competitor='Undercut',true,900
+        M.owned[3].check,M.owned[3].competitor='Lowest',1100
+        M.owned[4].check,M.owned[4].competitor='No rivals',nil
+        M.owned[5].sold=true;w.live[5].status=1
+        A.SetProtected(M.owned[6].key,true);M.owned[7].checked=time()-121;M.owned[8].checked=nil
+        w.live[9].blocked=true;M.owned[10].check,M.owned[10].price='Price unclear',nil
+        M.owned[11].undercut=true;M.owned[12].checked=time()+1
+        M.owned[#M.owned+1]=M.owned[1]
+        startTied();eq(#A.cancelUndercutBatch.entries,1);eq(w.sent[1],1);eq(#w.sent,1)
+        w.ack(1);eq(#w.sent,1);check(not A.cancelUndercutBatch)
+    end)
+end)
+
+test('switching cancellation categories never submits or advances the other batch',function()
+    for _,mode in ipairs({'tied','undercut'})do
+        fixture(3,function(w)
+            if mode=='tied' then tied(M.owned[1]);tied(M.owned[2]) else tied(M.owned[3]) end
+            local begin=mode=='tied' and startTied or start
+            local other=mode=='tied' and A.CancelNextUndercut or A.CancelNextTied
+            begin();local pending=M.pending;click(other);eq(M.pending,pending);eq(#w.sent,1)
+            w.ack(1);local q=A.cancelUndercutBatch;eq(q.index,2)
+            click(other);eq(A.cancelUndercutBatch,q);eq(q.index,2);eq(#w.sent,1)
+            T.tick(1);begin();eq(w.sent[2],2);eq(#w.sent,2);w.ack(2)
+        end)
+    end
+end)
+
+test('tied batch revalidates equality freshness variants quantities fees and protection before each next click',function()
+    for _,change in ipairs({function(w,r)r.check,r.undercut,r.competitor='Undercut',true,900 end,
+        function(w,r)r.check,r.competitor='Lowest',1100 end,function(w,r)r.checked=time()-121 end,
+        function(w,r)w.live[1].itemKey=T.key(999)end,function(w,r)w.live[1].quantity=1 end,
+        function(w,r)w.fees[2]=51 end,function(w,r)A.SetProtected(r.key,true)end})do
+        fixture(2,function(w)
+            tied(M.owned[1]);tied(M.owned[2]);startTied();w.ack(1)
+            change(w,M.owned[1]);T.tick(1);startTied()
+            eq(#w.sent,1);check(not M.pending and not A.cancelUndercutBatch);eq(#A.FeatureState().ledger,1)
+        end)
+    end
+end)
+
+test('tied cancellation keeps the same button ready when server throttling blocks first or later clicks',function()
+    fixture(2,function(w)
+        tied(M.owned[1]);tied(M.owned[2]);T.scan.ready(false);startTied()
+        eq(#w.sent,0);check(M.pending);eq(A.cancelUndercutBatch.mode,'tied')
+        check(A.suite.cancelTied.enabled);check(not A.suite.cancelUndercuts.enabled)
+        check(M.status:find('Cancel all tied again',1,true));check(not A.suite.review:IsShown())
+        T.scan.ready(true);T.tick(1);eq(#w.sent,0);startTied();eq(#w.sent,1);w.ack(1)
+        T.scan.ready(false);startTied();eq(#w.sent,1);check(not M.pending);check(A.suite.cancelTied.enabled)
+        T.scan.ready(true);T.tick(1);eq(#w.sent,1);startTied();eq(#w.sent,2);w.ack(2)
+    end)
+end)
+
+test('tied batch checks total cancellation fees and rechecks them before sending',function()
+    fixture(2,function(w)
+        tied(M.owned[1]);tied(M.owned[2]);w.money=99;startTied();eq(#w.sent,0);check(not M.pending)
+        w.money=100;click(A.PrepareCancelTied);check(M.pending);eq(A.cancelUndercutBatch.cost,100)
+        w.fees[2]=51;startTied();eq(#w.sent,0);check(not M.pending and not A.cancelUndercutBatch)
+    end)
+end)
+
+test('failed tied cancellation releases controls without inventing receipts or advancing',function()
+    fixture(2,function(w)
+        tied(M.owned[1]);tied(M.owned[2]);startTied()
+        T.event('UI_ERROR_MESSAGE',1,ERR_AUCTION_DATABASE_ERROR)
+        check(not M.pending and not A.cancelUndercutBatch);eq(#A.FeatureState().ledger,0)
+        eq(#M.owned,2);check(A.suite.cancelTied.enabled);check(A.suite.cancelUndercuts.enabled)
+        T.tick(1);eq(#w.sent,1)
+    end)
+end)
+
+test('tied batches stop explicitly and still account for an already sent receipt exactly once',function()
+    fixture(2,function(w)
+        tied(M.owned[1]);tied(M.owned[2]);startTied();A.suite.stop.scripts.OnClick()
+        check(not A.cancelUndercutBatch);check(M.pending);w.ack(1,0);T.event('AUCTION_CANCELED',0)
+        eq(#A.FeatureState().ledger,1);check(not M.pending);T.tick(1);eq(#w.sent,1)
+        eq(#M.owned,1);check(A.suite.cancelTied.enabled)
+    end)
+end)
+
+test('commodity ties from the real competitor check can be cancelled without dividing unit prices again',function()
+    fixture(1,function(w)
+        T.setupItem(10940,1,7,1)
+        local row=M.owned[1];row.key=T.key(10940);row.quantity=6;row.total=1200
+        w.live[1].itemKey,w.live[1].quantity,w.live[1].buyoutAmount=row.key,6,1200
+        T.scan.listings(10940,{{unitPrice=1200,quantity=20,numOwnerItems=6,containsOwnerItem=true}},true,true)
+        M:CheckUndercuts();T.tick();T.event('COMMODITY_SEARCH_RESULTS_UPDATED',10940)
+        check(not M:Busy());eq(row.check,'Tied lowest');eq(row.price,1200);eq(row.competitor,1200)
+        startTied();eq(w.sent[1],1);eq(M.pending.row.total,1200);w.ack(1)
+        eq(#M.owned,0);eq(#A.FeatureState().ledger,1)
+    end)
+end)
+
+test('empty tied cancellation gives an inline hint without queries or a confirmation window',function()
+    fixture(2,function(w)
+        startTied();eq(#w.sent,0);check(not M.pending and not A.cancelUndercutBatch)
+        check(M.status:find('Only Tied lowest',1,true));check(not A.suite.review:IsShown());eq(#T.calls(),0)
+    end)
+end)
