@@ -36,7 +36,11 @@ function A.SameRow(a, b)
     if a.recipe or b.recipe then return a.recipe and b.recipe and a.recipe.id == b.recipe.id end
     if a.sellGroup or b.sellGroup then return a.sellGroup==b.sellGroup end
     if a.bag or b.bag then return a.bag == b.bag and a.slot == b.slot end
-    if a.auctionID or b.auctionID then return a.auctionID == b.auctionID end
+    if a.auctionID or b.auctionID then
+        if a.auctionID~=b.auctionID or (a.sold==true)~=(b.sold==true) then return false end
+        return not a.sold or a.quantity==b.quantity and a.total==b.total
+            and (a.soldOccurrence or 1)==(b.soldOccurrence or 1)
+    end
     if a.commodity or b.commodity then return a.price == b.price end
     return a.rule == b.rule
 end

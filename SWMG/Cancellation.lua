@@ -37,17 +37,23 @@ function M:CancelOwnedUpdate()
         or not AH.HasFullOwnedAuctionResults or not AH.HasFullOwnedAuctionResults() then return end
     local n=AH.GetNumOwnedAuctions()
     if type(n)~="number" or n<0 or n~=math.floor(n) then return end
-    local target
-    for i=1,n do
-        local row=AH.GetOwnedAuctionInfo(i)
-        -- Missing rows mean incomplete data, even if the full-results flag is set.
-        if not row or not row.auctionID then return end
-        if row.auctionID==p.row.auctionID then target=row end
+    local rows,complete,sales=self:OwnedIndex(true)
+    -- Missing rows or conflicting active identities are not proof of removal.
+    if not complete then return end
+    local target=rows[p.row.auctionID]
+    if target and target.status==1 then
+        local newSale=false
+        for signature,count in pairs(sales[p.row.auctionID] or {})do
+            if count>((p.cancelSoldBefore or {})[signature] or 0) then newSale=true;break end
+        end
+        -- Old sold portions survive cancellation of the active remainder.
+        -- A new sold portion still takes the existing sale-race failure path.
+        if not newSale then target=nil end
     end
     if v then v.waiting=false end
     if target then
         if target.status==1 then
-            for _,row in ipairs(self.owned)do if row.auctionID==target.auctionID then row.sold,row.check,row.undercut=true,"Sold",false end end
+            for _,row in ipairs(self.owned)do if row.auctionID==target.auctionID and not row.sold then row.sold,row.check,row.undercut=true,"Sold",false end end
             self:ForgetAuctionStock(target.auctionID)
             self:FailTrade("That auction sold while cancellation was pending. Remaining cancellations stopped; check your mail.")
         elseif not self:SameOwnedAuction(p.row,target) then

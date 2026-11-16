@@ -995,7 +995,7 @@ function A.RefreshSuite()
         for _, field in ipairs(f.sellUndercut.fields) do field:SetEnabled(not busy) end
     end
     if f.tab == "Selling" then A.RefreshSellingDraft() end
-    local preparedCancel=M.pending and M.pending.kind=="cancel" and M.pending.state=="review" and r and M.pending.row.auctionID==r.auctionID
+    local preparedCancel=M.pending and M.pending.kind=="cancel" and M.pending.state=="review" and r and A.SameRow(M.pending.row,r)
     if f.cancel then f.cancel:SetEnabled((not busy or preparedCancel) and A.ahOpen and r ~= nil and f.tab == "My Auctions" and not r.sold) end
     if f.cancelUndercuts then
         local q=A.cancelUndercutBatch

@@ -274,7 +274,7 @@ function A.PostSelectedItem()
 end
 function A.CancelAuctionNow(row)
     local p=M.pending
-    if p and p.kind=="cancel" and p.state=="review" and row and p.row.auctionID==row.auctionID then M:Confirm();return end
+    if p and p.kind=="cancel" and p.state=="review" and row and A.SameRow(p.row,row) then M:Confirm();return end
     M:PrepareCancel(row,true)
     p=M.pending;if p and p.kind=="cancel" and p.state=="review" and p.row==row then M:Confirm() end
 end
@@ -361,12 +361,13 @@ function M:Confirm()
             else A.ReviewNotice(message) end
             self:Status(message);return
         end
-        local live = self:OwnedAuction(p.row.auctionID)
+        local live,soldBefore = self:OwnedAuction(p.row.auctionID,true)
         if p.repostID and A.IsProtected(p.row.key) then self:ClearTrade(); self:Status("This repost item is now protected; cancellation stopped."); return end
         if not self:SameOwnedAuction(p.row,live) or not AH.CanCancelAuction(p.row.auctionID)
             or AH.GetCancelCost(p.row.auctionID) ~= p.cost or not affordable(p.cost) then
             self:ClearTrade(); self:Status("Cancellation conditions changed. Refresh your auctions."); return
         end
+        p.cancelSoldBefore=soldBefore
         action, args = "CancelAuction", {p.row.auctionID}
     end
     if not action then return end

@@ -31,19 +31,47 @@ function M:RemoveCancelledAuction(id)
     -- intact, even when the client's owned-auction cache updates later.
     for i=#self.owned,1,-1 do
         local row=self.owned[i]
-        if row.auctionID==id then
+        if row.auctionID==id and not row.sold then
             row.cancelled,row.check,row.undercut=true,"Cancelled",false
             table.remove(self.owned,i)
         end
     end
-    if A.suite and A.suite.selected and A.suite.selected.auctionID==id then A.suite.selected=nil end
+    if A.suite and A.suite.selected and A.suite.selected.auctionID==id and not A.suite.selected.sold then A.suite.selected=nil end
     A.uiRevision=(A.uiRevision or 0)+1
 end
-function M:OwnedAuction(id)
-    for i=1,AH.GetNumOwnedAuctions()do local r=AH.GetOwnedAuctionInfo(i);if r and r.auctionID==id then return r end end
+-- Sold portions may share the active remainder's auction ID. All trading
+-- lookups must prefer the active record, independent of native row order.
+function M:OwnedIndex(trackSales)
+    local rows,conflicts,sales,complete={},{},trackSales and {} or nil,true
+    for i=1,AH.GetNumOwnedAuctions()do
+        local r=AH.GetOwnedAuctionInfo(i)
+        if not r or not r.auctionID or not r.itemKey then complete=false
+        else
+            local id,previous=r.auctionID,rows[r.auctionID]
+            if trackSales and r.status==1 then
+                local parts=sales[id] or {};sales[id]=parts
+                local signature=table.concat({A.Key(r.itemKey),r.quantity or 0,r.buyoutAmount or 0,r.bidAmount or 0},"/")
+                parts[signature]=(parts[signature] or 0)+1
+            end
+            if not conflicts[id] then
+                if not previous or previous.status==1 and r.status~=1 then rows[id]=r
+                elseif previous.status~=1 and r.status~=1 and (A.Key(previous.itemKey)~=A.Key(r.itemKey)
+                    or previous.quantity~=r.quantity or previous.buyoutAmount~=r.buyoutAmount) then
+                    -- Conflicting active identities cannot safely identify a target.
+                    rows[id],conflicts[id],complete=nil,true,false
+                end
+            end
+        end
+    end
+    return rows,complete,sales
+end
+function M:OwnedAuction(id,trackSales)
+    local rows,complete,sales=self:OwnedIndex(trackSales)
+    return rows[id],sales and sales[id],complete
 end
 function M:SameOwnedAuction(row,live)
-    return live and live.status~=1 and live.itemKey and A.Key(live.itemKey)==A.Key(row.key)
+    return row and not row.sold and not row.cancelled and live and live.auctionID==row.auctionID
+        and live.status~=1 and live.itemKey and row.key and A.Key(live.itemKey)==A.Key(row.key)
         and live.quantity==row.quantity and live.buyoutAmount==row.total
 end
 function A.QueueUndercuts()
@@ -188,11 +216,6 @@ local function batchName(mode) return mode=="both" and "tied or undercut" or mod
 local function validCancelCost(cost)
     return type(cost)=="number" and cost>=0 and cost<=1e12 and cost==math.floor(cost)
 end
-local function ownedIndex()
-    local rows={}
-    for i=1,AH.GetNumOwnedAuctions()do local r=AH.GetOwnedAuctionInfo(i);if r then rows[r.auctionID]=r end end
-    return rows
-end
 local function batchEntryValid(q,e,live)
     local source=e.source
     return q.source==M.owned and checkedCancellation(source,batchMode(q)) and source.checked==e.checked
@@ -208,7 +231,7 @@ end
 local function prepareCancellations(mode,deferReview)
     if not M:Ready()then return end
     if not AH.HasFullOwnedAuctionResults()then M:Status("Refresh your auctions, then check undercuts first.");return end
-    local live,seen=ownedIndex(),{}
+    local live,seen=M:OwnedIndex(),{}
     local q={mode=mode,source=M.owned,entries={},index=1,confirmed=0,cost=0,quantity=0}
     for _,r in ipairs(M.owned)do
         if checkedCancellation(r,mode) and not seen[r.auctionID] and M:SameOwnedAuction(r,live[r.auctionID])
@@ -281,7 +304,7 @@ function A.ConfirmCancelUndercuts(p)
     if A.cancelUndercutBatch~=q or q.approved or not AH.HasFullOwnedAuctionResults()then
         M:ClearTrade();M:Status("Cancellation batch changed. Check undercuts again.");return
     end
-    local live=ownedIndex()
+    local live=M:OwnedIndex()
     for _,e in ipairs(q.entries)do if not batchEntryValid(q,e,live[e.auctionID])then
         M:ClearTrade();M:Status("An auction, fee or undercut check changed. Nothing cancelled; check undercuts again.");return
     end end

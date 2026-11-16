@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.155-alpha
+
+- Fix active auction cancellation when sold portions share its auction ID. Use one active-first lookup for single cancellations, every cancellation batch, repost checks and undercut comparisons, regardless of native row order.
+- Keep active and sold rows distinct when selecting, redrawing, returning to Auctions or refreshing the list. Identical sold portions also retain separate selection identities.
+- Remove only the active remainder after cancellation and preserve existing sold records through subsequent list refreshes. Existing sold portions no longer block cancellation verification or make it falsely report a new sale.
+- Continue rejecting changed quantities, conflicting active identities, new sale races, expired checks and changed fees. The fix adds no AH queries, background polling or saved-data changes.
+
 ## 0.9.154-alpha
 
 - Add Cancel all tied + undercut beside the separate Auctions cancellation buttons. Combine freshly checked undercuts and eligible ties in one batch, without a confirmation popup.

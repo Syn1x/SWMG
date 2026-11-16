@@ -1131,3 +1131,113 @@ test('empty combined batch stays inline without queries while stop preserves a s
         eq(#A.FeatureState().ledger,1);T.tick(1);eq(#w.sent,1);check(not M.pending)
     end)
 end)
+
+
+-- Forever can expose sold portions and the remaining listing under one ID.
+local function soldCopies(w,first,id)
+    id=id or 1
+    local active
+    for _,r in ipairs(w.live)do if r.auctionID==id and r.status~=1 then active=r;break end end
+    local sold={auctionID=id,itemKey=active.itemKey,quantity=1,buyoutAmount=3000,status=1}
+    local row={auctionID=id,key=active.itemKey,quantity=1,total=3000,sold=true,check='Sold',name='Sold portion'}
+    table.insert(w.live,first and 1 or #w.live+1,sold);M.owned[#M.owned+1]=row
+    AH.CanCancelAuction=function(target)
+        for _,r in ipairs(w.live)do if r.auctionID==target and r.status~=1 then return not r.blocked end end
+        return false
+    end
+    return sold,row
+end
+local function removeActive(w,id)
+    for i=#w.live,1,-1 do if w.live[i].auctionID==id and w.live[i].status~=1 then table.remove(w.live,i)end end
+end
+test('sold portions cannot block cancellation batches sharing an auction ID in either native order',function()
+    for _,begin in ipairs({start,startTied,startBoth})do for _,first in ipairs({true,false})do fixture(1,function(w)
+        if begin~=start then tied(M.owned[1])end
+        local sold,row=soldCopies(w,first);begin()
+        eq(#w.sent,1,'Active remainder should be cancellable alongside sold portions')
+        removeActive(w,1);T.event('AUCTION_CANCELED',1)
+        check(not M.pending and not A.cancelUndercutBatch);eq(#M.owned,1);eq(M.owned[1],row)
+        check(row.sold and not row.cancelled);eq(w.live[1],sold)
+    end)end end
+end)
+
+
+test('active and sold selections stay separate through redraws navigation and list refresh',function()
+    fixture(1,function(w)
+        local active=M.owned[1];local _,sold=soldCopies(w,true)
+        -- Even identical quantity and price must not turn a sold selection into an active order.
+        sold.quantity,sold.total=active.quantity,active.total
+        A.SelectItemRow(active);A.RefreshSuite();eq(A.suite.selected,active);check(A.suite.cancel.enabled)
+        eq(T.plain(A.suite.itemPane.summary:GetText()):match('^Sold'),nil)
+        check(not A.SameRow(active,sold));check(not A.SameRow(sold,active))
+        A.SelectItemRow(sold);A.RefreshSuite();eq(A.suite.selected,sold);check(not A.suite.cancel.enabled)
+        click(function()A.CancelAuctionNow(sold)end);eq(#w.sent,0);check(not M.pending)
+        local f=A.suite;f.restoreSelection=active;A.RestoreListSelection(f,{sold,active},false);eq(f.selected,active)
+        f.restoreSelection=sold;A.RestoreListSelection(f,{active,sold},false);eq(f.selected,sold)
+        A.SelectItemRow(active);click(function()A.CancelAuctionNow(active)end);eq(#w.sent,1)
+        removeActive(w,1);T.event('AUCTION_CANCELED',1);eq(#M.owned,1);eq(M.owned[1],sold)
+    end)
+end)
+test('pending cancellation ignores preexisting sold fragments and completes when only the active part disappears',function()
+    for _,first in ipairs({true,false})do fixture(2,function(w)
+        local _,sold=soldCopies(w,first)
+        start();local q=A.cancelUndercutBatch;local p=M.pending;eq(#w.sent,1)
+        T.event('OWNED_AUCTIONS_UPDATED');eq(M.pending,p);check(not p.removalVerified)
+        removeActive(w,1);T.event('OWNED_AUCTIONS_UPDATED')
+        check(not M.pending);check(p.removalVerified);eq(q.confirmed,1);eq(#A.FeatureState().ledger,0)
+        eq(#M.owned,2);check(sold.sold and not sold.cancelled);check(A.suite.cancelUndercuts.enabled)
+        start();eq(w.sent[2],2);w.ack(2);check(not M.pending and not A.cancelUndercutBatch)
+        eq(#M.owned,1);eq(M.owned[1],sold)
+    end)end
+end)
+test('a new sale after submission is not confused with an old sold portion',function()
+    fixture(1,function(w)
+        local active=M.owned[1];local native,sold=soldCopies(w,false)
+        start();local p=M.pending
+        removeActive(w,1)
+        -- An identical additional sale must be detected by multiplicity, not only its fields.
+        w.live[#w.live+1]={auctionID=1,itemKey=native.itemKey,quantity=1,buyoutAmount=3000,status=1}
+        T.event('OWNED_AUCTIONS_UPDATED')
+        check(not M.pending and not A.cancelUndercutBatch);check(not p.removalVerified)
+        check(M.status:find('sold while cancellation',1,true));eq(#A.FeatureState().ledger,0)
+        check(active.sold);check(sold.sold and not sold.cancelled);eq(#w.sent,1)
+    end)
+end)
+test('a changed active quantity still blocks cancellation even beside older sold portions',function()
+    fixture(1,function(w)
+        local active=M.owned[1];soldCopies(w,false);start();local p=M.pending
+        for _,r in ipairs(w.live)do if r.status~=1 then r.quantity=1 end end
+        T.event('OWNED_AUCTIONS_UPDATED');check(not M.pending and not A.cancelUndercutBatch)
+        check(not active.sold);check(not p.removalVerified);check(M.status:find('changed while cancellation',1,true))
+        eq(#A.FeatureState().ledger,0)
+    end)
+end)
+test('confirmed cancellation preserves sold rows in refreshed owned data including repeated identical portions',function()
+    fixture(1,function(w)
+        soldCopies(w,true);soldCopies(w,false)
+        start();removeActive(w,1);T.event('AUCTION_CANCELED',1)
+        M:LoadOwned(false,true);T.tick();T.event('OWNED_AUCTIONS_UPDATED')
+        eq(#M.owned,2);check(M.owned[1].sold and M.owned[2].sold)
+        eq(M.owned[1].soldOccurrence,1);eq(M.owned[2].soldOccurrence,2)
+        check(not A.SameRow(M.owned[1],M.owned[2]));A.SelectItemRow(M.owned[1]);A.RefreshSuite();eq(A.suite.selected,M.owned[1])
+        A.SelectItemRow(M.owned[2]);A.RefreshSuite();eq(A.suite.selected,M.owned[2]);check(not A.suite.cancel.enabled)
+        check(M:IsCancelledAuction(1));eq(#A.FeatureState().ledger,1)
+    end)
+end)
+test('native active-auction lookup remains ID-specific with the same item in several listings',function()
+    fixture(2,function(w)
+        w.live[2].itemKey=M.owned[1].key;M.owned[2].key=M.owned[1].key
+        soldCopies(w,true);eq(M:OwnedAuction(1).status,0);eq(M:OwnedAuction(2).auctionID,2)
+        check(not M:SameOwnedAuction(M.owned[1],M:OwnedAuction(2)))
+        removeActive(w,1);click(function()A.CancelAuctionNow(M.owned[1])end)
+        eq(#w.sent,0);check(not M.pending);eq(M:OwnedAuction(1).status,1)
+    end)
+end)
+test('conflicting active identities do not become a cancellation or a false removal confirmation',function()
+    fixture(1,function(w)
+        start();local p=M.pending;local first=w.live[1]
+        w.live[2]={auctionID=1,itemKey=first.itemKey,quantity=1,buyoutAmount=first.buyoutAmount,status=0}
+        T.event('OWNED_AUCTIONS_UPDATED');eq(M.pending,p);check(not p.removalVerified)
+        eq(M:OwnedAuction(1),nil);eq(#A.FeatureState().ledger,0)
+    end)
+end)

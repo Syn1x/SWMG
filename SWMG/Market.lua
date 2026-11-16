@@ -515,10 +515,16 @@ end
 function M:OwnedEvent()
     local job = self.job
     if not job or job.kind ~= "owned" or not job.waiting or not AH.HasFullOwnedAuctionResults() then return end
-    local rows = {}
+    local rows,portions = {},{}
     for i = 1, AH.GetNumOwnedAuctions() do
         local r = AH.GetOwnedAuctionInfo(i)
-        if r and not self:IsCancelledAuction(r.auctionID) then rows[#rows + 1] = {key = copyKey(r.itemKey), auctionID = r.auctionID,
+        if r and (r.status==1 or not self:IsCancelledAuction(r.auctionID)) then
+            local occurrence
+            if r.status==1 then
+                local signature=table.concat({r.auctionID,A.Key(r.itemKey),r.quantity or 0,r.buyoutAmount or 0},"/")
+                portions[signature]=(portions[signature] or 0)+1;occurrence=portions[signature]
+            end
+            rows[#rows + 1] = {key = copyKey(r.itemKey), auctionID = r.auctionID,soldOccurrence=occurrence,
             name = A.ResolveName(r.itemKey, r.itemLink) or "Loading item name...",
             link = r.itemLink, quantity = r.quantity, total = r.buyoutAmount,
             sold = r.status == 1, bidder = r.bidder, check = r.status == 1 and "Sold" or "Not checked"} end
@@ -571,8 +577,7 @@ function M:CheckUndercuts()
         for _,row in ipairs(groups[A.Key(k)]) do row.check="Checking" end
         self:Search(k, function(result)
             if self.sequence ~= seq then return end
-            local owned = {}
-            if result then for i = 1, AH.GetNumOwnedAuctions() do local r = AH.GetOwnedAuctionInfo(i); if r then owned[r.auctionID] = r end end end
+            local owned = result and self:OwnedIndex() or {}
             for _, row in ipairs(groups[A.Key(k)]) do
                 local live = owned[row.auctionID]
                 local unchanged = self:SameOwnedAuction(row,live)

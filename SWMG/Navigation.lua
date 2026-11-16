@@ -66,7 +66,7 @@ function A.RestoreListSelection(f,rows,preparing)
     if not old then return end
     f.restoreSelection=nil;f.selected=nil
     for _,row in ipairs(rows or {})do
-        local same=old.auctionID and row.auctionID==old.auctionID
+        local same=old.auctionID and A.SameRow(old,row)
             or old.entry and row.entry and old.entry.id==row.entry.id and old.accountScope==row.accountScope
             or not old.auctionID and not old.entry and A.SameRow(old,row)
         if same then f.selected=row;break end

@@ -234,7 +234,7 @@ local function refreshView(context)
             if rows and A.suite==f and f.tab=='My Auctions' then
                 f.selected=nil;f.offset=0;A.sortedTables=nil
                 for _,row in ipairs(rows)do
-                    if selected and row.auctionID==selected.auctionID then f.selected=row;break end
+                    if selected and A.SameRow(selected,row) then f.selected=row;break end
                 end
             end
             A.FinishViewRefresh(context,not rows and (reason or 'Refresh failed; previous rows kept') or nil)

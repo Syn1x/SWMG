@@ -226,4 +226,20 @@ test('unknown items-ahead values sort after known quantities in both directions'
     A.FeatureState().sorts['My Auctions'].descending=true
     result=A.SortTableRows('My Auctions',rows);eq(result[1],rows[2]);eq(result[3],rows[3])
 end)
+
+test('undercut checks prefer the active remainder over sold portions with the same auction ID',function()
+    for _,first in ipairs({true,false})do
+        reset();T.setupItem(10940,1,7,1)
+        local active=owned(11,10940,7,1200);local sold=owned(11,10940,2,1300,1)
+        local rows=first and {sold,active} or {active,sold}
+        T.scan.listings(10940,{offer(90,1100,10),offer(11,1200,7,true)},true,true)
+        withOwned(rows,function()
+            M:LoadOwned(true);finish()
+            local result=M.owned[first and 2 or 1];local sale=M.owned[first and 1 or 2]
+            eq(result.check,'Undercut');eq(result.price,1200);eq(result.itemsAhead,10)
+            eq(sale.check,'Sold');eq(sale.itemsAhead,nil);eq(A.QueueUndercuts(),1)
+            local searches=0;for _,c in ipairs(T.calls())do if c.name=='search' then searches=searches+1 end end;eq(searches,1)
+        end);noTrade()
+    end
+end)
 reset()
