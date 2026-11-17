@@ -35,6 +35,7 @@ test("auction sale alerts work outside AH with colored item links and no queries
         check(ok, err); eq(#messages, 1)
         check(messages[1]:find("Shadow Wizard Money Gang:", 1, true))
         check(messages[1]:find("Sold:|r " .. item, 1, true))
+        check(messages[1]:find("|cff9a9a9a["..date("%H:%M:%S",time()).."]|r ",1,true))
         check(not messages[1]:find("profit", 1, true))
         eq(#T.calls(), 0); eq(#A.FeatureState().ledger, 0)
         eq(A.uiRevision, revision); eq(A.ledgerRevision, ledger)
@@ -235,6 +236,9 @@ test("formatted auction sales reach the chosen chat away from AH without queries
         local revision,ledger=A.uiRevision,A.ledgerRevision
         formatted();eq(#output[3],1);eq(#messages,0)
         check(output[3][1]:find('Sold:|r '..item,1,true))
+        local original=output[3][1]
+        check(original:find('['..date('%H:%M:%S',time())..']',1,true))
+        T.advance(65);eq(output[3][1],original)
         check(A.Market.ownedDirty);eq(A.Market.ownedDirty.scope,A.Market.scope)
         eq(#T.calls(),0);eq(#A.FeatureState().ledger,0)
         eq(A.uiRevision,revision);eq(A.ledgerRevision,ledger)
@@ -276,6 +280,7 @@ test("sale-chat menu test verifies the selected destination without fabricating 
         f.saleChatWindow.scripts.OnClick();T.choose('Send test message')
         eq(#output[3],1);eq(#messages,0)
         check(output[3][1]:find('Test:',1,true));check(not output[3][1]:find('Sold:',1,true))
+        check(output[3][1]:find('['..date('%H:%M:%S',time())..']',1,true))
         check(f.settingsStatus:GetText():find('Test sent to Auctions (3)',1,true))
         eq(A.ViewChoice('saleChatWindow'),3);check(A.Option('saleAlerts'))
         check(not A.saleAlertReceipts and not A.Market.ownedDirty)

@@ -43,6 +43,11 @@ function A.SaleChatWindow()
     return DEFAULT_CHAT_FRAME, "Default chat"
 end
 
+local function printSaleMessage(message,frame)
+    -- Stamp receipt time once; hidden chat tabs retain that time when viewed later.
+    local stamp="|cff9a9a9a["..date("%H:%M:%S",time()).."]|r "
+    A.Print(stamp..message,frame)
+end
 local function playSaleSound()
     -- Native coin sound, also used for confirmed cancellations. Optional
     -- audio must not interrupt chat delivery or transaction observers.
@@ -51,7 +56,7 @@ end
 function A.TestSaleChat()
     local frame,name=A.SaleChatWindow()
     local enabled=A.Option("saleAlerts")
-    A.Print("|cff5fe3a1Test:|r Sale alert chat delivery is working."
+    printSaleMessage("|cff5fe3a1Test:|r Sale alert chat delivery is working."
         ..(enabled and "" or " Auction sale alerts are currently OFF."),frame)
     if enabled then playSaleSound() end
     return "Test sent to "..name..(enabled and "." or ". Auction sale alerts are OFF.")
@@ -102,7 +107,7 @@ function A.AuctionSaleAlert(event, arg, item)
     end
     if #receipts >= 64 then table.remove(receipts, 1) end
     receipts[#receipts + 1] = {name = name, sources = {[event]=true}, at = now}
-    A.Print("|cff5fe3a1Sold:|r " .. item, A.SaleChatWindow())
+    printSaleMessage("|cff5fe3a1Sold:|r " .. item, A.SaleChatWindow())
     playSaleSound()
 end
 

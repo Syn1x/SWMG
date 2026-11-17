@@ -766,7 +766,7 @@ function A.BuildSettingsUI(f)
         f.optionButtons[key].optionTitle = title
     end
     A.HelpTip(f.optionButtons.saleAlerts, "Auction sale chat alerts",
-        "Prints a chat message when the server confirms a sale while you are online, even away from the auction house. Mail collection does not repeat alerts. Sale amounts and profit come from settled mail.")
+        "Prints a chat message with your local receipt time (HH:MM:SS) when the server confirms a sale while you are online, even away from the auction house. Mail collection does not repeat alerts. Sale amounts and profit come from settled mail.")
     f.saleChatWindow = button(p, "", 555, -306, 490, function()
         local entries,current={},A.ViewChoice("saleChatWindow",0)
         for _,choice in ipairs(A.SaleChatChoices()) do

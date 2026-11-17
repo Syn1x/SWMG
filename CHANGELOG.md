@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.161-alpha
+
+- Add a muted local-time timestamp (HH:MM:SS) to auction sale chat notifications and the sale-chat test message. Preserve the receipt time when viewing an unfocused chat tab later.
+
+
 ## 0.9.160-alpha
 
 - Isolate background worker errors, limit repeated retries, and show recent failures under Settings > Runtime checks. Release failed price-check sequences and material-check busy flags while preserving submitted transactions.
