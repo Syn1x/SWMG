@@ -2,7 +2,7 @@ local T = ...
 local A, test, eq, check = T.A, T.test, T.eq, T.check
 local item = "|cff1eff00|Hitem:101:0:0:0|h[Green Vest]|h|r"
 local function fixture(run)
-    T.reset()
+    T.reset();A.saleQuantityState=nil
     local oldChat, oldEnum, oldFormat, oldSound = DEFAULT_CHAT_FRAME, Enum, ERR_AUCTION_SOLD_S, PlaySound
     local messages,sounds = {},{}
     PlaySound=function(id,channel)sounds[#sounds+1]={id=id,channel=channel}end
@@ -353,3 +353,100 @@ test("missing or failing sale audio cannot interrupt chat or replay duplicate al
 end)
 
 T.reset()
+
+local function quantityFixture(run)
+    chatFixture(function(messages,output,windows,sounds)
+        local api=C_AuctionHouse
+        local oldCount,oldInfo,oldFull,oldTimer=api.GetNumOwnedAuctions,api.GetOwnedAuctionInfo,api.HasFullOwnedAuctionResults,C_Timer
+        local rows,timers,full={}, {},true
+        api.GetNumOwnedAuctions=function()return #rows end
+        api.GetOwnedAuctionInfo=function(i)return rows[i]end
+        api.HasFullOwnedAuctionResults=function()return full end
+        C_Timer={After=function(delay,fn)eq(delay,.25);timers[#timers+1]=fn end}
+        local function set(value,complete)rows=value;full=complete~=false end
+        local function flush(seconds)
+            T.advance(seconds or .3);local batch=timers;timers={};for _,fn in ipairs(batch)do fn()end
+        end
+        local ok,why=xpcall(function()run(messages,output,sounds,set,flush)end,debug.traceback)
+        api.GetNumOwnedAuctions,api.GetOwnedAuctionInfo,api.HasFullOwnedAuctionResults,C_Timer=oldCount,oldInfo,oldFull,oldTimer
+        A.saleQuantityState=nil
+        check(ok,why)
+    end)
+end
+local function portion(id,quantity,sold)
+    return {auctionID=id,itemKey=T.key(101),itemLink=item,quantity=quantity,status=sold and 1 or 0,buyoutAmount=1234}
+end
+local function sold(id)T.event('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION',Enum.AuctionHouseNotification.AuctionSold,item,id)end
+local function hasQuantity(message,n)return message:find('|cffb7c2cex'..n..'|r',1,true)~=nil end
+
+test('quantity alert uses the new sold portion rather than the remaining or original stack',function()
+    quantityFixture(function(messages,output,sounds,set,flush)
+        A.SaveViewChoice('saleChatWindow',3);A.ahOpen=false
+        set({portion(42,20),portion(42,7,true)});A.CaptureSaleQuantities(true)
+        set({portion(42,15),portion(42,7,true),portion(42,5,true)})
+        sold(42);modern();legacy();eq(#output[3],0);flush()
+        eq(#output[3],1);eq(#messages,0);eq(#sounds,1);check(hasQuantity(output[3][1],5))
+        check(output[3][1]:find(item,1,true));check(not output[3][1]:find('1234',1,true))
+        eq(#T.calls(),0);eq(#A.FeatureState().ledger,0)
+    end)
+end)
+test('system-first sale pairs its later auction ID and preserves the first timestamp',function()
+    quantityFixture(function(messages,output,sounds,set,flush)
+        set({portion(42,20)});A.CaptureSaleQuantities(true)
+        local stamp=date('%H:%M:%S',time());legacy()
+        set({portion(42,15),portion(42,5,true)});T.event('OWNED_AUCTIONS_UPDATED');sold(42);modern();flush(1.1)
+        eq(#messages,1);eq(#sounds,1);check(hasQuantity(messages[1],5))
+        check(messages[1]:find('['..stamp..']',1,true));check(messages[1]:find(item,1,true));eq(#T.calls(),0)
+    end)
+end)
+test('subsequent partial sales report each new portion without reusing sold history',function()
+    quantityFixture(function(messages,output,sounds,set,flush)
+        set({portion(42,20)});A.CaptureSaleQuantities(true)
+        set({portion(42,15),portion(42,5,true)});sold(42);flush();check(hasQuantity(messages[1],5))
+        set({portion(42,13),portion(42,5,true),portion(42,2,true)});sold(42);flush();check(hasQuantity(messages[2],2))
+        sold(42);flush();check(messages[3]:find('quantity unavailable',1,true));eq(#sounds,3);eq(#T.calls(),0)
+    end)
+end)
+test('identical sold portions remain distinct while mixed new sizes remain ambiguous',function()
+    quantityFixture(function(messages,output,sounds,set,flush)
+        set({portion(42,20)});A.CaptureSaleQuantities(true)
+        set({portion(42,10),portion(42,5,true),portion(42,5,true)});sold(42);sold(42);flush()
+        eq(#messages,2);check(hasQuantity(messages[1],5));check(hasQuantity(messages[2],5))
+        set({portion(42,5,true),portion(42,5,true),portion(42,2,true),portion(42,8,true)})
+        sold(42);flush();check(messages[3]:find('quantity unavailable',1,true));eq(#T.calls(),0)
+    end)
+end)
+test('old sold rows active quantities and auction IDs never become invented sale quantities',function()
+    quantityFixture(function(messages,output,sounds,set,flush)
+        set({portion(42,20),portion(42,7,true)});A.CaptureSaleQuantities(true)
+        sold(42);flush();check(messages[1]:find('quantity unavailable',1,true))
+        set({portion(42,20),portion(42,7,true),portion(99,5,true)});sold(42);flush()
+        check(messages[2]:find('quantity unavailable',1,true));eq(#T.calls(),0)
+    end)
+end)
+test('incomplete owned data cannot claim quantity and merged sold portions stay unknown',function()
+    quantityFixture(function(messages,output,sounds,set,flush)
+        set({portion(42,15),portion(42,5,true)});A.CaptureSaleQuantities(true)
+        set({portion(42,13),portion(42,7,true)},false);sold(42);flush()
+        check(messages[1]:find('quantity unavailable',1,true))
+        set({portion(42,13),portion(42,7,true)});sold(42);flush()
+        check(messages[2]:find('quantity unavailable',1,true));eq(#T.calls(),0)
+    end)
+end)
+test('deferred sale delivery respects disabled alerts and changed character scopes',function()
+    quantityFixture(function(messages,output,sounds,set,flush)
+        set({});A.CaptureSaleQuantities(true);sold(42);A.options.saleAlerts=false;flush()
+        eq(#messages,0);eq(#sounds,0);A.options.saleAlerts=true
+        sold(42);local scope=A.Market.scope;A.Market.scope=scope..'-Other';flush();A.Market.scope=scope
+        eq(#messages,0);eq(#sounds,0);eq(#T.calls(),0)
+    end)
+end)
+test('unavailable owned-cache APIs preserve the sale alert and its sound',function()
+    quantityFixture(function(messages,output,sounds,set,flush)
+        local read=C_AuctionHouse.GetOwnedAuctionInfo
+        set({portion(42,5,true)});C_AuctionHouse.GetOwnedAuctionInfo=function()error('Cache unavailable')end
+        sold(42);flush();C_AuctionHouse.GetOwnedAuctionInfo=read
+        eq(#messages,1);eq(#sounds,1);check(messages[1]:find('quantity unavailable',1,true));eq(#T.calls(),0)
+    end)
+end)
+T.reset();A.saleQuantityState=nil

@@ -171,7 +171,7 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
     if event == "AUCTION_HOUSE_SHOW_NOTIFICATION" or event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then
         if A.db then
             A.Market:TradeEvent(event,arg,arg2,arg3)
-            A.AuctionSaleAlert(event,arg,arg2)
+            A.AuctionSaleAlert(event,arg,arg2,arg3)
         end
         return
     end
@@ -285,7 +285,9 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
         A.Market:SearchEvent(true, arg)
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" then A.Scanner:BulkEvent()
     elseif event == "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" or event == "AUCTION_HOUSE_BROWSE_FAILURE" then A.Scanner:NetworkEvent(event)
-    elseif event == "OWNED_AUCTIONS_UPDATED" then A.Market:OwnedEvent()
+    elseif event == "OWNED_AUCTIONS_UPDATED" then
+        A.CaptureSaleQuantities(true)
+        A.Market:OwnedEvent()
     elseif event == "ITEM_DATA_LOAD_RESULT" or event == "GET_ITEM_INFO_RECEIVED" then A.ItemDataLoaded(arg, arg2)
     elseif event == "ADDON_LOADED" then A.RegisterSkin()
     elseif not receipt then A.Market:TradeEvent(event, arg, arg2)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.162-alpha
+
+- Add sold quantity (xN) to sale chat notifications when a new native sold-auction record confirms it. Use a short delay to combine companion notices while preserving the original timestamp, item link, chosen chat window and one sale sound.
+- Keep prices out of sale alerts. Show quantity unavailable when the client has no unambiguous sold record; never assume an active stack sold in full. No extra AH queries, polling or saved-data changes.
+
+
 ## 0.9.161-alpha
 
 - Add a muted local-time timestamp (HH:MM:SS) to auction sale chat notifications and the sale-chat test message. Preserve the receipt time when viewing an unfocused chat tab later.

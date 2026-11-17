@@ -43,9 +43,9 @@ function A.SaleChatWindow()
     return DEFAULT_CHAT_FRAME, "Default chat"
 end
 
-local function printSaleMessage(message,frame)
+local function printSaleMessage(message,frame,at)
     -- Stamp receipt time once; hidden chat tabs retain that time when viewed later.
-    local stamp="|cff9a9a9a["..date("%H:%M:%S",time()).."]|r "
+    local stamp="|cff9a9a9a["..date("%H:%M:%S",at or time()).."]|r "
     A.Print(stamp..message,frame)
 end
 local function playSaleSound()
@@ -56,10 +56,96 @@ end
 function A.TestSaleChat()
     local frame,name=A.SaleChatWindow()
     local enabled=A.Option("saleAlerts")
-    printSaleMessage("|cff5fe3a1Test:|r Sale alert chat delivery is working."
+    printSaleMessage("|cff5fe3a1Test:|r Sale alert chat delivery is working. Quantity example: x5."
         ..(enabled and "" or " Auction sale alerts are currently OFF."),frame)
     if enabled then playSaleSound() end
     return "Test sent to "..name..(enabled and "." or ". Auction sale alerts are OFF.")
+end
+
+local function whole(n)
+    return type(n)=="number" and n==n and n>0 and n<=1000000 and n==math.floor(n)
+end
+local function itemName(item)
+    if type(item)~="string" then return end
+    local name=item:match("|h%[(.-)%]|h") or item
+    return name:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):match("^%s*(.-)%s*$")
+end
+local function captureSaleQuantities(force)
+    if not A.db or not A.Option("saleAlerts") then A.saleQuantityState=nil;return end
+    local api,now=C_AuctionHouse,GetTime()
+    if not api or type(api.GetNumOwnedAuctions)~="function" or type(api.GetOwnedAuctionInfo)~="function"
+        or type(api.HasFullOwnedAuctionResults)~="function" or not api.HasFullOwnedAuctionResults() then return end
+    local state=A.saleQuantityState
+    if not state or state.db~=A.db or state.scope~=A.Market.scope then
+        state={db=A.db,scope=A.Market.scope,recent={}};A.saleQuantityState=state
+    end
+    if not force and state.readAt==now then return end
+    local count=api.GetNumOwnedAuctions()
+    if type(count)~="number" or count<0 or count>10000 or count~=math.floor(count) then return end
+    local rows={}
+    for i=1,count do
+        local r=api.GetOwnedAuctionInfo(i)
+        if not r or not r.auctionID or not r.itemKey then return end
+        if r.status==1 then
+            if not whole(r.quantity) then return end
+            local group=rows[r.auctionID] or {};rows[r.auctionID]=group
+            local key=table.concat({A.Key(r.itemKey),r.quantity,r.buyoutAmount or 0,r.bidAmount or 0},"/")
+            local part=group[key] or {quantity=r.quantity,itemID=r.itemKey.itemID,name=itemName(r.itemLink),count=0}
+            group[key]=part;part.count=part.count+1
+        end
+    end
+    for i=#state.recent,1,-1 do
+        if now-state.recent[i].at>2 or now<state.recent[i].at then table.remove(state.recent,i) end
+    end
+    if state.rows then
+        for id,group in pairs(rows) do
+            local before=state.rows[id] or {};local removed=false
+            for key,part in pairs(before) do
+                if not group[key] or group[key].count<part.count then removed=true;break end
+            end
+            -- Removed/merged sold portions cannot identify an individual sale.
+            -- Only new sold portions count; never use an active stack's quantity.
+            if not removed then
+                for key,part in pairs(group) do
+                    local added=part.count-(before[key] and before[key].count or 0)
+                    if added>0 then
+                        state.recent[#state.recent+1]={auctionID=id,itemID=part.itemID,name=part.name,
+                            quantity=part.quantity,remaining=added,at=now}
+                        if #state.recent>64 then table.remove(state.recent,1) end
+                    end
+                end
+            end
+        end
+    end
+    state.rows,state.readAt=rows,now
+end
+function A.CaptureSaleQuantities(force)
+    -- A missing or unavailable cache must never interrupt trade receipts/chat.
+    -- This reads the native cache only; it does not query the auction house.
+    pcall(captureSaleQuantities,force)
+end
+local function saleQuantity(receipt)
+    A.CaptureSaleQuantities()
+    local state=A.saleQuantityState
+    if not state or state.db~=receipt.db or state.scope~=receipt.scope then return end
+    local match,quantity
+    for _,part in ipairs(state.recent) do
+        local identity=receipt.auctionID and part.auctionID==receipt.auctionID
+            or not receipt.auctionID and (receipt.itemID and part.itemID==receipt.itemID or not receipt.itemID and part.name==receipt.name)
+        if identity and part.remaining>0 and GetTime()-part.at<=2 and GetTime()>=part.at then
+            if quantity and quantity~=part.quantity then return end
+            match,quantity=match or part,part.quantity
+        end
+    end
+    if match then match.remaining=match.remaining-1;return quantity end
+end
+local function deliverSale(receipt)
+    if receipt.printed or receipt.db~=A.db or receipt.scope~=A.Market.scope or not A.Option("saleAlerts") then return end
+    receipt.printed=true
+    local quantity=saleQuantity(receipt)
+    local suffix=quantity and (" |cffb7c2cex"..quantity.."|r") or " |cff9a9a9a(quantity unavailable)|r"
+    printSaleMessage("|cff5fe3a1Sold:|r "..receipt.item..suffix,A.SaleChatWindow(),receipt.stamp)
+    playSaleSound()
 end
 
 local saleFormat, salePattern
@@ -79,7 +165,7 @@ local function saleFromSystem(message)
     end
     return salePattern and message:match(salePattern)
 end
-function A.AuctionSaleAlert(event, arg, item)
+function A.AuctionSaleAlert(event, arg, item, auctionID)
     if event == "AUCTION_HOUSE_SHOW_NOTIFICATION" or event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then
         local notifications = Enum and Enum.AuctionHouseNotification
         if not notifications or not notifications.AuctionSold or arg ~= notifications.AuctionSold then return end
@@ -87,11 +173,13 @@ function A.AuctionSaleAlert(event, arg, item)
         item = saleFromSystem(arg)
     else return end
     if type(item) ~= "string" or item:match("^%s*$") then return end
-    local name = item:match("|h%[(.-)%]|h") or item
-    name = name:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%s*(.-)%s*$")
+    local name = itemName(item)
+    -- The third formatted-notice argument is an auction ID, not a quantity.
+    if event~="AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" or type(auctionID)~="number"
+        or auctionID~=auctionID or auctionID<=0 or auctionID>=1e15 or auctionID~=math.floor(auctionID) then auctionID=nil end
     if name == "" then return end
     A.Market.ownedDirty={db=A.db,scope=A.Market.scope}
-    if not A.Option("saleAlerts") then A.saleAlertReceipts = nil; return end
+    if not A.Option("saleAlerts") then A.saleAlertReceipts,A.saleQuantityState=nil,nil;return end
     local now, receipts = GetTime(), A.saleAlertReceipts or {}
     A.saleAlertReceipts = receipts
     for i = #receipts, 1, -1 do
@@ -101,14 +189,22 @@ function A.AuctionSaleAlert(event, arg, item)
     -- each source once per receipt; another event from that same source is
     -- another sale, even when the item name and timestamp are identical.
     for _, receipt in ipairs(receipts) do
-        if receipt.name == name and not receipt.sources[event] then
-            receipt.sources[event]=true; return
+        if receipt.name == name and receipt.db==A.db and receipt.scope==A.Market.scope and not receipt.sources[event]
+            and (not receipt.auctionID or not auctionID or receipt.auctionID==auctionID) then
+            receipt.sources[event]=true;receipt.auctionID=receipt.auctionID or auctionID
+            if A.ItemID(item) then receipt.item,receipt.itemID=item,A.ItemID(item) end
+            return
         end
     end
     if #receipts >= 64 then table.remove(receipts, 1) end
-    receipts[#receipts + 1] = {name = name, sources = {[event]=true}, at = now}
-    printSaleMessage("|cff5fe3a1Sold:|r " .. item, A.SaleChatWindow())
-    playSaleSound()
+    local receipt={name=name,item=item,itemID=A.ItemID(item),auctionID=auctionID,db=A.db,scope=A.Market.scope,
+        sources={[event]=true},at=now,stamp=time()}
+    receipts[#receipts + 1]=receipt
+    -- Let companion notices supply the ID and native sold rows arrive first.
+    -- One short timer per sale; no polling, AH requests or idle-frame work.
+    if C_Timer and type(C_Timer.After)=="function" then
+        C_Timer.After(.25,function()deliverSale(receipt)end)
+    else deliverSale(receipt) end
 end
 
 function A.CostLots(key, quantity, consume)
