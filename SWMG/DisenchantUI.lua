@@ -457,6 +457,7 @@ function A.LayoutDEList()
 end
 
 function A.Refresh()
+    if A.DeferUIRefresh("DE") then return end
     A.RestoreDEPlace()
     local f = A.window
     if not f then return end

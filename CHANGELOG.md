@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.160-alpha
+
+- Isolate background worker errors, limit repeated retries, and show recent failures under Settings > Runtime checks. Release failed price-check sequences and material-check busy flags while preserving submitted transactions.
+- Preserve the valid saved-market catalogue during Refresh list. Reuse completed crafting rows while new quotes are evaluated; refreshed prices remain shared across pages.
+- Keep Crafting, Craft -> DE and First Aid results cached across minute changes. Recalculate when inputs change or relevant price-age and history-window boundaries are reached.
+- Prioritize visible-page calculations under the shared background work budget, with rotating maintenance time for saved-data storage and tab preloading.
+- Coalesce duplicate background redraws and show when refreshed prices are being recalculated locally. Keep searches, transaction confirmation rules, and the 90-day history format unchanged.
+
 ## 0.9.159-alpha
 
 - Move Stop immediately left of Refresh list in the shared top bar, followed by Update market. Keep the group aligned when resizing, scaling, docking or popping out the window.

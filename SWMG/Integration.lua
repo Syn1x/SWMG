@@ -486,7 +486,12 @@ function A.UpdateProgress(bar)
     end
     local list=A.listRefreshStatus
     local latest=record and (record.meta.completedAt or record.meta.startedAt) or 0
-    if list and list.scope==A.Market.scope and not A.Scanner:Busy() and list.at>=latest then text=list.text end
+    if list and list.scope==A.Market.scope and not A.Scanner:Busy() and list.at>=latest then
+        text=list.text
+        if not A.Market:Busy() and A.LocalViewPreparing() then
+            text=text:gsub(" | List updated$","").." | Recalculating results locally..."
+        end
+    end
     -- A full-width status strip avoids repeated fill/reset cycles when
     -- totals are unknown or the scan changes phase. Text carries progress.
     A.SetProgressValue(bar,1);bar.text:SetText(text)

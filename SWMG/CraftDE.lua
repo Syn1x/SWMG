@@ -193,6 +193,7 @@ function P:CraftDEQuote(recipe, count, preparedItem)
     if quality.minSamples > 0 and A.LearningStats(item).count < quality.minSamples then return nil, "Not enough observed DE samples" end
     for _, output in ipairs(breakdown) do
         local price = prices[output.id]
+        A.ObservePriceExpiry(price.at)
         local ok, reason = A.QualityPrice(A.BasicKey(output.id), price.at, price.complete)
         if not ok then return nil, reason end
         if price.at then q.priceAt = math.min(q.priceAt or price.at, price.at) end
@@ -329,7 +330,7 @@ function A.CraftDEWork(budget, preload)
         else
             local entry = job.catalogue.entries[job.cursor]
             if not entry then
-                job.refreshAt = time() + 60
+                job.refreshAt = job.refreshAt or math.huge
                 for name in pairs(job.names)do job.summary.professions[#job.summary.professions+1]=name end
                 table.sort(job.summary.professions)
                 job.summary.fullCatalogue = job.catalogue.sourceCount > 0
@@ -351,7 +352,7 @@ function A.CraftDEWork(budget, preload)
                     or (recipe.profession or ""):lower():find(job.query, 1, true) then
                     local matches,requirement,item,excluded=P:CraftDEMatchesRange(entry,job.ranges)
                     local q,reason
-                    if matches then q,reason=P:CraftDEQuote(recipe,1,item) end
+                    if matches then q,reason=A.WithPriceExpiry(job,P.CraftDEQuote,P,recipe,1,item) end
                     if not matches then
                         P:RecipeExcluded(s,excluded)
                         if requirement=="range" then s.rangeFiltered=s.rangeFiltered+1

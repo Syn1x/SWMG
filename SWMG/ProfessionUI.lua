@@ -971,6 +971,7 @@ function A.BuildProfessionPanel(parent)
     P:ConfigureView(); return v
 end
 function A.RefreshProfessions()
+    if A.DeferUIRefresh("Professions") then return end
     local v = A.professionPanel; if not v or not A.FrameVisible(v) then return end
     if v.firstAidLayout and v.page~="First Aid"then P:FirstAidLayout(v,false)end
     if P.craftDECheck and A.Market.sequence ~= P.craftDECheck then

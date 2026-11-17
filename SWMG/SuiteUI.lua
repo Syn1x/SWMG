@@ -740,6 +740,7 @@ function A.BuildSuite()
     f:Hide()
 end
 function A.RefreshSuite()
+    if A.DeferUIRefresh("Suite") then return end
     local f = A.suite
     if not f or not f.tab then return end
     local busy = M:Busy() or A.Scanner:Busy() or M.pending ~= nil or A.cancelUndercutBatch~=nil

@@ -74,6 +74,8 @@ For an old installation still named `ForeverDisenchant`: close WoW, back up its 
 
 ## License, feedback and credits
 
+**Settings > Runtime checks** shows background timings and recent task errors for the current session. Refresh list keeps the existing scan catalogue and updates shared quotes; the top bar distinguishes price checks from local result recalculation. Recipe pages retain completed results until prices, filters, recipe data or relevant price-age limits change.
+
 When reporting a problem, include the SWMG version, the page/action involved, any Lua error, and whether the issue occurs at the auction house or offline. Please do not post your full saved data publicly.
 
 SWMG's original code is Copyright (C) 2026 Syn1x and licensed under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). See `LICENSE.txt`. It is provided without warranty.

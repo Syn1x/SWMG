@@ -182,3 +182,11 @@ test('First Aid reprices a selected preview after a refresh without changing its
 end)
 
 reset()
+
+test('First Aid keeps warm results across minutes and observes material age limits',function()
+    reset();A.SaveQuality({maxAgeHours=1,fullScan=false,minDays=0,minSamples=0})
+    view();local cache=P.firstAidCache;eq(cache.rows[1].profit,100)
+    T.advance(120);A.RefreshProfessions();settle();eq(P.firstAidCache,cache)
+    T.advance(3481);A.RefreshProfessions();settle();check(P.firstAidCache~=cache)
+    eq(P.firstAidCache.rows[1].profit,nil);check(P.firstAidCache.rows[1].filtered);eq(#T.calls(),0)
+end)

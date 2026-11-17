@@ -157,9 +157,7 @@ function M:AdvanceSequence(sequence)
     sequence.advance = true
     self:PumpSequence(sequence)
 end
-function M:PumpSequence(sequence)
-    if self.sequence ~= sequence or self.pumpingSequence then return end
-    self.pumpingSequence = true
+local function pumpSequence(self,sequence)
     local processed = 0
     -- An unavailable item can call back synchronously. Bound the work per
     -- update and never recurse once per list/recipe/auction entry.
@@ -170,8 +168,29 @@ function M:PumpSequence(sequence)
         processed = processed + 1
         sequence.step(entry, sequence)
     end
+end
+function M:ReadTaskFailed(sequence,err)
+    A.RecordTaskError("Market callback",err)
+    if self.sequence~=sequence and self.sequence~=nil then return end
+    self.sequence,self.job=nil,nil;self.serial=self.serial+1
+    if sequence and sequence.craftMaterials==A.craftMaterialOrder then A.StopCraftMaterialOrder() end
+    if sequence and sequence.undercuts then
+        for _,row in ipairs(self.owned) do if row.check=="Waiting" or row.check=="Checking" then row.check="Not checked" end end
+    end
+    local text="Price check interrupted. Saved prices kept; see Settings > Runtime checks."
+    if sequence and sequence.listRefresh then A.listRefreshStatus={scope=self.scope,at=time(),text=text} end
+    -- The outstanding transaction, if any, still needs its real server receipt.
+    self:Status(text)
+end
+function M:PumpSequence(sequence)
+    if self.sequence ~= sequence or self.pumpingSequence then return end
+    self.pumpingSequence = true
+    A.BeginUIBatch()
+    local ok,err=pcall(pumpSequence,self,sequence)
     self.pumpingSequence = nil
+    if not ok then self:ReadTaskFailed(sequence,err) end
     if A.RefreshSuite and A.FrameVisible(A.suite) then A.RefreshSuite() end
+    A.EndUIBatch()
 end
 function M:Begin(kind, callback, key, commodity)
     self.serial = self.serial + 1
@@ -276,16 +295,24 @@ function M:BackToShopping()
     self:Status("Back to Shopping results. Click an item to see its listings.")
     return true
 end
+local function readCallback(self,job,value,reason)
+    if not job or not job.callback then return end
+    local sequence=self.sequence
+    A.BeginUIBatch()
+    local ok,err=pcall(job.callback,value,reason)
+    if not ok then self:ReadTaskFailed(sequence,err) end
+    A.EndUIBatch()
+end
 function M:Complete(value)
     local job = self.job
     self.job = nil
-    if job and job.callback then job.callback(value) end
+    readCallback(self,job,value)
 end
 function M:Fail(reason)
     local job = self.job
     self.job = nil
     self:Status(reason .. ". Refresh to try again.")
-    if job and job.callback then job.callback(nil, reason) end
+    readCallback(self,job,nil,reason)
 end
 function M:More(count, full, name, argument)
     local job = self.job

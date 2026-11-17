@@ -281,3 +281,95 @@ test('History overview obeys caller budgets and cannot publish results for an ob
     drain();A.OpenSuite('History');local rows=finishOverview();eq(#rows,3);eq(#T.calls(),0)
 end)
 reset()
+
+
+test('one failing background worker cannot block another and retries back off',function()
+    reset();drain();A.OpenSuite('Home');drain()
+    local originalLoad,originalStorage=A.LoadWork,A.StorageWork
+    local broken={};A.loadJob=broken;A.storageJob={};local errors,healthy=0,0
+    A.LoadWork=function()errors=errors+1;error('Injected decode failure')end
+    A.StorageWork=function()healthy=healthy+1;A.storageJob=nil end
+    A.BackgroundTick();eq(errors,1);eq(healthy,1)
+    for _=1,20 do A.BackgroundTick()end;eq(errors,1)
+    check(A.PerformanceText():find('Injected decode failure',1,true))
+    T.advance(1);A.BackgroundTick();eq(errors,2)
+    A.LoadWork=function()A.loadJob=nil end
+    A.BackgroundTick();check(not A.loadJob);check(not A.taskFailures.LoadWork)
+    A.LoadWork,A.StorageWork=originalLoad,originalStorage
+end)
+test('background diagnostics are bounded session data and do not touch saved variables',function()
+    reset();local before=A.StorageIdentity(A.db)
+    for i=1,25 do A.RecordTaskError('Test '..i,'Problem | '..i)end
+    eq(#A.taskErrors.rows,8);eq(A.taskErrors.rows[8].name,'Test 25')
+    A.RecordTaskError('Test 25','Problem | 25');eq(A.taskErrors.rows[8].count,2)
+    eq(A.StorageIdentity(A.db),before);check(A.PerformanceText():find('Problem || 25',1,true))
+end)
+test('refresh callback failures release sequence guards and allow a subsequent query',function()
+    reset();local saved=A.StorageIdentity(M.history);local pending={state='waiting',kind='cancel'};M.pending=pending
+    M:StartSequence({entries={1}},function()error('Injected sequence failure')end,function()end)
+    check(not M:Busy());check(not M.pumpingSequence);eq(M.pending,pending);eq(A.uiBatchDepth,0)
+    M.pending=nil;local completed=0
+    M:StartSequence({entries={1}},function(_,seq)M:AdvanceSequence(seq)end,function()completed=completed+1 end)
+    eq(completed,1);check(not M:Busy());eq(#T.calls(),0);check(A.StorageIdentity(M.history)==saved,"Price history changed")
+    M:StartSequence({entries={}},function()end,function()error('Injected finish failure')end)
+    check(not M.pumpingSequence);check(not M:Busy());eq(A.uiBatchDepth,0)
+end)
+test('visible recipe work gets priority without starving maintenance or exceeding the shared row budget',function()
+    reset();drain();A.OpenSuite('Home');drain();A.tabPreload=nil;A.homeJob=nil
+    local oldVisible,oldCraft,oldBrowse=A.CraftCatalogueVisible,A.CraftCatalogueWork,A.SavedBrowseWork
+    A.CraftCatalogueVisible=function()return true end
+    A.craftCatalogueJob={};M.savedBrowse={};local visible,hidden=0,0
+    A.CraftCatalogueWork=function(budget)while budget()do visible=visible+1;A.backgroundWorked=true end end
+    A.SavedBrowseWork=function(budget)while budget()do hidden=hidden+1;A.backgroundWorked=true end end
+    for _=1,12 do
+        local v,h=visible,hidden;A.BackgroundTick()
+        check(visible>v);check(visible-v+hidden-h<=1200)
+    end
+    check(hidden>0);check(visible>hidden)
+    A.CraftCatalogueVisible,A.CraftCatalogueWork,A.SavedBrowseWork=oldVisible,oldCraft,oldBrowse
+    A.craftCatalogueJob,M.savedBrowse=nil,nil
+end)
+test('background UI requests coalesce while direct user refresh remains immediate',function()
+    reset();A.OpenSuite('Home');drain()
+    local original=A.UpdateListRefreshButton;local renders=0
+    A.UpdateListRefreshButton=function(...)renders=renders+1;return original(...)end
+    A.BeginUIBatch();A.BeginUIBatch()
+    for _=1,10 do A.RefreshSuite()end
+    eq(renders,0);A.EndUIBatch();eq(renders,0);A.EndUIBatch();eq(renders,1)
+    A.RefreshSuite();eq(renders,2);eq(A.uiBatchDepth,0)
+    A.UpdateListRefreshButton=original
+end)
+test('recipe expiry collectors restore their caller even after errors',function()
+    reset();local parent,child={},{};A.priceExpiryJob=parent
+    local ok=pcall(A.WithPriceExpiry,child,function()A.ObservePriceExpiry(time());error('Quote failed')end)
+    check(not ok);eq(A.priceExpiryJob,parent);eq(child.refreshAt,time()+86401);A.priceExpiryJob=nil
+end)
+test('history statistics expire at a rolling window boundary even within the same minute',function()
+    reset();local untilBoundary=2
+    T.archivePrice(100,{key=T.key(101),at=time()-7*86400+untilBoundary})
+    local first=A.PriceStats(T.key(101));eq(first.days7,1)
+    T.advance(untilBoundary+1);local later=A.PriceStats(T.key(101))
+    check(later~=first);eq(later.days7,0);eq(later.days,1)
+end)
+reset()
+
+test('asynchronous price callback failure clears material checking without submitting or discarding a trade',function()
+    reset();local plan={checking=true,ready=false};A.craftMaterialOrder=plan
+    M:StartSequence({entries={1},craftMaterials=plan},function()
+        M:Begin('search',function()error('Injected async price callback')end)
+    end,function()end)
+    local pending={kind='cancel',state='waiting'};M.pending=pending
+    M:Complete({rows={}})
+    check(not M:Busy());check(not plan.checking);check(not plan.ready);eq(M.pending,pending)
+    check(M.status:find('interrupted',1,true));eq(A.uiBatchDepth,0);eq(#T.calls(),0)
+    M.pending=nil
+end)
+test('callback error after starting replacement work cannot clear that new sequence',function()
+    reset();local replacement={entries={1}}
+    M:StartSequence({entries={}},function()end,function()
+        M:StartSequence(replacement,function()M:Begin('search',function()end)end,function()end)
+        error('Old callback failed')
+    end)
+    eq(M.sequence,replacement);check(not M.pumpingSequence);T.tick();check(M.job);M:Stop('Test')
+end)
+reset()

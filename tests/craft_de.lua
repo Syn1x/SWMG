@@ -271,3 +271,10 @@ test('craft DE analysis does not restart when the clock crosses a minute',functi
     T.advance(61);A.RefreshProfessions();eq(P.craftDEJob,job);eq(job.cursor,cursor)
     finish();eq(#P.craftDECache.rows,25);eq(P.craftDECache.summary.priced,100);eq(P.craftDECache,job)
 end)
+
+test('Craft DE keeps warm results across minutes and expires aged ingredient and output prices',function()
+    reset();recipe(1);A.SaveQuality({maxAgeHours=1,fullScan=false,minDays=0,minSamples=0})
+    view();local cache=P.craftDECache;eq(#cache.rows,1)
+    T.advance(120);A.RefreshProfessions();finish();eq(P.craftDECache,cache)
+    T.advance(3481);A.RefreshProfessions();finish();check(P.craftDECache~=cache);eq(#P.craftDECache.rows,0);eq(#T.calls(),0)
+end)

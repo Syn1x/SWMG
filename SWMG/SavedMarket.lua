@@ -10,13 +10,19 @@ function A.CatalogueAsk(row)
 end
 local function changed()
     A.marketEstimateRevision=(A.marketEstimateRevision or 0)+1
-    A.craftCache,A.homeCache,A.dealCache=nil,nil,nil
+    -- Derived views carry PriceRevision in their signatures. Keep their last
+    -- completed rows available until the replacement calculation finishes.
 end
-function A.ResetMarketPriceCache()
-    -- An explicit refresh is also a recovery point for transient lookup state.
-    -- Rebuild only the latest catalogue in bounded background work; retained
-    -- history, live observations and approved purchase quotes stay untouched.
-    A.savedMarketIndex,A.priceStatsCache=nil,nil
+function A.ResetMarketPriceCache(preserveCatalogue)
+    local cache=A.savedMarketIndex
+    local valid=preserveCatalogue and cache and cache.ready and cache.scope==A.Market.scope
+        and cache.source==A.LatestMarketRecord() and cache.count==A.ArchiveCount(cache.source,"market")
+        and type(cache.rows)=="table" and #cache.rows==cache.count
+        and type(cache.byKey)=="table" and type(cache.byItem)=="table"
+    -- A list refresh updates live observations, not the immutable scan catalogue.
+    -- Keep its valid lookup; explicit recovery and replacement scans still rebuild.
+    if not valid then A.savedMarketIndex=nil end
+    A.priceStatsCache=nil
     changed()
 end
 function A.SavedMarketIndex()
@@ -121,7 +127,7 @@ function A.RefreshedMarketRow(row, source, explicit)
     copy.price=copy.checked and p.price or nil;copy.bulk=nil
     return copy
 end
-function A.MarketEstimate(key, scanOnly)
+local function marketEstimate(key, scanOnly)
     if not key then return {ambiguous=true,stale=true} end
     local resolved,ambiguous,cache=A.SavedMarketKey(key)
     local history=A.PriceStats(resolved)
@@ -181,6 +187,11 @@ function A.MarketEstimate(key, scanOnly)
     local commodity=row.commodity or info and info.isCommodity
     result.price=A.CatalogueAsk(row);result.commodity=commodity==true
     result.mayBeBid=not commodity
+    return result
+end
+function A.MarketEstimate(key,scanOnly)
+    local result=marketEstimate(key,scanOnly)
+    A.ObservePriceExpiry(result.at,result.expiresAt)
     return result
 end
 -- Saved DE possibilities remain estimates; a fresh quote cannot become an

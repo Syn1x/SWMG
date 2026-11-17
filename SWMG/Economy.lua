@@ -132,17 +132,20 @@ local function median(values)
     return #values % 2 == 1 and values[middle + 1] or (values[middle] + values[middle + 1]) / 2
 end
 A.Median = median
-function A.PriceStats(key)
+local function priceStats(key)
     if A.HistoryPending() then return {pending = true, observations = 0, days = 0, days7 = 0, stale = true, depth = "Preparing history"} end
     local revision = A.PriceRevision() .. ":" .. math.floor(time() / 60)
     local cacheKey = (A.Market.scope or "") .. "/" .. A.Key(key)
     A.priceStatsCache = A.priceStatsCache or {}
     local cached = A.priceStatsCache[cacheKey]
-    if cached and cached.revision == revision then return cached end
+    if cached and cached.revision == revision and time()<(cached.expiresAt or math.huge) then return cached end
     local points = A.PriceHistory(key, 30 * 86400, "unit", true)
     local days7, days30, observations, scanDays = {}, {}, 0, {}
-    local result = {revision = revision, observations = 0, days = 0}
+    local result = {revision = revision, observations = 0, days = 0, expiresAt=math.huge}
     for _, point in ipairs(points) do
+        local week,month=point.at+7*86400+1,point.at+30*86400+1
+        if week>time() then result.expiresAt=math.min(result.expiresAt,week) end
+        if month>time() then result.expiresAt=math.min(result.expiresAt,month) end
         result.price, result.at, result.quantity, result.partial = point.price, point.at, point.quantity, point.complete == false
         result.complete = point.complete == true and point.fullMarket == true
         if point.price and point.price > 0 then
@@ -167,10 +170,16 @@ function A.PriceStats(key)
     result.observations = observations
     result.age = result.at and math.max(0, time() - result.at)
     result.stale = not result.age or result.age > 86400
+    if result.at and result.at+86401>time() then result.expiresAt=math.min(result.expiresAt,result.at+86401) end
     result.depth = result.days >= 7 and "Broad history" or result.days >= 3 and "Developing history" or "Sparse history"
     result.thin = result.quantity and result.quantity < 5
     result.spike = result.price and result.median30 and result.days >= 3 and (result.price > result.median30 * 1.75 or result.price < result.median30 * .4)
     A.priceStatsCache[cacheKey] = result
+    return result
+end
+function A.PriceStats(key)
+    local result=priceStats(key)
+    A.ObservePriceExpiry(result.at,result.expiresAt)
     return result
 end
 function A.LastAuctionPrice(key)

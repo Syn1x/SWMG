@@ -90,7 +90,7 @@ local function work(job, budget)
             for name in pairs(job.names) do job.summary.professions[#job.summary.professions+1] = name end
             table.sort(job.summary.professions)
             job.summary.shown, job.summary.fullCatalogue = #job.rows, job.catalogue.sourceCount > 0
-            job.refreshAt = time() + 60
+            job.refreshAt = job.refreshAt or math.huge
             A.craftCache, A.craftCatalogueJob = job, nil
             return true
         elseif job.catalogue.phase ~= "ready" then
@@ -174,7 +174,7 @@ function A.CraftingRows(query, defer)
         -- yield; the same 1ms budget covers all three initial slices combined.
         if not defer and not (A.Market.sequence and A.Market.sequence.crafting) then
             local budget = A.WorkBudget(36, 1)
-            for _=1,3 do if work(job,budget) then return job.rows,job.summary,false end end
+            for _=1,3 do if A.WithPriceExpiry(job,work,job,budget) then return job.rows,job.summary,false end end
         end
     end
     if cache and cache.state == state and cache.viewKey == key then return cache.rows,cache.summary,true end
@@ -188,7 +188,7 @@ function A.CraftCatalogueWork(budget, preload)
         A.craftCatalogueJob = nil; if A.CraftCatalogueVisible() then A.RefreshSuite() end; return
     end
     if A.HistoryPending() then return end
-    if work(job,budget) and A.CraftCatalogueVisible() then A.RefreshSuite() end
+    if A.WithPriceExpiry(job,work,job,budget) and A.CraftCatalogueVisible() then A.RefreshSuite() end
 end
 function A.AppendCraftCatalogueTooltip(tooltip, row)
     if not row or not row.recipe then return end

@@ -273,3 +273,11 @@ test('full recipe sorting yields and unknown prices remain below real losses',fu
     eq(#T.calls(),0)
 end)
 reset()
+
+test('completed craft results survive minute changes and expire when quality age actually changes',function()
+    reset();A.BuiltinRecipes={Alchemy={raw(11)}}
+    A.SaveQuality({maxAgeHours=1,fullScan=false,minDays=0,minSamples=0})
+    view();local cache=A.craftCache;eq(#cache.rows,1)
+    T.advance(120);A.RefreshSuite();finish();eq(A.craftCache,cache);eq(#T.calls(),0)
+    T.advance(3481);A.RefreshSuite();finish();check(A.craftCache~=cache);eq(#A.craftCache.rows,0)
+end)

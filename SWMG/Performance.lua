@@ -17,6 +17,130 @@ function A.RecordTiming(name, started)
     t.count, t.total, t.last, t.peak = t.count + 1, t.total + elapsed, elapsed, math.max(t.peak, elapsed)
     A.timings[name] = t
 end
+-- Failures are session-only and bounded. Backoff prevents a bad row from
+-- throwing every frame while unrelated background work continues normally.
+function A.RecordTaskError(name,err)
+    local log=A.taskErrors
+    if not log or log.db~=A.db or log.scope~=A.Market.scope then
+        log={db=A.db,scope=A.Market.scope,rows={}};A.taskErrors=log
+    end
+    local message=tostring(err):match("[^\r\n]+") or "Unknown error"
+    message=message:sub(1,240):gsub("|","||")
+    local row=log.rows[#log.rows]
+    if row and row.name==name and row.message==message then row.count=row.count+1;row.at=GetTime()
+    else
+        row={name=name,message=message,count=1,at=GetTime()};log.rows[#log.rows+1]=row
+        if #log.rows>8 then table.remove(log.rows,1) end
+    end
+    A.uiRevision=(A.uiRevision or 0)+1
+end
+function A.RunBackgroundTask(name,token,fn,...)
+    local state=A.taskFailures
+    if not state or state.db~=A.db or state.scope~=A.Market.scope then
+        state={db=A.db,scope=A.Market.scope};A.taskFailures=state
+    end
+    local failed=state[name]
+    if failed and failed.token==token and failed.fn==fn and GetTime()<failed.retryAt then return false end
+    local ok,result=pcall(fn,...)
+    if ok then state[name]=nil;return true,result end
+    local attempts=failed and failed.token==token and failed.fn==fn and failed.attempts+1 or 1
+    state[name]={token=token,fn=fn,attempts=attempts,retryAt=GetTime()+math.min(30,2^math.min(attempts-1,5))}
+    A.RecordTaskError(name,result)
+    return false
+end
+function A.WithPriceExpiry(job,fn,...)
+    local previous=A.priceExpiryJob
+    A.priceExpiryJob=job
+    local ok,result,reason=pcall(fn,...)
+    A.priceExpiryJob=previous
+    if not ok then error(result,0) end
+    return result,reason
+end
+function A.ObservePriceExpiry(at,expiresAt)
+    local job=A.priceExpiryJob
+    if not job then return end
+    local now=time()
+    local function boundary(stamp)
+        if stamp and stamp>now then job.refreshAt=math.min(job.refreshAt or math.huge,stamp) end
+    end
+    boundary(expiresAt)
+    if type(at)=="number" then
+        boundary(at+86401) -- stale display flag
+        boundary(at+(A.HISTORY_SECONDS or 90*86400)+1)
+        local hours=A.QualitySettings().maxAgeHours
+        if hours>0 then boundary(at+hours*3600+1);boundary(at-60) end
+    end
+end
+function A.DeferUIRefresh(name)
+    if (A.uiBatchDepth or 0)>0 then
+        A.pendingUIRefresh=A.pendingUIRefresh or {}
+        A.pendingUIRefresh[name]=true
+        return true
+    end
+    if A.pendingUIRefresh then A.pendingUIRefresh[name]=nil end
+    return false
+end
+function A.BeginUIBatch()A.uiBatchDepth=(A.uiBatchDepth or 0)+1 end
+function A.EndUIBatch()
+    A.uiBatchDepth=math.max(0,(A.uiBatchDepth or 0)-1)
+    if A.uiBatchDepth>0 then return end
+    local pending=A.pendingUIRefresh;A.pendingUIRefresh=nil
+    if not pending then return end
+    local suite=pending.Suite and A.FrameVisible(A.suite)
+    local profession=suite and A.suite.tab=="Profession"
+    local de=suite and A.suite.tab=="Disenchant"
+    if suite then A.RunBackgroundTask("Suite display",A.suite,A.RefreshSuite) end
+    if pending.Professions and not profession and A.FrameVisible(A.professionPanel) then
+        A.RunBackgroundTask("Profession display",A.professionPanel,A.RefreshProfessions)
+    end
+    if pending.DE and not de and A.FrameVisible(A.window) then A.RunBackgroundTask("DE display",A.window,A.Refresh) end
+end
+function A.LocalViewPreparing()
+    if not A.FrameVisible(A.suite) then return false end
+    local tab,P=A.suite.tab,A.Profession
+    if tab=="Crafting" then return A.craftCatalogueJob~=nil end
+    if tab=="Disenchant" then return A.dePreviewJob~=nil or A.deJob~=nil end
+    if tab=="Shopping" then return A.Market.savedBrowse~=nil or A.Market.savedPriceJob~=nil end
+    if tab=="History" then return A.historyOverviewJob~=nil end
+    if tab=="Profession" then
+        local page=A.professionPanel and A.professionPanel.page
+        return page=="First Aid" and P.firstAidJob~=nil or page=="Craft -> DE" and P.craftDEJob~=nil
+            or page=="Writs" and P.writJob~=nil or page=="Crates" and P.crateJob~=nil
+    end
+    return false
+end
+-- Reuse the dispatch slots instead of allocating one table per job per frame.
+local workQueue,workCount,maintenanceCursor,workFrame={},0,0,0
+local function queue(name,token,priority)
+    workCount=workCount+1
+    local entry=workQueue[workCount] or {};workQueue[workCount]=entry
+    entry.name,entry.token,entry.priority=name,token,priority
+end
+local function limited(parent,units,ms)
+    local slice=A.WorkBudget(units,ms)
+    return function()return slice() and parent()end
+end
+local function runWork(entry,budget)
+    local previous=A.backgroundWorked;A.backgroundWorked=nil
+    A.RunBackgroundTask(entry.name,entry.token,A[entry.name],budget)
+    local worked=A.backgroundWorked
+    A.backgroundWorked=previous or worked
+    if worked and entry.priority==1 then A.uiRevision=(A.uiRevision or 0)+1 end
+    -- Do not retain large completed job graphs in dispatch slots.
+    entry.token=nil
+end
+local function maintenance(budget)
+    local count=workCount
+    local start=maintenanceCursor%math.max(1,count)
+    for offset=1,count do
+        local index=(start+offset-1)%count+1
+        local entry=workQueue[index]
+        if entry.priority==2 then
+            if not budget() then return end
+            runWork(entry,budget);maintenanceCursor=index
+        end
+    end
+end
 local function background()
     if not A.db then return end
     local M,P,now=A.Market,A.Profession,GetTime()
@@ -27,7 +151,8 @@ local function background()
         or state.history~=A.historyRevision or state.market~=A.marketEstimateRevision or state.live~=M.history or now>=state.nextCheck
     local started=A.Milliseconds()
     if check then
-        A.SavedMarketIndex();A.HistoryPending()
+        A.RunBackgroundTask("Market lookup",A.archiveRevision,A.SavedMarketIndex)
+        A.RunBackgroundTask("History lookup",A.historyRevision,A.HistoryPending)
         state=state or {};A.backgroundState=state
         state.db,state.scope,state.archive,state.history,state.live,state.nextCheck=A.db,M.scope,A.archiveRevision,A.historyRevision,M.history,now+1
         state.market=A.marketEstimateRevision
@@ -55,37 +180,47 @@ local function background()
     local home=A.homeJob and (not A.homeJob.preload or suiteVisible and A.suite.tab=="Home")
     if not (A.loadJob or market or M.savedBrowse or savedPrices or scanView or preview or history or overview or A.deJob or batch
         or A.vendorCapture or vendor or bargains or craftDE or writs or crates or firstAid or crafting or deals or home or A.accountJob or storage or A.pendingDealAlerts or A.tabPreload or insights) then return end
+    workCount=0
+    if A.loadJob then queue("LoadWork",A.loadJob,0) end
+    if market then queue("SavedMarketWork",A.savedMarketIndex,0) end
+    if history then queue("HistoryWork",A.archiveIndex,0) end
+    if M.savedBrowse then queue("SavedBrowseWork",M.savedBrowse,suiteVisible and A.suite.tab=="Shopping" and 1 or 2) end
+    if savedPrices then queue("SavedBrowsePriceWork",M.savedPriceJob,suiteVisible and A.suite.tab=="Shopping" and 1 or 2) end
+    if scanView then queue("ScanViewWork",A.scanViewJob,1) end
+    if preview then state.preview=cache;queue("DEPreviewWork",A.dePreviewJob or cache,A.FrameVisible(A.window) and 1 or 2) end
+    if insights then queue("MarketInsightsWork",A.insightJob,1) end
+    if overview then queue("HistoryOverviewWork",A.historyOverviewJob,1) end
+    if A.deJob then queue("DEWork",A.deJob,A.FrameVisible(A.window) and 1 or 2) end
+    if batch then queue("DEBatchWork",A.deBatchJob,(A.FrameVisible(A.window) or craftDE) and 1 or 2) end
+    if A.vendorCapture then queue("VendorCaptureWork",A.vendorCapture,2) end
+    if vendor then queue("VendorFlipWork",A.vendorFlipJob,1) end
+    if bargains then queue("VendorBargainWork",A.vendorBargainJob,1) end
+    if craftDE then queue("CraftDEWork",P.craftDEJob,1) end
+    if writs then queue("WritWork",P.writJob,1) end
+    if crates then queue("CrateWork",P.crateJob,1) end
+    if firstAid then queue("FirstAidWork",P.firstAidJob,1) end
+    if crafting then queue("CraftCatalogueWork",A.craftCatalogueJob,1) end
+    if deals then queue("DealWork",A.dealJob,suiteVisible and A.suite.tab=="Deals" and 1 or 2) end
+    if home then queue("HomeWork",A.homeJob,suiteVisible and A.suite.tab=="Home" and 1 or 2) end
+    if A.accountJob then queue("AccountWork",A.accountJob,suiteVisible and (A.suite.tab=="Accounting" or A.suite.tab=="History") and 1 or 2) end
+    if storage then queue("StorageWork",A.storageJob,2) end
+    if A.tabPreload then queue("TabPreloadWork",A.tabPreload,2) end
     local budget=A.WorkBudget(1200,3)
-    if A.loadJob then A.LoadWork(budget) end
-    if market then A.SavedMarketWork(budget) end
-    if M.savedBrowse then A.SavedBrowseWork(budget) end
-    if savedPrices then A.SavedBrowsePriceWork(budget) end
-    if scanView then A.ScanViewWork(budget) end
-    if preview then state.preview=cache;A.DEPreviewWork(budget) end
-    if history then A.HistoryWork(budget) end
-    if insights then A.MarketInsightsWork(budget) end
-    if overview then A.HistoryOverviewWork(budget) end
-    if A.deJob then A.DEWork(budget) end
-    if batch then A.DEBatchWork(budget) end
-    if A.vendorCapture then A.VendorCaptureWork(budget) end
-    if vendor then A.VendorFlipWork(budget) end
-    if bargains then A.VendorBargainWork(budget) end
-    if craftDE then A.CraftDEWork(budget) end
-    if writs then A.WritWork(budget) end
-    if crates then A.CrateWork(budget) end
-    if firstAid then A.FirstAidWork(budget) end
-    if crafting then A.CraftCatalogueWork(budget) end
-    if deals then A.DealWork(budget) end
-    if home then A.HomeWork(budget) end
-    if A.accountJob then A.AccountWork(budget) end
-    if storage then A.StorageWork(budget) end
+    workFrame=workFrame+1
+    -- Reserve a small rotating maintenance slice every fourth frame so an
+    -- open page cannot starve storage or hidden-tab preloading indefinitely.
+    local reserved=workFrame%4==0
+    if reserved then maintenance(limited(budget,100,.4)) end
+    local dependencies=limited(budget,400,1)
+    for i=1,workCount do if workQueue[i].priority==0 then runWork(workQueue[i],dependencies) end end
+    for i=1,workCount do if workQueue[i].priority==1 then runWork(workQueue[i],budget) end end
+    if not reserved then maintenance(budget) end
+    for i=1,#workQueue do workQueue[i].token=nil end
     if A.pendingDealAlerts and not A.HistoryPending() and not A.dealJob then
-        A.pendingDealAlerts = nil; A.CheckDealAlerts()
+        A.pendingDealAlerts = nil; A.RunBackgroundTask("Deal alerts",A.historyRevision,A.CheckDealAlerts)
     end
-    if A.tabPreload then A.TabPreloadWork(budget) end
     if A.backgroundWorked then
         A.RecordTiming("Background slice", started); A.backgroundWorked = nil
-        A.uiRevision=(A.uiRevision or 0)+1
     end
 end
 local function changed(owner,...)
@@ -105,11 +240,12 @@ function A.UIRefreshNeeded(owner,live)
         A.ledgerRevision,A.workflowRevision,P.revision,A.status,M.status,P.status,A.craftingStatus,A.Mailbox.status,
         A.marketSnapshot,A.rows,A.snapshot,M.rows,M.owned,M.bags,A.loadJob,A.deJob,A.dePreviewJob,
         A.homeJob,A.accountJob,A.dealJob,A.scanViewJob,A.historyOverviewJob,M.pending,M.job,M.sequence,A.Scanner.run,
-        P.importJob,P.resale,P.craftDEJob,A.craftCatalogueJob,A.profilePreview,A.transferPreview,A.budgetSpent,A.ahOpen,
+        P.importJob,P.resale,P.craftDEJob,P.firstAidJob,P.writJob,P.crateJob,A.craftCatalogueJob,A.profilePreview,A.transferPreview,A.budgetSpent,A.ahOpen,
         owner.tab,owner.page,math.floor(time()/60))
     return live or dirty
 end
 function A.BackgroundTick()
+    A.BeginUIBatch()
     local p = C_AddOnProfiler
     if A.profileUntil and GetTime() < A.profileUntil and p and type(p.MeasureCall) == "function" then
         local ok, result = pcall(p.MeasureCall, background)
@@ -119,7 +255,8 @@ function A.BackgroundTick()
             sample.bytes = sample.bytes + (tonumber(result.allocatedBytes) or 0)
             sample.freed = sample.freed + (tonumber(result.deallocatedBytes) or 0)
         else A.profileUntil = nil; A.profileStatus = "Detailed profiler unavailable; local timings remain active." end
-    else background() end
+    else A.RunBackgroundTask("Background dispatcher",A.db,background) end
+    A.EndUIBatch()
 end
 function A.StartPerformanceSample()
     if C_AddOnProfiler and type(C_AddOnProfiler.MeasureCall) == "function" then
@@ -161,5 +298,13 @@ function A.PerformanceText()
     text[#text + 1] = A.HistoryPending and A.HistoryPending() and "Preparing history index..." or "History index ready."
     if A.deJob then text[#text + 1] = string.format("DE analysis: %d / %d offers", A.deJob.index - 1, #A.deJob.source) end
     if A.storageJob then text[#text + 1] = "Compacting saved scans in the background (original kept until verified)." end
+    local errors=A.taskErrors
+    if errors and errors.db==A.db and errors.scope==A.Market.scope and #errors.rows>0 then
+        text[#text+1]="Recent task errors (this session; automatic retries are limited):"
+        for i=math.max(1,#errors.rows-2),#errors.rows do
+            local r=errors.rows[i]
+            text[#text+1]=r.name.." ("..r.count.."x): "..r.message
+        end
+    end
     return table.concat(text, "\n")
 end

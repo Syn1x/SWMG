@@ -290,14 +290,29 @@ test('both header buttons disable for busy and offline states while empty pages 
     local calls=#T.calls();f.refreshList.scripts.OnClick();check(not M:Busy() and not A.Scanner:Busy());eq(#T.calls(),calls)
 end)
 
-test('an unavailable soft refresh rebuilds local price lookups while retaining the saved market and history',function()
+test('an unavailable soft refresh preserves a valid catalogue while retaining saved prices and history',function()
     reset();local source=seed({item(1,true,125)})
     local cache=A.SavedMarketIndex();check(cache.ready);eq(A.MarketEstimate(T.key(1)).price,125)
     local before=A.StorageIdentity(source);local revision=A.marketEstimateRevision
     begin({{key=T.key(1)}});run(function()return {}end)
-    check(A.SavedMarketIndex()~=cache);check(A.marketEstimateRevision>revision)
+    eq(A.SavedMarketIndex(),cache);check(A.marketEstimateRevision>revision)
     eq(A.MarketEstimate(T.key(1)).price,125);eq(A.StorageIdentity(source),before)
     check(not M.history[A.Key(T.key(1))]);eq(#requests,3)
     check(not A.Scanner:Busy() and not M.pending)
+end)
+
+test('soft refresh reuses lookup and immediately shares new prices without editing the archive',function()
+    reset();local source=seed({item(1,true,125),item(2,true,250)})
+    local cache=A.SavedMarketIndex();local before=A.StorageIdentity(source)
+    begin({{key=T.key(1)}});run()
+    eq(A.SavedMarketIndex(),cache);eq(A.MarketEstimate(T.key(1)).price,101)
+    eq(A.MarketEstimate(T.key(2)).price,250);eq(A.StorageIdentity(source),before);eq(#requests,1)
+end)
+test('invalid catalogue structure scope or replacement scan still causes a bounded rebuild',function()
+    reset();seed({item(1,true,125)});local cache=A.SavedMarketIndex();cache.byItem=nil
+    A.ResetMarketPriceCache(true);check(A.SavedMarketIndex()~=cache);drain();cache=A.SavedMarketIndex()
+    cache.scope='other';A.ResetMarketPriceCache(true);check(A.SavedMarketIndex()~=cache);drain();cache=A.SavedMarketIndex()
+    seed({item(2,true,250)});check(A.SavedMarketIndex()~=cache);eq(A.MarketEstimate(T.key(2)).price,250)
+    cache=A.SavedMarketIndex();A.ResetMarketPriceCache();check(A.SavedMarketIndex()~=cache)
 end)
 AH.SearchForItemKeys=original

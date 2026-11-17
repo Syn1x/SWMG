@@ -5,8 +5,7 @@ function A.FirstAidVisible()
 end
 local function revision()
     return table.concat({M.scope or "",tostring(P:State()),tostring(A.BuiltinRecipes),P.revision,A.recipeRevision or 0,
-        A.PriceRevision(),A.qualityRevision or 0,A.craftRefreshRevision or 0,
-        math.floor(time()/60)},"/")
+        A.PriceRevision(),A.qualityRevision or 0,A.craftRefreshRevision or 0},"/")
 end
 function P:FirstAidMode()return A.ViewChoice("firstAidMode","All recipes")end
 function P:FirstAidAccess()return A.ViewChoice("firstAidAccess",self:FirstAidMode()=="Learned only" and "This character" or "All recipes")end
@@ -45,7 +44,7 @@ end
 function P:FirstAidRows(query)
     query=(query or ""):lower():match("^%s*(.-)%s*$")
     local rev=revision();local mode=self:FirstAidAccess().."/"..tostring(self:FirstAidProfitable());local cache=self.firstAidCache
-    if cache and cache.revision==rev and cache.query==query and cache.mode==mode
+    if cache and cache.revision==rev and cache.query==query and cache.mode==mode and time()<(cache.refreshAt or math.huge)
         and (cache.summary.loading==0 or cache.itemRevision==(A.itemDataRevision or 0))then
         self.firstAidJob=nil;return cache.rows,cache.summary,false
     end
@@ -64,7 +63,7 @@ local function add(job,recipe,raw,known)
     if job.learned and not known then return end
     if job.query~="" and not (recipe.name or ""):lower():find(job.query,1,true)
         and tostring(recipe.itemID)~=job.query and tostring(recipe.id)~=job.query then return end
-    local row=P:FirstAidQuote(recipe,raw,known);if not row then return end
+    local row=A.WithPriceExpiry(job,P.FirstAidQuote,P,recipe,raw,known);if not row then return end
     local s=job.summary;s.recipes=s.recipes+1
     if row.loading or row.loadingPrices then s.loading=s.loading+1 end
     if row.profit==nil then s.missing=s.missing+1 elseif row.profit>0 then s.profitable=s.profitable+1 end
