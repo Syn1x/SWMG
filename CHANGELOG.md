@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.165-alpha
+
+- Prepare recipe valuation inputs in the background history index so Crafting, Craft -> DE and other saved-price consumers do not repeatedly decompress archived scans. Preserve daily weighting, partial-scan rules, current quotes and sold-out states.
+- Reuse price statistics across minute changes; refresh them when prices change or a real history/staleness boundary expires. Keep displayed quote ages current.
+- Skip catalogue-only records when drawing unit-price history. Reuse immutable compressed blocks across unrelated scan revisions, with bounded caching that does not hold expired scan objects.
+- Keep the existing 90-day saved-history formats, offline prices, search behavior and transaction handling unchanged.
+
 ## 0.9.164-alpha
 
 - Keep individual price observations for seven complete days plus today; roll older history into weighted daily averages through 90 days, with sample counts and separate unit/starting-price series.

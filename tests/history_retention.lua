@@ -146,3 +146,12 @@ test("zero-price final observation keeps earlier positive quote at the same time
     eq(h.unit.price,100);eq(h.unit.quantity,3)
 end)
 T.reset()
+
+test("indexed statistics weight daily observations across characters identically to chart history",function()
+    reset({record(1,day(10)+1,100,1),record(2,day(10)+2,100,1),record(3,day(10)+3,100,1)})
+    local alt=M.scope:gsub("[^/]+$","alt");local other=record(1,day(10)+4,900,1);other.ownerScope=alt
+    A.db.scanArchive[alt]={schema=1,migrated=true,nextID=100,scans={other}}
+    migrate();local stats=A.PriceStats(T.key(101));eq(stats.median30,300);eq(stats.observations,4)
+    eq(history()[1].baselinePrice,stats.median30)
+end)
+T.reset()

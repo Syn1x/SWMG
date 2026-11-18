@@ -134,33 +134,30 @@ end
 A.Median = median
 local function priceStats(key)
     if A.HistoryPending() then return {pending = true, observations = 0, days = 0, days7 = 0, stale = true, depth = "Preparing history"} end
-    local revision = A.PriceRevision() .. ":" .. math.floor(time() / 60)
+    local revision = A.PriceRevision()
     local cacheKey = (A.Market.scope or "") .. "/" .. A.Key(key)
     A.priceStatsCache = A.priceStatsCache or {}
     local cached = A.priceStatsCache[cacheKey]
-    if cached and cached.revision == revision and time()<(cached.expiresAt or math.huge) then return cached end
-    local points = A.PriceHistory(key, 30 * 86400, "unit", true)
+    if cached and cached.revision == revision and time()<(cached.expiresAt or math.huge) then
+        cached.age=cached.at and math.max(0,time()-cached.at)
+        return cached
+    end
     local days7, days30, observations, scanDays = {}, {}, 0, {}
     local result = {revision = revision, observations = 0, days = 0, expiresAt=math.huge}
-    for _, point in ipairs(points) do
-        local week,month=point.at+7*86400+1,point.at+30*86400+1
+    A.VisitPriceStats(key,time()-30*86400,function(at,price,fullMarket,samples)
+        local week,month=at+7*86400+1,at+30*86400+1
         if week>time() then result.expiresAt=math.min(result.expiresAt,week) end
         if month>time() then result.expiresAt=math.min(result.expiresAt,month) end
-        result.price, result.at, result.quantity, result.partial = point.price, point.at, point.quantity, point.complete == false
-        result.complete = point.complete == true and point.fullMarket == true
-        local baseline=point.daily and point.baselinePrice or point.price
-        if baseline and baseline > 0 then
-            -- Medians of daily medians keep repeated scans on one day from
-            -- overwhelming the other days. Partial scans do not set the baseline.
-            if point.daily and point.baselineSamples>0 or point.complete ~= false then
-                local day = math.floor(point.at / 86400)
-                if point.daily and point.stockSamples>0 or point.complete == true and point.fullMarket == true then scanDays[day] = true end
-                days30[day] = days30[day] or {}; table.insert(days30[day], baseline)
-                if point.at >= time() - 7 * 86400 then days7[day] = days7[day] or {}; table.insert(days7[day], baseline) end
-                observations = observations + (point.baselineSamples or 1)
-            end
+        if samples>0 and price and price>0 then
+            -- Keep the same daily baseline and partial-scan policy while using
+            -- inputs already prepared by the bounded history indexer.
+            local day=math.floor(at/86400)
+            if fullMarket then scanDays[day]=true end
+            days30[day]=days30[day] or {};table.insert(days30[day],price)
+            if at>=time()-7*86400 then days7[day]=days7[day] or {};table.insert(days7[day],price) end
+            observations=observations+samples
         end
-    end
+    end)
     local function dailyMedian(days)
         local values = {}; for _, entries in pairs(days) do values[#values + 1] = median(entries) end
         return median(values), #values

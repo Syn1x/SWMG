@@ -168,3 +168,12 @@ HistoryRetention runs through the shared maintenance budget, stages changes inde
 Preserve latest actual observations (including sold-out states), latest positive quotes and their original timestamps separately from chart averages. Retain the latest market/gear/DE catalogues and the complete-scan pointer for offline consumers, but exclude their already-rolled rows from history. Live history keeps its latest actual point for existing quote readers; exclude its rolled copy from charts. Do not merge realms, interfaces or item variants, or treat starting asks as unit quotes. No migration may issue auction queries or rewrite the game save externally.
 
 Regression coverage: tests/history_retention.lua, tests/storage.lua and tests/persistence.lua. Before releasing a migration, replay a private save read-only, compare every original row through compression, compare independently calculated daily sums/counts, verify all latest actual quotes and cold reload, and measure size/encode cost. Never commit the replay input or its account paths.
+
+
+### Compressed-data read performance
+
+HistoryWork adds session-only valuation scalars to existing unit-price references. VisitPriceStats traverses these inputs and live quotes without ArchiveRow or decompression, coalescing same-market daily samples by count. PriceStats keeps its cache across minute changes but expires at exact rolling-window and staleness boundaries; successful live checks still invalidate it through PriceRevision. Do not add these derived inputs to SavedVariables.
+
+PriceHistory uses the indexed basis to skip irrelevant archive blocks before decoding. The decompression LRU keys on immutable encoded content, not scan ownership or a global archive revision; decode cells using each caller's own columns and metadata directory. Keep the 128-block / 2-MiB text limits and avoid holding obsolete scan objects.
+
+Tests in tests/compressed_performance.lua cover zero historical row reads during prepared valuation, live invalidation, expiry, basis filtering, metadata isolation and bounded eviction. Profile cold recipe preparation and repeated cached tab navigation separately from initial background index loading; offline CPU timings do not establish live-client FPS.

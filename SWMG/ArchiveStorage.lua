@@ -17,13 +17,15 @@ A.StorageIdentity = identity
 local BLOCK = 64
 local blockCache
 local function blockRows(s,index)
-    if not blockCache or blockCache.db~=A.db or blockCache.revision~=A.archiveRevision then
-        blockCache={db=A.db,revision=A.archiveRevision,sections={},count=0,bytes=0}
+    if not blockCache or blockCache.db~=A.db then
+        blockCache={db=A.db,blocks={},count=0,bytes=0}
     end
     local c=blockCache;local block=math.floor((index-1)/BLOCK)+1
-    local directory=c.sections[s];local entry=directory and directory[block]
+    -- Cache immutable encoded content, not its owning scan. Appending a scan
+    -- cannot invalidate these rows, and expired scans are not held by the LRU.
+    local encoded=assert(s.blocks[block],"Missing saved scan block")
+    local entry=c.blocks[encoded]
     if not entry then
-        local encoded=assert(s.blocks[block],"Missing saved scan block")
         local raw=encoded:sub(2)
         if encoded:sub(1,1)=="z" then
             raw=assert(A.Deflate:DecodeForPrint(raw),"Invalid saved scan block")
@@ -31,8 +33,7 @@ local function blockRows(s,index)
         else assert(encoded:sub(1,1)=="r","Unsupported saved scan block") end
         local rows={};for row in raw:gmatch("([^\n]*)\n")do rows[#rows+1]=row end
         assert(#rows==math.min(BLOCK,s.count-(block-1)*BLOCK),"Incomplete saved scan block")
-        directory=directory or {};c.sections[s]=directory
-        entry={section=s,block=block,rows=rows,bytes=#raw};directory[block]=entry
+        entry={encoded=encoded,rows=rows,bytes=#raw};c.blocks[encoded]=entry
         c.count,c.bytes=c.count+1,c.bytes+#raw
     else
         if entry.previous then entry.previous.next=entry.next else c.first=entry.next end
@@ -42,9 +43,10 @@ local function blockRows(s,index)
     if c.last then c.last.next=entry else c.first=entry end;c.last=entry
     while c.count>128 or c.bytes>2*1024*1024 and c.count>1 do
         local old=c.first;c.first=old.next;c.first.previous=nil
-        local d=c.sections[old.section];d[old.block]=nil;if not next(d)then c.sections[old.section]=nil end
+        c.blocks[old.encoded]=nil
         c.count,c.bytes=c.count-1,c.bytes-old.bytes
     end
+    assert(#entry.rows==math.min(BLOCK,s.count-(block-1)*BLOCK),"Incomplete saved scan block")
     return entry.rows[(index-1)%BLOCK+1]
 end
 local pooled = {key = true, item = true, name = true, link = true}

@@ -86,7 +86,23 @@ function A.HistoryWork(budget)
                 local k = A.Key(row.key); local h = cache.rows[k]
                 if not h then h = {key = row.key, name = row.name, points = {}, recent = {}}; cache.rows[k] = h end
                 h.name = A.SavedItemName(row.link,row.name) or h.name
-                h.points[#h.points + 1] = {record, cache.row}
+                local entry={record,cache.row}
+                if row.checked then
+                    -- Reuse this reference's array slots for valuation inputs.
+                    -- Recipe quotes never need to decompress historical rows.
+                    entry[3]=at
+                    if record.meta.daily then
+                        entry[4]=row.dailyCompleteCount>0 and row.dailyCompleteSum/row.dailyCompleteCount or false
+                        entry[5]=row.dailyStockCount>0
+                        entry[6]=row.dailyCompleteCount
+                        entry[7]=row.dailyDay
+                    else
+                        entry[4]=row.price or false
+                        entry[5]=record.meta.complete==true and record.meta.fullMarket==true
+                        entry[6]=record.meta.complete==false and 0 or 1
+                    end
+                end
+                h.points[#h.points + 1]=entry
                 if row.dailyPositiveAt and row.dailyPositiveAt>=cutoff and (row.dailyPositiveAt~=at or row.dailyPositivePrice~=(row.checked and row.price or row.browsePrice)) then
                     local positive=point(row,record);positive.at=row.dailyPositiveAt;positive.price=row.dailyPositivePrice
                     positive.quantity,positive.complete,positive.fullMarket=row.dailyPositiveQuantity,row.dailyPositiveComplete,row.dailyPositiveFull
@@ -115,6 +131,31 @@ function A.HistoricalItemKey(itemID, suffix)
     if a == false or b == false or a and b and A.Key(a) ~= A.Key(b) then return nil, true end
     return (a or b) and A.Market.CopyKey(a or b) or nil, false
 end
+-- Visit the unit-price inputs prepared by HistoryWork. These session-only
+-- scalars live beside the existing archive references; full charts retain the
+-- original rows and daily records, without adding anything to SavedVariables.
+function A.VisitPriceStats(key,cutoff,visit)
+    local cache=index();if not cache or not cache.ready then return false end
+    local k=A.Key(key);local h=cache.rows[k];local daily={}
+    if h then for _,entry in ipairs(h.points)do
+        local at=entry[3]
+        if at and at>=cutoff then
+            if entry[7] then
+                local day=entry[7];local d=daily[day] or {at=at,sum=0,count=0};daily[day]=d
+                d.at=math.max(d.at,at);d.sum=d.sum+(entry[4] or 0)*entry[6];d.count=d.count+entry[6]
+                d.full=d.full or entry[5]
+            else visit(at,entry[4],entry[5],entry[6]) end
+        end
+    end end
+    for _,d in pairs(daily)do visit(d.at,d.count>0 and d.sum/d.count or nil,d.full,d.count) end
+    for _,source in ipairs(cache.liveSources)do
+        local live=source.history[k]
+        if live then for _,p in ipairs(live.points or {})do
+            if not p.dailyRolled and (p.basis or "unit")=="unit" and p.at>=cutoff then visit(p.at,p.price,false,1) end
+        end end
+    end
+    return true
+end
 function A.PriceHistory(key, seconds, basis, includePartial)
     local cache = index(); if not cache or not cache.ready then return {}, true end
     local k, points = A.Key(key), {}
@@ -125,8 +166,12 @@ function A.PriceHistory(key, seconds, basis, includePartial)
     end
     local h = cache.rows[k]
     if h then for _, entry in ipairs(h.points) do
-        local r=entry[1];local row=A.ArchiveRow(r,"market",entry[2])
-        add(r.meta.daily and A.DailyHistoryPoint(row,r,includePartial) or point(row,r))
+        -- Basis is known from the index. Empty unit-price charts must not
+        -- decompress every catalogue-only row just to discover no unit quotes.
+        if (entry[3]~=nil)==((basis or "unit")=="unit") then
+            local r=entry[1];local row=A.ArchiveRow(r,"market",entry[2])
+            add(r.meta.daily and A.DailyHistoryPoint(row,r,includePartial) or point(row,r))
+        end
     end end
     for _,source in ipairs(cache.liveSources) do
         local live = source.history[k]
