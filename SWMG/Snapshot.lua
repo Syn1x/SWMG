@@ -62,6 +62,7 @@ function A.PrunePriceHistory(force)
         if A.suite then A.suite.historyRows = nil end
     end
     A.RequestStorageCleanup()
+    A.RequestHistoryRetention()
 end
 function A.InitScanArchive(requestedScope)
     local scope = validScope(requestedScope)
@@ -224,7 +225,7 @@ function A.LoadArchivedScan(id)
     local archive = A.SharedArchive()
     local record
     for _,candidate in ipairs(archive and archive.scans or {}) do if A.ScanIdentity(candidate) == id then record = candidate; break end end
-    if not record or record.meta.status == "Running" then return false end
+    if not record or record.meta.daily or record.meta.status == "Running" then return false end
     local loaded = record.meta.gearSummary and A.BuildDEPreview(true,record) or loadRecord(record,true)
     if loaded then A.snapshot.explicitArchive = true end
     return loaded
@@ -254,7 +255,7 @@ function A.UseLatestDEScan(force)
         return not b or at > bt or (at == bt and a.id > b.id)
     end
     for _, record in ipairs(archive and archive.scans or {}) do
-        if record.interface == interface and record.meta.status ~= "Running"
+        if not record.meta.daily and record.interface == interface and record.meta.status ~= "Running"
             and (record.meta.completedAt or record.meta.startedAt or 0) >= cutoff then
             local data = A.ArchiveCount(record, "offers") > 0 and next(record.prices or {}) ~= nil
             if (record.meta.complete and record.meta.method ~= "summary" or data
@@ -285,11 +286,11 @@ end
 function A.ScanLog()
     local archive = A.SharedArchive()
     local rows = {}
-    for i = #(archive and archive.scans or {}), 1, -1 do rows[#rows + 1] = archive.scans[i] end
+    for i = #(archive and archive.scans or {}), 1, -1 do if not archive.scans[i].meta.daily then rows[#rows + 1] = archive.scans[i] end end
     return rows
 end
 -- Keep extrema while limiting rendering work; every original observation is
--- retained in SavedVariables and remains available in the exact-data table.
+-- retained for seven days, then represented by daily averages through 90 days.
 function A.ChartSample(points, limit)
     if #points <= limit then return points end
     local buckets, selected = math.max(1, math.floor(limit / 5)), {}

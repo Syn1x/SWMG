@@ -12,17 +12,53 @@ local function identity(v)
     table.sort(fields); return "{" .. table.concat(fields) .. "}"
 end
 A.StorageIdentity = identity
+-- Verified immutable blocks use a bounded LRU. Keeping a few blocks from each
+-- scan avoids repeated decompression when adjacent recipes share reagents.
+local BLOCK = 64
+local blockCache
+local function blockRows(s,index)
+    if not blockCache or blockCache.db~=A.db or blockCache.revision~=A.archiveRevision then
+        blockCache={db=A.db,revision=A.archiveRevision,sections={},count=0,bytes=0}
+    end
+    local c=blockCache;local block=math.floor((index-1)/BLOCK)+1
+    local directory=c.sections[s];local entry=directory and directory[block]
+    if not entry then
+        local encoded=assert(s.blocks[block],"Missing saved scan block")
+        local raw=encoded:sub(2)
+        if encoded:sub(1,1)=="z" then
+            raw=assert(A.Deflate:DecodeForPrint(raw),"Invalid saved scan block")
+            raw=assert(A.Deflate:DecompressZlib(raw),"Damaged saved scan block")
+        else assert(encoded:sub(1,1)=="r","Unsupported saved scan block") end
+        local rows={};for row in raw:gmatch("([^\n]*)\n")do rows[#rows+1]=row end
+        assert(#rows==math.min(BLOCK,s.count-(block-1)*BLOCK),"Incomplete saved scan block")
+        directory=directory or {};c.sections[s]=directory
+        entry={section=s,block=block,rows=rows,bytes=#raw};directory[block]=entry
+        c.count,c.bytes=c.count+1,c.bytes+#raw
+    else
+        if entry.previous then entry.previous.next=entry.next else c.first=entry.next end
+        if entry.next then entry.next.previous=entry.previous else c.last=entry.previous end
+    end
+    entry.previous,entry.next=c.last,nil
+    if c.last then c.last.next=entry else c.first=entry end;c.last=entry
+    while c.count>128 or c.bytes>2*1024*1024 and c.count>1 do
+        local old=c.first;c.first=old.next;c.first.previous=nil
+        local d=c.sections[old.section];d[old.block]=nil;if not next(d)then c.sections[old.section]=nil end
+        c.count,c.bytes=c.count-1,c.bytes-old.bytes
+    end
+    return entry.rows[(index-1)%BLOCK+1]
+end
 local pooled = {key = true, item = true, name = true, link = true}
 function A.ArchiveCount(record, section)
     local p = record.packed
-    return #(p and p[section].rows or record[section] or {})
+    return p and p.schema==3 and p[section].count or #(p and p[section].rows or record[section] or {})
 end
 function A.ArchiveRow(record, section, index)
     local p = record.packed
     if not p then return (record[section] or {})[index] end
-    local s = p[section]; local cells = s.rows[index]; if not cells then return end
+    local s = p[section]; if p.schema==3 and index>s.count then return end
+    local cells = p.schema==3 and blockRows(s,index) or s.rows[index]; if not cells then return end
     local row = {}
-    if p.schema == 2 then
+    if p.schema == 2 or p.schema == 3 then
         local pool = A.db.archivePool
         local column = 0
         -- Typed scalars, never executable Lua. Metadata references go through
@@ -53,7 +89,7 @@ function A.RequestStorageCleanup()
     if A.db and A.db.archivePool then A.storageCleanupNeeded = true end
 end
 function A.QueueStorage(record)
-    if record.packed and record.packed.schema ~= 1 or record.meta.status == "Running" then return end
+    if record.packed and record.packed.schema == 3 or record.meta.status == "Running" then return end
     A.storageQueue = A.storageQueue or {}; A.storageQueued = A.storageQueued or setmetatable({}, {__mode = "k"})
     if not A.storageQueued[record] then A.storageQueued[record] = true; A.storageQueue[#A.storageQueue + 1] = record end
 end
@@ -114,7 +150,7 @@ local function cleanup(job, budget)
                 if not record then job.archive=nil
                 else
                     local p=record.packed
-                    local id=p and p.schema==2 and p.values[job.value]
+                    local id=p and (p.schema==2 or p.schema==3) and p.values[job.value]
                     if id then job.used[id]=true;job.value=job.value+1
                     else job.record=job.record+1;job.value=1 end
                 end
@@ -139,9 +175,12 @@ function A.StorageWork(budget)
     if not job then
         local record=A.storageQueue and table.remove(A.storageQueue,1)
         if record then
-            if record.packed and record.packed.schema~=1 or record.meta.status=="Running" then A.storageQueued[record]=nil;return end
+            if record.packed and record.packed.schema==3 or record.meta.status=="Running" then A.storageQueued[record]=nil;return end
             job={record=record,db=A.db,original=record.packed,section="market",index=1,intern={},fields={market={},offers={}},
                 poolState=poolState(),packed={schema=2,values={},market={columns={},rows={}},offers={columns={},rows={}}}}
+            if record.packed and record.packed.schema==2 then
+                job.packed=record.packed;job.phase="compress"
+            end
             A.storageJob=job;A.RequestStorageCleanup()
         elseif A.storageCleanupNeeded and A.db.archivePool then
             -- Sweep may be interrupted by a newly queued scan; its next
@@ -152,8 +191,38 @@ function A.StorageWork(budget)
         else A.storageCleanupNeeded=nil;return end
     end
     if job.kind=="cleanup" then cleanup(job,budget);return end
-    if not indexPool(job.poolState,budget) then return end
+    if job.phase~="compress" and not indexPool(job.poolState,budget) then return end
     if job.record.packed~=job.original or job.record.meta.status=="Running" then fail(job);return end
+    if job.phase=="compress" then
+        if not budget() then return end
+        A.backgroundWorked=true
+        local p=job.packed
+        if not job.compressed then
+            job.compressed={schema=3,values=p.values,market={columns=p.market.columns,count=#p.market.rows,blocks={}},
+                offers={columns=p.offers.columns,count=#p.offers.rows,blocks={}}}
+            job.section,job.index="market",1
+        end
+        local s=job.section;local source=p[s].rows;local target=job.compressed[s]
+        if job.index>#source then
+            if s=="market" then job.section,job.index="offers",1
+            else
+                job.record.packed=job.compressed;job.record.market,job.record.offers=nil,nil
+                A.storageQueued[job.record],A.storageJob=nil,nil
+            end
+            return
+        end
+        local raw=table.concat(source,"\n",job.index,math.min(#source,job.index+BLOCK-1)).."\n"
+        local encoded="r"..raw
+        if #raw<=16384 then
+            local ok,z=pcall(A.Deflate.CompressZlib,A.Deflate,raw,{level=1})
+            if not ok or A.Deflate:DecompressZlib(z)~=raw then fail(job);return end
+            local printable=A.Deflate:EncodeForPrint(z)
+            if A.Deflate:DecodeForPrint(printable)~=z then fail(job);return end
+            if #printable<#raw then encoded="z"..printable end
+        end
+        target.blocks[#target.blocks+1]=encoded;job.index=job.index+BLOCK
+        return -- At most one bounded compression block per background slice.
+    end
     while budget() do
         A.backgroundWorked=true
         local s,p=job.section,job.packed
@@ -163,8 +232,7 @@ function A.StorageWork(budget)
             else
                 -- Original stays authoritative until every encoded row passed
                 -- an exact field-by-field identity comparison.
-                job.record.packed=p;job.record.market,job.record.offers=nil,nil
-                A.storageQueued[job.record],A.storageJob=nil,nil
+                job.phase="compress"
                 return
             end
         else

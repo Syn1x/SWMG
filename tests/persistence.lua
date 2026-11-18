@@ -27,7 +27,7 @@ test("persistence exceeds the Lua literal constant limit without losing any valu
     for i=1,70000 do rows[i]={name="unique_"..i,price=i};literal[#literal+1]=string.format("{name=%q,price=%d},",rows[i].name,i)end
     literal[#literal+1]="}"
     local old=loadstring(table.concat(literal));check(not old,"Fixture must reproduce Lua constant overflow")
-    local saved=A.EncodeSavedData({rows=rows});literal={"return {_swmgStorage=1,bytes="..saved.bytes..",chunks={"}
+    local saved=A.EncodeSavedData({rows=rows});literal={"return {_swmgStorage=2,bytes="..saved.bytes..",chunks={"}
     for _,chunk in ipairs(saved.chunks)do literal[#literal+1]=string.format("%q,",chunk)end
     literal[#literal+1]="}}"
     local load=assert(loadstring(table.concat(literal)));local copy=A.DecodeSavedData(load())
@@ -43,7 +43,7 @@ test("persistence rejects truncated missing or oversized chunks",function()
     check(not pcall(A.DecodeSavedData,{_swmgStorage=1,bytes=40000,chunks={string.rep("x",40000)}}))
 end)
 test("persistence rejects unsupported versions malformed tokens and invalid references",function()
-    check(not pcall(A.DecodeSavedData,{_swmgStorage=2,bytes=1,chunks={"t"}}))
+    check(not pcall(A.DecodeSavedData,{_swmgStorage=3,bytes=1,chunks={"t"}}))
     for _,text in ipairs({"t","txe","ts2:xe","ts1:ar4;e","ts1:an1;tail","ts1:an1;s1:an2;e","tnnan;s1:xe","s1:x"})do
         check(not pcall(A.DecodeSavedData,wrapper(text)),text)
     end
@@ -68,7 +68,7 @@ end)
 test("successful logout stores a compact snapshot without replacing runtime references",function()
     T.reset();local global=ForeverDisenchantDB;local db=A.db
     db.customPersistence={price=154,known=true}
-    T.event("PLAYER_LOGOUT");eq(ForeverDisenchantDB._swmgStorage,1);eq(A.db,db)
+    T.event("PLAYER_LOGOUT");eq(ForeverDisenchantDB._swmgStorage,2);eq(A.db,db)
     local copy=A.DecodeSavedData(ForeverDisenchantDB);eq(copy.customPersistence.price,154)
     db.customPersistence=nil;ForeverDisenchantDB=global
 end)
@@ -82,6 +82,15 @@ test("encoded data restores before normal addon initialization",function()
     T.reset();local global,db=ForeverDisenchantDB,A.db
     local copied=A.DecodeSavedData(A.EncodeSavedData(db));copied.persistenceMarker="restored"
     ForeverDisenchantDB=A.EncodeSavedData(copied);T.event("ADDON_LOADED","SWMG")
-    eq(A.db.persistenceMarker,"restored");eq(ForeverDisenchantDB._swmgStorage,1);check(A.db.settings)
+    eq(A.db.persistenceMarker,"restored");eq(ForeverDisenchantDB._swmgStorage,2);check(A.db.settings)
     A.db=db;ForeverDisenchantDB=global;T.reset()
+end)
+
+test("compact persistence validates array and dictionary references and reads legacy version one",function()
+    local function compact(text)return {_swmgStorage=2,bytes=#text,chunks={text}}end
+    for _,text in ipairs({"a0;","a-1;","a3;n1;","tS3:abce","tq1;n1;e","a1;q0;","a1;r2;"})do
+        check(not pcall(A.DecodeSavedData,compact(text)),text)
+    end
+    local old=A.DecodeSavedData({_swmgStorage=1,bytes=9,chunks={"ts1:xn7;e"}})
+    eq(old.x,7)
 end)

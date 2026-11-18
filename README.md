@@ -56,7 +56,7 @@ Saved prices describe the latest observations, not a promise that stock remains 
 
 Disenchant values are probability-weighted estimates. Fees, the price buffer and settings affect the displayed return; a positive expected return does not guarantee a profitable individual disenchant. Batch chances are estimates based on the available yield model.
 
-History is retained for a rolling three months. Supply charts show observed auction availability, not confirmed sales volume. Realized profit depends on recorded proceeds and known costs; untracked costs cannot establish a reliable realized margin.
+History is retained for 90 days: individual observations for seven complete UTC days plus today, then one daily average per exact item variant and price basis. Daily points retain sample counts; supply averages are weighted by recorded scans. The oldest retained day expires when its final observation reaches the 90-day limit. Latest actual quotes and market catalogues remain separate from chart averages for offline searches, tooltips, crafting and DE. Supply charts show observed auction availability, not confirmed sales volume. Realized profit depends on recorded proceeds and known costs; untracked costs cannot establish a reliable realized margin.
 
 Sale proceeds are recorded from settled auction-mail invoices when you open the mailbox or collect mail, including with the normal mailbox controls. Delayed invoice details are retried briefly while the mailbox stays open. **More > Accounting** updates automatically; unknown acquisition costs do not hide a sale or count its entire proceeds as profit. Mail already collected before an invoice was recorded cannot be reconstructed.
 
@@ -68,7 +68,7 @@ Replace the `SWMG` addon folder with the new release while WoW is closed. Keep y
 
 The internal saved-data variable remains `ForeverDisenchantDB` for compatibility. The game saves it in the account's `SavedVariables/SWMG.lua`; these personal files are never included in releases.
 
-Large saves use versioned data chunks so scan history cannot exceed Lua's limit on constants in a saved file. This preserves exact values and the existing 90-day retention window. Readable older saves migrate on logout. Keep backups before downgrading: versions before 0.9.131 cannot read the new format.
+Large saves use versioned typed chunks so scan history cannot exceed Lua's constant limit. Version 0.9.164 adds compact arrays and repeated-string references, plus verified compressed scan blocks prepared in bounded background work. Previously readable saves remain supported; interrupted migration retains its original scan. Daily history keeps price sums and sample counts so future merges remain weighted correctly. Completed compressed blocks are reused at logout. Keep a backup before downgrading: releases before 0.9.164 cannot read storage format 2 or compressed scan format 3. Unknown or unreadable saves pause the addon rather than overwriting the file.
 
 For an old installation still named `ForeverDisenchant`: close WoW, back up its addon and saved files, and copy each account's `ForeverDisenchant.lua` save to `SWMG.lua` only if an SWMG save does not already exist. Install the new SWMG folder and disable the old addon. Restart the client.
 
@@ -80,6 +80,6 @@ When reporting a problem, include the SWMG version, the page/action involved, an
 
 SWMG's original code is Copyright (C) 2026 Syn1x and licensed under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). See `LICENSE.txt`. It is provided without warranty.
 
-Bundled recipe data is adapted from OneForAll by Smoergi and retains its upstream license and attribution. See `THIRD-PARTY-NOTICES.txt` and `COPYING-RECIPES.txt` in the addon folder. Catalogue snapshots may lag server changes.
+Bundled recipe data is adapted from OneForAll by Smoergi and retains its upstream license and attribution. See `THIRD-PARTY-NOTICES.txt` and `COPYING-RECIPES.txt` in the addon folder. Catalogue snapshots may lag server changes. A private, dependency-free LibDeflate 1.0.2 copy provides scan compression under its zlib license; its original notice is retained in LibDeflate.lua and THIRD-PARTY-NOTICES.txt.
 
 For source contributors, build and test instructions are in `docs/DEVELOPMENT.md`; release preparation is in `docs/RELEASE.md`.

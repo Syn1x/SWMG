@@ -114,3 +114,14 @@ https://www.wowhead.com/forever/item=262902/forged-delivery-receipt
 https://www.wowhead.com/forever/item=262917/notarized-shipping-container
 The estimated gold value of Favor is SWMG's calculation from the user's saved
 crate/filling prices, not a vendor gold price. No guide prose or site code bundled.
+
+
+BUNDLED COMPRESSION LIBRARY
+
+LibDeflate 1.0.2-release, Copyright (C) 2018-2020 Haoqian He.
+Upstream: https://github.com/SafeteeWoW/LibDeflate
+License: zlib; the full original notice is retained in LibDeflate.lua.
+Source snapshot SHA256: a96c9ca115fd406f71b09ecd019a9668f73973b24a12c1c6bf92a8cef4f34600
+Modified for SWMG on 2026-11-18: isolated from global LibStub, disabled the
+command-line entry point, and exported into the addon namespace. Compression
+algorithms are unmodified. No TSM or other installed addon is required.

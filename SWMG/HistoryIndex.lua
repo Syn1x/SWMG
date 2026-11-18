@@ -4,11 +4,13 @@ local function addKey(keys, key)
     if old == nil then keys[k] = key elseif old ~= false and A.Key(old) ~= A.Key(key) then keys[k] = false end
 end
 local function point(row, record)
+    local complete,full=record.meta.complete,record.meta.fullMarket
+    if record.meta.daily then complete,full=row.dailyLastComplete,row.dailyLastFull end
     return {at = row.seen or record.meta.completedAt or record.meta.startedAt or 0,
         price = row.checked and row.price or (not row.checked and row.browsePrice or nil),
         quantity = row.quantity, basis = row.checked and "unit" or "starting",
-        source = row.bulk and "Bulk snapshot" or (row.checked and "Detailed scan" or "Catalogue"),
-        scanID = record.id, ownerScope = record.ownerScope, complete = record.meta.complete, fullMarket = record.meta.fullMarket, status = record.meta.status, method = record.meta.method, interface = record.interface}
+        source = row.dailyLastLive and "Live query" or row.bulk and "Bulk snapshot" or (row.checked and "Detailed scan" or "Catalogue"),
+        scanID = record.id, ownerScope = record.ownerScope, complete = complete, fullMarket = full, status = record.meta.status, method = record.meta.method, interface = record.interface}
 end
 local function accumulate(h, p, record)
     if not h.last or p.at >= h.last.at then h.last,h.lastRecord = p,record end
@@ -76,7 +78,7 @@ function A.HistoryWork(budget)
                 return
             end
         else
-        local row = A.ArchiveRow(record, "market", cache.row)
+        local row = not record.meta.historyRolled and A.ArchiveRow(record, "market", cache.row)
         if not row then cache.indexed, cache.record, cache.row = cache.record, cache.record + 1, 1
         else
             local at = row.seen or record.meta.completedAt or record.meta.startedAt or 0
@@ -85,6 +87,11 @@ function A.HistoryWork(budget)
                 if not h then h = {key = row.key, name = row.name, points = {}, recent = {}}; cache.rows[k] = h end
                 h.name = A.SavedItemName(row.link,row.name) or h.name
                 h.points[#h.points + 1] = {record, cache.row}
+                if row.dailyPositiveAt and row.dailyPositiveAt>=cutoff and (row.dailyPositiveAt~=at or row.dailyPositivePrice~=(row.checked and row.price or row.browsePrice)) then
+                    local positive=point(row,record);positive.at=row.dailyPositiveAt;positive.price=row.dailyPositivePrice
+                    positive.quantity,positive.complete,positive.fullMarket=row.dailyPositiveQuantity,row.dailyPositiveComplete,row.dailyPositiveFull
+                    accumulate(h,positive,record)
+                end
                 accumulate(h, point(row, record),record); addKey(cache.keys, row.key)
                 cache.expires = math.min(cache.expires or math.huge, at + A.HISTORY_SECONDS + 1)
             end
@@ -117,11 +124,33 @@ function A.PriceHistory(key, seconds, basis, includePartial)
         p.order = #points + 1; points[#points + 1] = p
     end
     local h = cache.rows[k]
-    if h then for _, entry in ipairs(h.points) do add(point(A.ArchiveRow(entry[1], "market", entry[2]), entry[1])) end end
+    if h then for _, entry in ipairs(h.points) do
+        local r=entry[1];local row=A.ArchiveRow(r,"market",entry[2])
+        add(r.meta.daily and A.DailyHistoryPoint(row,r,includePartial) or point(row,r))
+    end end
     for _,source in ipairs(cache.liveSources) do
         local live = source.history[k]
-        if live then for _, p in ipairs(live.points or {}) do add({at = p.at, price = p.price, quantity = p.quantity, basis = p.basis or "unit", commodity=p.commodity, ownerScope = source.scope, source = p.source or "Legacy history"}) end end
+        if live then for _, p in ipairs(live.points or {}) do if not p.dailyRolled then add({at = p.at, price = p.price, quantity = p.quantity, basis = p.basis or "unit", commodity=p.commodity, ownerScope = source.scope, source = p.source or "Legacy history"}) end end end
     end
+    local merged,daily={},{}
+    for _,p in ipairs(points)do
+        if p.daily then
+            local old=daily[p.day]
+            if old then
+                local n=old.samples+p.samples
+                old.price=n>0 and ((old.price or 0)*old.samples+(p.price or 0)*p.samples)/n or nil
+                local baselineN=old.baselineSamples+p.baselineSamples
+                old.baselinePrice=baselineN>0 and ((old.baselinePrice or 0)*old.baselineSamples+
+                    (p.baselinePrice or 0)*p.baselineSamples)/baselineN or nil
+                old.baselineSamples=baselineN
+                local stockN=old.stockSamples+p.stockSamples
+                old.quantity=stockN>0 and ((old.quantity or 0)*old.stockSamples+(p.quantity or 0)*p.stockSamples)/stockN or nil
+                old.stockSamples=stockN;old.complete=old.complete and p.complete;old.fullMarket=stockN>0
+                old.samples=n;old.observations=old.observations+p.observations;old.at=math.max(old.at,p.at)
+            else daily[p.day]=p;merged[#merged+1]=p end
+        else merged[#merged+1]=p end
+    end
+    points=merged
     table.sort(points, function(a, b) if a.at ~= b.at then return a.at < b.at end; return a.order < b.order end)
     return points, false
 end

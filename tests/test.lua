@@ -198,6 +198,7 @@ local function reset()
     A.savedMarketIndex,A.marketEstimateRevision,A.craftUseScanOnly,A.craftSelectedReport=nil,0,nil,nil
     A.Market.savedBrowse,A.Market.savedBrowseSource,A.Market.view=nil,nil,nil
     A.dePreviewJob, A.dePreviewCache, A.nextDEPreview = nil, nil, nil
+    A.retentionJob,A.retentionNeeded=nil,nil
     A.deJob, A.deCache, A.storageQueue, A.storageQueued, A.storageJob, A.sortedTables = nil, nil, nil, nil, nil, nil
     A.storageCleanupNeeded,A.storagePoolState,A.db.archivePool=nil,nil,nil
     A.pendingDealAlerts, A.dealJob, A.materialQuoteCache = nil, nil, nil
@@ -1211,6 +1212,7 @@ assert(loadfile('tests/profession_navigation.lua'))(featureHarness)
 assert(loadfile('tests/essential_controls.lua'))(featureHarness)
 assert(loadfile('tests/streamline.lua'))(featureHarness)
 assert(loadfile('tests/storage.lua'))(featureHarness)
+assert(loadfile('tests/history_retention.lua'))(featureHarness)
 assert(loadfile('tests/profession_cleanup.lua'))(featureHarness)
 assert(loadfile('tests/recipe_catalogue.lua'))(featureHarness)
 assert(loadfile('tests/craft_catalogue.lua'))(featureHarness)

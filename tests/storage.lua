@@ -45,7 +45,7 @@ test('shared scan storage preserves typed scalars sparse fields variants and arb
         {key=T.key(102),price=-0.00000000001,quantity=2,lateField='last'}}
     local r=record(1,nil,rows);r.offers={{item=T.armor(101),key=T.key(101),buyout=0,owned=false,quantity=1,auctionID=998}}
     archive({r});local before,offers,meta=decoded(r),decoded(r,'offers'),A.StorageIdentity(r.meta)
-    A.QueueStorage(r);drain();eq(r.packed.schema,2);check(type(r.packed.market.rows[1])=='string')
+    A.QueueStorage(r);drain();eq(r.packed.schema,3);check(type(r.packed.market.blocks[1])=='string')
     roundtrip();r=A.db.scanArchive[M.scope].scans[1];drain()
     eq(decoded(r),before);eq(decoded(r,'offers'),offers);eq(A.StorageIdentity(r.meta),meta);eq(#T.calls(),0)
 end)
@@ -67,7 +67,7 @@ test('reload during migration preserves old source and resumes with unused stage
     local r=record(1,nil,rows);archive({r});local before=decoded(r)
     A.QueueStorage(r);A.StorageWork(A.WorkBudget(7,100));check(A.storageJob);check(not r.packed);check(next(A.db.archivePool.values))
     roundtrip();r=A.db.scanArchive[M.scope].scans[1];eq(decoded(r),before);drain();eq(count(A.db.archivePool.values),0)
-    A.InitScanArchive();drain();eq(r.packed.schema,2);roundtrip();drain();eq(decoded(A.db.scanArchive[M.scope].scans[1]),before)
+    A.InitScanArchive();drain();eq(r.packed.schema,3);roundtrip();drain();eq(decoded(A.db.scanArchive[M.scope].scans[1]),before)
 end)
 
 test('90-day pruning retains boundary scans and shared metadata across every character scope',function()
@@ -129,7 +129,7 @@ test('running scans remain raw and recovered interrupted scans can be compacted 
     reset();local rows={};for i=1,300 do rows[i]={key=T.key(i),price=i}end
     local r=record(1,nil,rows);r.meta.status='Running';r.meta.complete=false;archive({r})
     A.QueueStorage(r);drain();check(not r.packed)
-    A.InitScanArchive();drain();eq(r.meta.status,'Interrupted');eq(r.meta.complete,false);eq(r.packed.schema,2);eq(A.ArchiveCount(r,'market'),300)
+    A.InitScanArchive();drain();eq(r.meta.status,'Interrupted');eq(r.meta.complete,false);eq(r.packed.schema,3);eq(A.ArchiveCount(r,'market'),300)
 end)
 
 test('reload between committed and pending scans retains shared references and finishes mixed-format migration',function()
@@ -160,3 +160,13 @@ test('all 90 days of exact prices and missing-price observations survive compact
     eq(#A.db.scanArchive[M.scope].scans,91);eq(#T.calls(),0)
 end)
 reset()
+
+test("block compression failure keeps the original snapshot and can be retried",function()
+    reset();local rows={};for i=1,100 do rows[i]={key=T.key(101),price=123,quantity=i}end
+    local r=record(1,nil,rows);archive({r});local before=decoded(r)
+    local compressor=A.Deflate.CompressZlib
+    A.Deflate.CompressZlib=function()error("simulated compressor failure")end
+    A.QueueStorage(r);drain();A.Deflate.CompressZlib=compressor
+    check(not r.packed);eq(decoded(r),before)
+    A.QueueStorage(r);drain();eq(r.packed.schema,3);eq(decoded(r),before)
+end)

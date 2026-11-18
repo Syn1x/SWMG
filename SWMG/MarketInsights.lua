@@ -53,7 +53,7 @@ local function sample(j,p,priceOnly)
     if p.price==nil then j.priceSegment=(j.priceSegment or 0)+1 end
     p.volumeSegment,p.priceSegment=j.volumeSegment or 0,j.priceSegment or 0
     if not priceOnly and p.quantity~=nil then
-        result.samples=result.samples+1;result.sum=result.sum+p.quantity
+        result.samples=result.samples+(p.samples or 1);result.sum=result.sum+p.quantity*(p.samples or 1)
         result.previous,result.latest=result.latest,p
     end
     if not priceOnly and p.price then result.lastPrice=p.price end
@@ -85,8 +85,13 @@ function A.MarketInsightsWork(budget,force)
                 local r=ref[1];j.byRecord[r]=ref[2];j.cursor=j.cursor+1
                 local row=A.ArchiveRow(r,"market",ref[2])
                 if row and r.interface==j.interface and r.meta.status~="Running" then
-                    priceObservation(j,{at=row.seen or stamp(r),price=row.checked and row.price or not row.checked and row.browsePrice,
+                    priceObservation(j,r.meta.daily and A.DailyHistoryPoint(row,r,true) or
+                        {at=row.seen or stamp(r),price=row.checked and row.price or not row.checked and row.browsePrice,
                         quantity=row.quantity,basis=row.checked and "unit" or "starting"})
+                    if r.meta.daily and row.dailyStockCount>0 then
+                        j.rows[#j.rows+1]={at=row.seen,order=#j.rows+1,quantity=row.dailyStockSum/row.dailyStockCount,
+                            samples=row.dailyStockCount,price=row.checked and row.dailyCount>0 and row.dailySum/row.dailyCount or nil}
+                    end
                 end
             else j.phase,j.cursor="live",1 end
         elseif j.phase=="live" then
@@ -94,7 +99,7 @@ function A.MarketInsightsWork(budget,force)
             if source then
                 local h=source.history[j.keyString];local p=h and h.points and h.points[j.cursor]
                 if p then
-                    priceObservation(j,{at=p.at,price=p.price,quantity=p.quantity,basis=p.basis or "unit"})
+                    if not p.dailyRolled then priceObservation(j,{at=p.at,price=p.price,quantity=p.quantity,basis=p.basis or "unit"}) end
                     j.cursor=j.cursor+1
                 else j.liveSource,j.cursor=j.liveSource+1,1 end
             else j.phase,j.cursor="scans",1 end
@@ -102,7 +107,7 @@ function A.MarketInsightsWork(budget,force)
             local r=j.index.scans[j.cursor]
             if not r then j.phase="sort" else
                 local meta,at=r.meta,stamp(r)
-                if r.interface==j.interface and meta.fullMarket==true and not meta.gearOnly and not meta.sourceScanID
+                if not meta.historyRolled and r.interface==j.interface and meta.fullMarket==true and not meta.gearOnly and not meta.sourceScanID
                     and meta.method~="candidates" and meta.status~="Running" and at>=j.cutoff and at<=time()+60 then
                     local p={at=at,order=j.cursor,complete=meta.complete==true}
                     if p.complete then
@@ -256,7 +261,7 @@ local function build(pane)
     v.stock=label(v,"",0,-145,395,29);v.competition=label(v,"",0,-179,395,20)
     v.sales=label(v,"",0,-202,395,20);v.batch=label(v,"",0,-225,395,28)
     A.HelpTip(v.price,"Saved price history","Uses saved scans and explicit price checks in this range. The latest priced observation selects starting prices or verified per-item asks; the two series are kept separate. Starting prices may be bids or whole stacks, not confirmed unit buyouts. Price history lets you view either series. Opening this chart sends no queries.")
-    A.HelpTip(v.volume,"Listed stock history","Complete full-market scans only; partial scans and missing item quantities leave gaps. Zero is shown only when recorded. Stock changes include new listings, purchases, cancellations and expirations; they are not sales volume. Average is per observed scan, not time-weighted.")
+    A.HelpTip(v.volume,"Listed stock history","Complete full-market scans only; partial scans and missing item quantities leave gaps. Zero is shown only when recorded. Stock changes include new listings, purchases, cancellations and expirations; they are not sales volume. Average is per observed scan, not time-weighted. Beyond seven days, charts show daily averages through 90 days.")
     v.volume:HookScript("OnEnter",function(self)
         local r=v.report
         if r and r.latest then GameTooltip:AddLine("Latest: "..number(r.latest.quantity).." units | "..date("%m/%d %H:%M",r.latest.at),1,1,1,true);GameTooltip:Show()end

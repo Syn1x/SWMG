@@ -20,7 +20,7 @@ The TOC is the authoritative load order. All runtime modules receive the same ad
 | --- | --- |
 | DE data and valuation | DisenchantData, Overrides, Engine, Inventory, DEBatch |
 | Auction transport and scans | Scanner, Market, SharedMarket, ListRefresh |
-| Saved observations and prices | ArchiveStorage, Snapshot, DECache, DEPreview, SavedMarket, HistoryIndex |
+| Saved observations and prices | Persistence, LibDeflate, ArchiveStorage, HistoryRetention, Snapshot, DECache, DEPreview, SavedMarket, HistoryIndex |
 | Quotes, orders and trade confirmation | Trading, TradeProgress, CraftShopping, SellingQueue, Reposting |
 | Crafting models and catalogue | Crafting, Professions, RecipeCatalogue, CraftCatalogue, CraftDE |
 | Recipe/Favor/writ/crate comparisons | RecipeDiscovery, FavorRecipes, Writs, Crates, FirstAid |
@@ -155,3 +155,16 @@ Profession dropdowns use RecipeProfessionChoices in RecipeCatalogue.lua. Read th
 Automatic market restoration and price changes use `RequestDERebuild`, which marks hidden DE results dirty without evaluating offers. Page-started preview and valuation jobs carry `visibleOnly` and pause offscreen; explicit local calculations remain usable by the data layer. Full-market preload skips both Disenchant and Craft -> DE so they cannot delay ordinary Crafting. Other pages use shared market/history indexes independently. Never make recipe visibility or a live price refresh depend on a hidden DE job. The shared status bar must show only visible local analysis or the active market request.
 
 List refresh honors the native AH throttle, reports whether it is waiting to send or waiting for a response, stops a continuous native busy state after 30 seconds, and retains a 90-second overall queued-action deadline. Do not bypass server readiness or retry purchase/post/cancel submissions.
+
+
+## Retained price data
+
+Persistence format 2 accepts legacy raw tables and format 1, preserving unknown fields, exact scalars and shared/cyclic references. Compact dense arrays omit their numeric keys; repeated strings use a bounded dictionary. It is typed data, never executable Lua.
+
+ArchiveStorage schema 3 compresses immutable blocks of 64 rows, with a print-safe codec and checksum validation before publication. Compression is limited to one block per maintenance slice; blocks over 16 KiB remain raw. The session decompression LRU is capped at 128 blocks / 2 MiB of row text. Schema 1 and 2 readers remain supported. Account-wide metadata pooling and mark/sweep cleanup retain their original ownership rules.
+
+HistoryRetention runs through the shared maintenance budget, stages changes independently, and abandons work after archive/live-history revision changes. Keep seven complete UTC days plus the current day detailed. Older records become per-day, per-exact-variant and per-basis aggregates through 90 days. Store sums and counts, not averages of averages; count missing/sold-out observations without pricing them as zero. Keep complete-only price sums separately and only include fresh complete-market quantities in supply averages.
+
+Preserve latest actual observations (including sold-out states), latest positive quotes and their original timestamps separately from chart averages. Retain the latest market/gear/DE catalogues and the complete-scan pointer for offline consumers, but exclude their already-rolled rows from history. Live history keeps its latest actual point for existing quote readers; exclude its rolled copy from charts. Do not merge realms, interfaces or item variants, or treat starting asks as unit quotes. No migration may issue auction queries or rewrite the game save externally.
+
+Regression coverage: tests/history_retention.lua, tests/storage.lua and tests/persistence.lua. Before releasing a migration, replay a private save read-only, compare every original row through compression, compare independently calculated daily sums/counts, verify all latest actual quotes and cold reload, and measure size/encode cost. Never commit the replay input or its account paths.

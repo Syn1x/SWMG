@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.164-alpha
+
+- Keep individual price observations for seven complete days plus today; roll older history into weighted daily averages through 90 days, with sample counts and separate unit/starting-price series.
+- Preserve latest actual prices, sold-out observations, exact item variants and the latest market/gear catalogues for offline searches, tooltips, Crafting and DE. Chart averages never replace current quotes.
+- Compact arrays and deduplicate repeated saved strings, including item names and links. Read existing save formats and preserve unknown fields and shared table references.
+- Compress completed scans in verified background blocks and reuse them during saving. Bound the decompression cache and preserve original scans if conversion fails or a reload interrupts it.
+- Retain scan-weighted daily supply averages in history charts. No new AH queries or changes to search and transaction behavior.
+- Storage format 2 and compressed scan format 3 require this release or newer. Keep a backup before downgrading.
+
 ## 0.9.163-alpha
 
 - Defer DE profit analysis after login/reload, saved-market restoration, price-setting changes and scans until the DE page is opened. Pause page-started DE jobs when leaving the page.

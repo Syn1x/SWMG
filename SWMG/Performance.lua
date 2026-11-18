@@ -177,11 +177,12 @@ local function background()
     local market=A.savedMarketIndex and not A.savedMarketIndex.ready
     local savedPrices=M.savedPriceJob and not M:Busy() and not M.pending
     local batch=A.deBatchJob or A.deBatchPending
+    local retention=A.retentionNeeded or A.retentionJob
     local storage=A.storageJob or A.storageCleanupNeeded or A.storageQueue and #A.storageQueue>0
     local deals=A.dealJob and (not A.dealJob.preload or suiteVisible and A.suite.tab=="Deals" or A.pendingDealAlerts)
     local home=A.homeJob and (not A.homeJob.preload or suiteVisible and A.suite.tab=="Home")
     if not (A.loadJob or market or M.savedBrowse or savedPrices or scanView or preview or history or overview or de or batch
-        or A.vendorCapture or vendor or bargains or craftDE or writs or crates or firstAid or crafting or deals or home or A.accountJob or storage or A.pendingDealAlerts or A.tabPreload or insights) then return end
+        or A.vendorCapture or vendor or bargains or craftDE or writs or crates or firstAid or crafting or deals or home or A.accountJob or storage or retention or A.pendingDealAlerts or A.tabPreload or insights) then return end
     workCount=0
     if A.loadJob then queue("LoadWork",A.loadJob,0) end
     if market then queue("SavedMarketWork",A.savedMarketIndex,0) end
@@ -205,6 +206,7 @@ local function background()
     if deals then queue("DealWork",A.dealJob,suiteVisible and A.suite.tab=="Deals" and 1 or 2) end
     if home then queue("HomeWork",A.homeJob,suiteVisible and A.suite.tab=="Home" and 1 or 2) end
     if A.accountJob then queue("AccountWork",A.accountJob,suiteVisible and (A.suite.tab=="Accounting" or A.suite.tab=="History") and 1 or 2) end
+    if retention then queue("HistoryRetentionWork",A.retentionJob,2) end
     if storage then queue("StorageWork",A.storageJob,2) end
     if A.tabPreload then queue("TabPreloadWork",A.tabPreload,2) end
     local budget=A.WorkBudget(1200,3)

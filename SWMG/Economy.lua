@@ -148,15 +148,16 @@ local function priceStats(key)
         if month>time() then result.expiresAt=math.min(result.expiresAt,month) end
         result.price, result.at, result.quantity, result.partial = point.price, point.at, point.quantity, point.complete == false
         result.complete = point.complete == true and point.fullMarket == true
-        if point.price and point.price > 0 then
+        local baseline=point.daily and point.baselinePrice or point.price
+        if baseline and baseline > 0 then
             -- Medians of daily medians keep repeated scans on one day from
             -- overwhelming the other days. Partial scans do not set the baseline.
-            if point.complete ~= false then
+            if point.daily and point.baselineSamples>0 or point.complete ~= false then
                 local day = math.floor(point.at / 86400)
-                if point.complete == true and point.fullMarket == true then scanDays[day] = true end
-                days30[day] = days30[day] or {}; table.insert(days30[day], point.price)
-                if point.at >= time() - 7 * 86400 then days7[day] = days7[day] or {}; table.insert(days7[day], point.price) end
-                observations = observations + 1
+                if point.daily and point.stockSamples>0 or point.complete == true and point.fullMarket == true then scanDays[day] = true end
+                days30[day] = days30[day] or {}; table.insert(days30[day], baseline)
+                if point.at >= time() - 7 * 86400 then days7[day] = days7[day] or {}; table.insert(days7[day], baseline) end
+                observations = observations + (point.baselineSamples or 1)
             end
         end
     end
@@ -167,6 +168,11 @@ local function priceStats(key)
     result.median7, result.days7 = dailyMedian(days7)
     result.median30, result.days = dailyMedian(days30)
     result.scanDays = 0; for _ in pairs(scanDays) do result.scanDays = result.scanDays + 1 end
+    local latest=A.HistorySummary(key).latestUnit
+    if latest and latest.at>=time()-30*86400 then
+        result.price,result.at,result.quantity,result.partial=latest.price,latest.at,latest.quantity,latest.complete==false
+        result.complete=latest.complete==true and latest.fullMarket==true
+    end
     result.observations = observations
     result.age = result.at and math.max(0, time() - result.at)
     result.stale = not result.age or result.age > 86400
