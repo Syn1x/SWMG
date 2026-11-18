@@ -15,12 +15,14 @@ local function changed()
 end
 function A.ResetMarketPriceCache(preserveCatalogue)
     local cache=A.savedMarketIndex
-    local valid=preserveCatalogue and cache and cache.ready and cache.scope==A.Market.scope
+    local valid=preserveCatalogue and cache and cache.scope==A.Market.scope
         and cache.source==A.LatestMarketRecord() and cache.count==A.ArchiveCount(cache.source,"market")
-        and type(cache.rows)=="table" and #cache.rows==cache.count
-        and type(cache.byKey)=="table" and type(cache.byItem)=="table"
+        and type(cache.rows)=="table" and type(cache.byKey)=="table" and type(cache.byItem)=="table"
+        and (cache.ready and #cache.rows==cache.count or not cache.ready and type(cache.index)=="number"
+            and cache.index>=1 and cache.index<=cache.count+1 and #cache.rows==cache.index-1)
     -- A list refresh updates live observations, not the immutable scan catalogue.
-    -- Keep its valid lookup; explicit recovery and replacement scans still rebuild.
+    -- Keep valid in-progress lookups too: an early live refresh must not restart
+    -- the cold catalogue. Explicit recovery and replacement scans still rebuild.
     if not valid then A.savedMarketIndex=nil end
     A.priceStatsCache=nil
     changed()

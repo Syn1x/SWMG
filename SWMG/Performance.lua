@@ -126,8 +126,6 @@ local function runWork(entry,budget)
     local worked=A.backgroundWorked
     A.backgroundWorked=previous or worked
     if worked and entry.priority==1 then A.uiRevision=(A.uiRevision or 0)+1 end
-    -- Do not retain large completed job graphs in dispatch slots.
-    entry.token=nil
 end
 local function maintenance(budget)
     local count=workCount
@@ -218,7 +216,16 @@ local function background()
     local dependencies=limited(budget,400,1)
     for i=1,workCount do if workQueue[i].priority==0 then runWork(workQueue[i],dependencies) end end
     for i=1,workCount do if workQueue[i].priority==1 then runWork(workQueue[i],budget) end end
+    -- Views waiting for history consume almost none of their budget. Give
+    -- that unused time back to their dependencies instead of leaving them
+    -- capped at 1ms for the entire cold archive. Reuse the SAME 3ms/1200-row
+    -- frame budget; visible work and the reserved maintenance slice keep their turns.
+    for i=1,workCount do
+        if workQueue[i].priority==0 and budget() then runWork(workQueue[i],budget) end
+    end
     if not reserved then maintenance(budget) end
+    -- Do not retain large completed job graphs in dispatch slots. Keep tokens
+    -- through both passes so a failed worker retains its normal retry backoff.
     for i=1,#workQueue do workQueue[i].token=nil end
     if A.pendingDealAlerts and not A.HistoryPending() and not A.dealJob then
         A.pendingDealAlerts = nil; A.RunBackgroundTask("Deal alerts",A.historyRevision,A.CheckDealAlerts)

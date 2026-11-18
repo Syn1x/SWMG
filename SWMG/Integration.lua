@@ -493,6 +493,9 @@ function A.UpdateProgress(bar)
             text=text:gsub(" | List updated$","").." | Recalculating results locally..."
         end
     end
+    if not A.Scanner:Busy() and not foreground and not A.Market:Busy() and not A.Market.pending then
+        text=A.SavedPriceLoadingText() or text
+    end
     -- A full-width status strip avoids repeated fill/reset cycles when
     -- totals are unknown or the scan changes phase. Text carries progress.
     A.SetProgressValue(bar,1);bar.text:SetText(text)

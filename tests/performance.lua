@@ -373,3 +373,16 @@ test('callback error after starting replacement work cannot clear that new seque
     eq(M.sequence,replacement);check(not M.pumpingSequence);T.tick();check(M.job);M:Stop('Test')
 end)
 reset()
+
+
+test('blocked saved-data pages lend their unused frame budget to history indexing',function()
+    reset();drain();A.OpenSuite('Home');drain();A.tabPreload,A.homeJob=nil,nil
+    local r=record(8000,time(),91);archive({r});A.lastHistoryPrune=time()
+    -- Prepare the smaller current-market lookup before testing the old-history dependency.
+    while not A.SavedMarketIndex().ready do A.SavedMarketWork(A.WorkBudget(1000,100))end
+    check(A.HistoryPending());local before=A.archiveIndex.done
+    A.BackgroundTick()
+    local worked=A.archiveIndex.done-before
+    check(worked>400,'Unused background budget left idle: '..worked)
+    check(worked<=1200,'Exceeded the shared frame row budget: '..worked)
+end)

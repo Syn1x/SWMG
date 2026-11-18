@@ -53,3 +53,24 @@ test('RGB progress fills only the measured portion and animates with bounded all
     A.options.glow=false;bar:Show();paints=0;bar.scripts.OnUpdate(bar,1);eq(paints,0)
     A.SetProgressValue(bar,1);eq(bar.value,1);eq(bar.faSegments[1].left.r,.2)
 end)
+
+
+test('shared status shows local saved-price loading on every page without decoding more rows',function()
+    reset();A.OpenSuite('Home');drain()
+    local r={id=91,interface=16001,meta={status='Complete',complete=true,fullMarket=true,startedAt=time(),completedAt=time()},market={},offers={},prices={}}
+    for i=1,4000 do r.market[i]={key=T.key(i),price=100,checked=true,quantity=10,seen=time()}end
+    A.db.scanArchive[M.scope]={schema=1,migrated=true,nextID=92,scans={r}}
+    A.archiveIndex,A.savedMarketIndex=nil,nil;A.archiveRevision=A.archiveRevision+1;A.lastHistoryPrune=time()
+    check(A.HistoryPending());A.SavedMarketIndex()
+    for _,tab in ipairs({'Selling','Crafting','Shopping','Home','Settings'})do
+        A.OpenSuite(tab);A.UpdateProgress(A.suite.progress)
+        check(A.suite.progress.text:GetText():find('Loading saved market prices',1,true),tab)
+        eq(A.suite.progress.value,1)
+    end
+    while not A.SavedMarketIndex().ready do A.SavedMarketWork(A.WorkBudget(1000,100))end
+    A.HistoryWork(A.WorkBudget(1000,100));local count=A.archiveIndex.done
+    A.UpdateProgress(A.suite.progress)
+    check(A.suite.progress.text:GetText():find('Loading saved price history: 25%',1,true))
+    eq(A.archiveIndex.done,count);eq(#T.calls(),0)
+    drain();A.UpdateProgress(A.suite.progress);eq(A.suite.progress.text:GetText(),'Market updated')
+end)

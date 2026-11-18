@@ -54,7 +54,7 @@ local function add(s, key, exact)
     if type(key)~='table' or type(key.itemID)~='number' or key.itemID<=0 then return end
     local token=A.Key(key)
     -- Preserve exact variants from market rows; resolve recipe/basic item IDs
-    -- only after the shared saved-key index has finished preparing.
+    -- only when their relevant saved-key lookup has finished preparing.
     local tag=(exact and 'exact/' or 'item/')..token
     if s.seen[tag] then return end
     s.seen[tag]=true;s.pendingKeys[#s.pendingKeys+1]={key=M.CopyKey(key),exact=exact}
@@ -189,13 +189,6 @@ function A.ListRefreshTick(s)
         if s.row<=s.count then return end
         s.phase,s.keyIndex,s.rows='keys',1,nil
     end
-    local cache=A.SavedMarketIndex()
-    if cache and not cache.ready or A.HistoryPending() then
-        s.waitAt=s.waitAt or GetTime()
-        if GetTime()-s.waitAt>30 then A.FinishListRefresh(s,'Saved item details are still loading; retry shortly') end
-        return
-    end
-    s.waitAt=nil
     while budget() do
         local entry=s.pendingKeys[s.keyIndex]
         if not entry then
@@ -217,7 +210,25 @@ function A.ListRefreshTick(s)
             return
         end
         local resolved,ambiguous=entry.key,false
-        if not entry.exact then resolved,ambiguous=A.SavedMarketKey(entry.key) end
+        if not entry.exact and (resolved.itemLevel or 0)==0 and (resolved.battlePetSpeciesID or 0)==0 then
+            local cache=A.SavedMarketIndex()
+            local found
+            if cache and cache.ready then found=cache.byItem[resolved.itemID..":"..(resolved.itemSuffix or 0)] end
+            local pending=cache and not cache.ready or found==nil and A.HistoryPending()
+            if pending then
+                -- A large archive may take longer than thirty seconds to index.
+                -- Only time out a lookup that has stopped making progress.
+                local h=A.archiveIndex
+                local stamp=table.concat({tostring(cache),cache and cache.index or 0,tostring(h),h and h.record or 0,h and h.row or 0,
+                    h and h.liveSource or 0,tostring(h and h.liveCursor)},'/')
+                if s.waitProgress~=stamp then s.waitProgress,s.waitAt=stamp,GetTime() end
+                if GetTime()-s.waitAt>30 then A.FinishListRefresh(s,'Saved item details are still loading; retry shortly')
+                else progress(s,s.label..': '..(A.SavedPriceLoadingText() or 'Loading saved item keys...')) end
+                return
+            end
+            resolved,ambiguous=A.SavedMarketKey(entry.key)
+        end
+        s.waitAt,s.waitProgress=nil,nil
         if ambiguous then s.skipped=s.skipped+1
         elseif not s.keys[A.Key(resolved)] then
             local key=M.CopyKey(resolved);s.keys[A.Key(key)]=true;s.total=s.total+1

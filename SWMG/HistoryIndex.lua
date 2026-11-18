@@ -125,6 +125,24 @@ end
 function A.HistoryPending()
     local cache = index(); return cache and not cache.ready or false
 end
+-- Read existing worker counters only; painting status must not start or
+-- advance indexing, decode rows, or invalidate the lists it describes.
+function A.SavedPriceLoadingText()
+    local cache=A.savedMarketIndex
+    local name,done,total,worker
+    if cache and not cache.ready then
+        name,done,total,worker='market prices',cache.index-1,cache.count,'SavedMarketWork'
+    elseif A.archiveIndex and not A.archiveIndex.ready then
+        cache=A.archiveIndex
+        name,done,total,worker='price history',cache.done,cache.total,'HistoryWork'
+    else return end
+    local failures=A.taskFailures
+    if failures and failures.db==A.db and failures.scope==A.Market.scope and failures[worker] then
+        return 'Saved price loading interrupted; see Settings > Runtime checks'
+    end
+    local percent=total>0 and math.min(99,math.floor(done/total*100)) or 0
+    return string.format('Loading saved %s: %d%% (%d / %d)',name,percent,math.min(done,total),total)
+end
 function A.HistoricalItemKey(itemID, suffix)
     local cache = index(); if not cache or not cache.ready then return nil, true end
     local k = itemID .. ":" .. (suffix or 0); local a, b = cache.keys[k], cache.liveKeys[k]

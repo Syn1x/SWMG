@@ -347,4 +347,60 @@ test('Stop abandons a throttled recipe refresh and never sends it after server r
     T.tick(100);eq(#requests,0);check(not M:Busy());check(not M.pending)
 end)
 
+-- Hold the large history index cold without running its background worker.
+local function coldHistory()
+    local r={id=901,interface=16001,meta={status='Complete',complete=true,fullMarket=true,startedAt=time(),completedAt=time()},market={},offers={},prices={}}
+    for i=1,4000 do r.market[i]={key=T.key(20000+i),name='Saved',price=100,checked=true,quantity=10,seen=time()}end
+    A.db.scanArchive[M.scope]={schema=1,migrated=true,nextID=902,scans={r}}
+    A.archiveIndex,A.savedMarketIndex=nil,nil;A.archiveRevision=A.archiveRevision+1
+    A.lastHistoryPrune=time();check(A.HistoryPending());A.SavedMarketIndex();return r
+end
+test('exact list refresh starts while both saved indexes are still loading',function()
+    for _,label in ipairs({'Selling','Shopping','Disenchant','Deals'})do
+        reset();item(1,true);coldHistory()
+        local s=begin({{key=T.key(1)}},label)
+        for _=1,5 do T.tick()end
+        eq(s.phase,'queries',label);eq(#requests,1,label)
+        check(A.HistoryPending());check(not A.savedMarketIndex.ready)
+        M:Stop('Test')
+    end
+end)
+test('recipe refresh uses ready market variants without waiting for unrelated old history',function()
+    reset();local source=coldHistory()
+    source.market[1].key.itemLevel=17
+    while not A.SavedMarketIndex().ready do A.SavedMarketWork(A.WorkBudget(1000,100))end
+    local s=begin({{recipe={itemID=20001,reagents={{id=20002}}}}},'Crafting')
+    for _=1,5 do T.tick()end
+    eq(s.phase,'queries');eq(#requests,1);eq(#requests[1],2);eq(requests[1][1].itemLevel,17)
+    check(A.HistoryPending());M:Stop('Test')
+end)
+test('recipe key preparation keeps waiting while history makes progress beyond thirty seconds',function()
+    reset();coldHistory()
+    while not A.SavedMarketIndex().ready do A.SavedMarketWork(A.WorkBudget(1000,100))end
+    local s=begin({{recipe={itemID=1,reagents={{id=2}}}}},'Crafting')
+    for _=1,8 do A.HistoryWork(A.WorkBudget(10,100));T.tick(5)end
+    eq(M.sequence,s);eq(#requests,0);check(A.HistoryPending())
+    check(A.listRefreshStatus.text:find('Loading saved',1,true))
+    while A.HistoryPending()do A.HistoryWork(A.WorkBudget(1000,100))end
+    run();eq(#requests,1);eq(#requests[1],2)
+end)
+test('a stalled saved-key lookup times out safely and releases refresh controls',function()
+    reset();coldHistory()
+    while not A.SavedMarketIndex().ready do A.SavedMarketWork(A.WorkBudget(1000,100))end
+    begin({{recipe={itemID=1}}},'Crafting')
+    T.tick();T.tick(31)
+    check(not M:Busy());eq(#requests,0)
+    check(A.listRefreshStatus.text:find('Saved item details are still loading',1,true))
+end)
+test('an early exact refresh preserves in-progress catalogue indexing and its saved archive',function()
+    reset();item(1,true);local source=coldHistory();local before=A.StorageIdentity(source)
+    A.SavedMarketWork(A.WorkBudget(100,100));local cache=A.savedMarketIndex;local index=cache.index
+    local s=begin({{key=T.key(1)}},'Selling')
+    for _=1,5 do T.tick()end
+    check(M.job and M.job.waiting);eq(s.phase,'queries')
+    F.browse({{itemKey=T.key(1),minPrice=321,totalQuantity=12}},true);T.event('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
+    for _=1,5 do T.tick()end
+    check(not M:Busy());eq(A.savedMarketIndex,cache);eq(cache.index,index)
+    eq(A.StorageIdentity(source),before);eq(M.history[A.Key(T.key(1))].price,321)
+end)
 AH.SearchForItemKeys=original

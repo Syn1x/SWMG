@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.166-alpha
+
+- Fix Refresh list waiting for the entire price-history index before checking exact bag, Shopping, DE and other market items. Recipe and material refreshes use resolved variants from the latest scan as soon as that lookup is ready.
+- Let saved-data indexing use unused time within the existing background frame budget so Crafting and other pages finish their initial loading sooner. Preserve visible-page priority, maintenance fairness and error retry limits.
+- Show local saved-price loading progress in the shared status strip instead of leaving it on Market updated while lists are still preparing.
+- Keep recipe-key preparation alive while indexing is making progress; retain the timeout for stalled work. Preserve in-progress catalogue indexing after an early live-price refresh.
+- Preserve three months of history, offline prices, ambiguous-variant protections and existing auction query/transaction behavior. No saved-data migration or fresh market scan is required.
+
 ## 0.9.165-alpha
 
 - Prepare recipe valuation inputs in the background history index so Crafting, Craft -> DE and other saved-price consumers do not repeatedly decompress archived scans. Preserve daily weighting, partial-scan rules, current quotes and sold-out states.
