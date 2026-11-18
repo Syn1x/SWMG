@@ -690,3 +690,56 @@ test('Shift-selected items preserve drafts and use the same checked-price and po
         check(not M.pending and not f.selected)
     end)
 end)
+
+local function craftSale(commodity)
+    local f,row,id=selling(commodity)
+    local reagent=765
+    A.BuiltinRecipes={Alchemy={
+        {s=99001,i=id,n="Single output",c=1,r={{reagent,4,"Herb"}}},
+        table.concat({99002,id,"Double output",2,1,1,"","","",reagent,3,"Herb"},"\t"),
+    }}
+    M:Remember(T.key(reagent),"Herb",200,30)
+    return f,row,reagent
+end
+
+test("manual posting prompts below the cheapest recipe unit cost and Back preserves the draft",function()
+    local f=craftSale(true)
+    f.sellPrice:SetCopper(250);f.sellQty:SetText("7")
+    f.post.scripts.OnClick()
+    eq(M.pending.state,"craftCostWarning");eq(M.pending.warnedCraftCost,300)
+    eq(calls("postCommodity"),0);check(f.review:IsShown() and f.reviewShade:IsShown())
+    check(T.plain(f.review.text:GetText()):find(A.PlainMoney(350),1,true))
+    M:Confirm();eq(calls("postCommodity"),0)
+    f.review.cancel.scripts.OnClick();check(not M.pending and not f.review:IsShown())
+    eq(f.sellPrice:GetCopper(),250);eq(tonumber(f.sellQty:GetText()),7)
+    f.sellPrice:SetCopper(300);f.post.scripts.OnClick()
+    eq(calls("postCommodity"),1);check(not f.reviewShade:IsShown())
+end)
+
+test("undercut warning uses the final price, refreshes increased costs and sends one approved post",function()
+    local f,row,reagent=craftSale(false)
+    f.sellPrice:SetCopper(500);quote(row,305)
+    f.undercutPost.scripts.OnClick()
+    eq(M.pending.price,295);eq(calls("postItem"),0)
+    T.advance(1);M:Remember(T.key(reagent),"Herb",220,20)
+    f.review.confirm.scripts.OnClick()
+    eq(M.pending.state,"craftCostWarning");eq(M.pending.warnedCraftCost,330);eq(calls("postItem"),0)
+    f.review.confirm.scripts.OnClick();eq(calls("postItem"),1);eq(last("postItem").args[5],295)
+    check(not f.reviewShade:IsShown());f.review.confirm.scripts.OnClick();eq(calls("postItem"),1)
+end)
+
+test("a cost override cannot post a moved item or bypass the saved floor",function()
+    local f=craftSale(false)
+    f.sellPrice:SetCopper(150);f.post.scripts.OnClick();check(f.review:IsShown())
+    T.bag(nil);f.review.confirm.scripts.OnClick()
+    eq(calls("postItem"),0);check(not M.pending and not f.review:IsShown())
+    f=craftSale(false);f.sellFloor:SetCopper(300);f.sellPrice:SetCopper(200)
+    f.post.scripts.OnClick();eq(calls("postItem"),0);check(not f.review:IsShown())
+end)
+
+test("missing ingredient prices do not create a free recipe or a false cost warning",function()
+    local f,_,id=selling(true)
+    A.BuiltinRecipes={Alchemy={{s=99003,i=id,c=1,r={{987654,3,"Unknown"}}}}}
+    f.sellPrice:SetCopper(1);f.post.scripts.OnClick()
+    eq(calls("postCommodity"),1);check(not f.review:IsShown())
+end)

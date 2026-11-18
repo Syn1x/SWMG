@@ -318,9 +318,11 @@ function M:PrepareCancel(row, deferReview)
     if not deferReview then self:Review("Cancel " .. row.quantity .. " x " .. A.ItemLabel(row) .. "\nCancellation fee: " .. A.MoneyText(cost,"cost")
         .. "\nThe original deposit is forfeited. Recover the item from your mailbox before reposting.") end
 end
-function M:Confirm()
+function M:Confirm(approvedPost)
     local p = self.pending
-    if not p or (p.state ~= "review" and p.state ~= "serverReview") then return end
+    if not p or approvedPost and approvedPost ~= p then return end
+    local overriding = p.kind == "post" and p.state == "craftCostWarning" and approvedPost == p
+    if not overriding and p.state ~= "review" and p.state ~= "serverReview" then return end
     if not A.ahOpen or InCombatLockdown() or self:Busy() or A.Scanner:Busy() then self:FailTrade("Action cancelled; auction house unavailable or busy."); return end
     if GetTime() - p.at > 30 then self:FailTrade("Review expired. Refresh and try again."); return end
     if p.kind=="cancelUndercuts" then A.ConfirmCancelUndercuts(p);return end
@@ -344,6 +346,19 @@ function M:Confirm()
     elseif p.kind == "post" then
         local deposit, reason = self:ValidatePost(p.row, p.quantity, p.price, p.duration)
         if not deposit or deposit ~= p.deposit then self:ClearTrade(); self:Status(reason or "The deposit changed. Review the posting again."); return end
+        if p.state ~= "serverReview" then
+            local unitCost, loading = A.Profession:SaleCraftUnitCost(p.row.key)
+            if not unitCost and loading then
+                self:ClearTrade()
+                self:Status("Crafting material prices are loading. Try posting again in a moment.")
+                return
+            end
+            if unitCost and p.price < unitCost and (not overriding or unitCost > p.warnedCraftCost) then
+                p.warnedCraftCost, p.state = unitCost, "craftCostWarning"
+                A.ShowCraftCostWarning(p)
+                return
+            end
+        end
         if p.row.commodity then
             action = p.state == "serverReview" and "ConfirmPostCommodity" or "PostCommodity"
             args = {p.row.location, p.duration, p.quantity, p.price}

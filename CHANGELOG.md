@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.170-alpha
+
+- Warn before manual or undercut postings priced below estimated crafting material cost per item. The warning shows the shortfall for the listed quantity and offers Back or Post anyway.
+
 ## 0.9.169-alpha
 
 - Reduce duplicate work when copying full market scans, looking up offline prices, and verifying compressed scan rows.
