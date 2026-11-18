@@ -1,7 +1,7 @@
 local _, A = ...
--- Age-sensitive DE signatures include the current minute. Recheck them after
--- the other pages so a minute boundary during warmup cannot waste that cache.
-local stages={"Scan","Disenchant","Crafting","Craft -> DE","History","VendorFlips","Deals","Home","Disenchant"}
+-- DE analysis is on demand. A slow or cold DE catalogue must never hold up
+-- the regular crafting/history warmup after a market scan.
+local stages={"Scan","Crafting","History","VendorFlips","Deals","Home"}
 local function visible(tab)
     return A.FrameVisible(A.suite) and A.suite.tab==tab
 end
@@ -41,7 +41,6 @@ function A.QueueTabPreload()
     A.tabPreload={source=source,scope=A.Market.scope,state=A.FeatureState(),stage=1,started=GetTime()}
 end
 local function step(p,budget)
-    local P=A.Profession
     local stage=stages[p.stage]
     if stage=="Scan" then
         -- Never switch the global snapshot away from a DE or archived view.
@@ -54,40 +53,10 @@ local function step(p,budget)
             end
         end
         return true
-    elseif stage=="Disenchant" then
-        if A.FrameVisible(A.window) or visible("Disenchant") then
-            A.dePreviewWarm=nil
-            return not (A.dePreviewJob or A.deJob)
-        end
-        local source=A.LatestDECatalogue()
-        if not source or source.meta.method~="summary" and not source.meta.gearSummary then return true end
-        -- A tab opened during warmup owns its foreground job and finished cache.
-        if A.dePreviewJob then return false end
-        local view=A.dePreloadedPreview
-        if not view and A.dePreviewCache and A.dePreviewCache.source==source then
-            A.dePreviewWarm=nil;view=A.dePreviewCache
-        end
-        if not view or view.source~=source then
-            if not A.dePreviewWarm or A.dePreviewWarm.source~=source then A.BuildDEPreview(false,nil,true) end
-            if A.dePreviewWarm then A.DEPreviewWork(budget,A.dePreviewWarm) end
-            return false
-        end
-        A.DEPreviewWarmMetadata(view,budget)
-        if view.retry or view.head<=view.tail then return false end
-        local q=view.valuation
-        if not q or q.signature~=A.DESignature(view.prices) then q=A.NewDEPreload(view);view.valuation=q end
-        if not q.done then A.DEWork(budget,q) end
-        return q.done
     elseif stage=="Crafting" then
         local _,_,pending=A.CraftingRows(p.state.filters.crafting,true)
         if pending and not A.CraftCatalogueVisible() then A.CraftCatalogueWork(budget,true) end
         return not pending or not A.craftCatalogueJob
-    elseif stage=="Craft -> DE" then
-        local v=A.professionPanel
-        local query=v and v.choiceState==p.state and v.page=="Craft -> DE" and v.queryText or P:CraftDESearch()
-        local _,_,pending=P:CraftDERows(query,A.ViewChoice("craftDEAccess","All recipes"))
-        if pending and not A.CraftDEVisible() then A.CraftDEWork(budget,true) end
-        return not pending or not P.craftDEJob
     elseif stage=="History" then
         local _,pending=A.ArchivedHistoryRows(true)
         if pending and not visible("History") then A.HistoryOverviewWork(budget,true) end

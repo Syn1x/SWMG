@@ -285,11 +285,11 @@ function A.BuildQualityUI(f)
     button(p,"Apply filters",35,-614,200,function()
         local ok=A.SaveQuality({maxAgeHours=tonumber(v.maxAgeHours:GetText()),fullScan=v.fullScan,minDays=tonumber(v.minDays:GetText()),minSamples=tonumber(v.minSamples:GetText())})
         v.status:SetText(ok and "Filters saved. Opportunity lists will update from the saved data." or "Enter whole numbers within the displayed ranges.")
-        if ok then A.Rebuild()end
+        if ok then A.RequestDERebuild()end
     end)
     button(p,"Reset filters",250,-614,200,function()
         v.fullScan=false;v.maxAgeHours:SetText("0");v.minDays:SetText("0");v.minSamples:SetText("0");v.complete:SetText("OFF  Require complete market scan prices")
-        A.SaveQuality({maxAgeHours=0,fullScan=false,minDays=0,minSamples=0});v.status:SetText("Quality restrictions removed.");A.Rebuild()
+        A.SaveQuality({maxAgeHours=0,fullScan=false,minDays=0,minSamples=0});v.status:SetText("Quality restrictions removed.");A.RequestDERebuild()
     end)
 end
 function A.SyncQualityUI()

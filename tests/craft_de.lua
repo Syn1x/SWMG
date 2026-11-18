@@ -66,13 +66,15 @@ test('recipe market refresh automatically updates visible craft DE costs and mat
     eq(#T.calls(),before+1);eq(T.calls()[#T.calls()].name,'browse');check(not M.pending)
 end)
 
-test('refresh recipes preloads craft DE for a later tab visit without another market request',function()
+test('refresh recipes shares new prices with craft DE on its next visit without another market request',function()
     reset();A.Mailbox.job=nil;recipe(1);view();local old=P.craftDECache
     A.OpenSuite('Crafting')
     refreshRecipeMarket({savedRow(201,300),savedRow(10940,2000),savedRow(10938,8000)})
-    local cache=P.craftDECache;check(cache~=old);eq(cache.rows[1].deProfit,3504)
+    eq(P.craftDECache,old);check(not P.craftDEJob)
     local before=#T.calls();A.OpenProfessions('Craft -> DE')
-    eq(P.craftDECache,cache);eq(A.professionPanel.data,cache.rows);check(not P.craftDEJob)
+    for _=1,100 do A.BackgroundTick()end
+    local cache=P.craftDECache;check(cache~=old);eq(cache.rows[1].deProfit,3504)
+    eq(A.professionPanel.data,cache.rows);check(not P.craftDEJob)
     for _=1,20 do A.RefreshProfessions();A.BackgroundTick()end
     eq(P.craftDECache,cache);eq(#T.calls(),before);check(not A.Scanner:Busy());check(not M:Busy())
 end)

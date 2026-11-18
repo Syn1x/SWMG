@@ -148,7 +148,7 @@ function A.SaveScan()
     -- A pointer avoids serializing the last complete scan twice.
     A.db.scans[scope] = {schema = 2, archiveID = record.id, interface = record.interface}
 end
-local function loadRecord(saved, force)
+local function loadRecord(saved, force, disenchant)
     if A.Scanner:Busy() or A.Market:Busy() or A.Market.pending then return false end
     if type(saved) ~= "table" or not saved.meta
         or saved.interface ~= select(4, GetBuildInfo()) then return false end
@@ -163,9 +163,9 @@ local function loadRecord(saved, force)
     if not force and cache and cache.record==saved and cache.meta==saved.meta and cache.scope==A.Market.scope
         and cache.marketCount==A.ArchiveCount(saved,"market") and cache.offerCount==A.ArchiveCount(saved,"offers") then
         A.marketSnapshot,A.offers,A.loadJob=cache.market,cache.offers,nil
-        A.Rebuild();return true
+        if disenchant then A.Rebuild() else A.RequestDERebuild() end;return true
     end
-    A.loadJob = {record = saved, snapshot = A.snapshot, section = "market", index = 1, scope = A.Market.scope,
+    A.loadJob = {disenchant=disenchant, visibleOnly=A.DEVisible(), record = saved, snapshot = A.snapshot, section = "market", index = 1, scope = A.Market.scope,
         total = A.ArchiveCount(saved, "market") + A.ArchiveCount(saved, "offers"), done = 0, market = {}, offers = {}}
     A.LoadWork(A.WorkBudget(256, 2))
     return true
@@ -185,7 +185,7 @@ function A.LoadWork(budget)
             A.loadedScanCache={record=job.record,meta=job.record.meta,scope=job.scope,market=job.market,offers=job.offers,
                 marketCount=#job.market,offerCount=#job.offers}
             A.linkKeyIndex, A.snapshotFilterCache, A.loadJob = nil, nil, nil
-            A.Rebuild(); return
+            if job.disenchant and not job.visibleOnly then A.Rebuild() else A.RequestDERebuild() end; return
         end
     end
 end
@@ -273,7 +273,7 @@ function A.UseLatestDEScan(force)
             A.Rebuild()
             return true
         end
-        local loaded=loadRecord(latest,force)
+        local loaded=loadRecord(latest,force,true)
         return loaded
     end
     if A.snapshot and (A.snapshot.completedAt or A.snapshot.startedAt or 0) >= cutoff then A.Rebuild(); return true end

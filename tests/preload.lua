@@ -3,6 +3,7 @@ local A,M,P,S,F,test,eq,check=T.A,T.M,T.A.Profession,T.A.Scanner,T.scan,T.test,T
 local function reset()
     T.reset();T.bag(nil);M.history={};A.db.history={[M.scope]=M.history};A.Mailbox.job=nil
     A.suite,A.window,A.professionPanel,A.professionHost=nil,nil,nil,nil
+    A.deValuationDirty=nil
     A.auctionButton,A.suiteHost,A.dockProxy,A.tabLibrary=nil,nil,nil,nil
     GetProfessions,GetProfessionInfo,GetNumSkillLines,GetSkillLineInfo=nil,nil,nil,nil
     P:Changed()
@@ -31,7 +32,7 @@ local function recipes(n)
     for i=1,n do A.BuiltinRecipes.Tailoring[i]={s=i,i=101,n='Robe '..i,c=1,q=2,r={{201,2,'Cloth'}}}end
 end
 
-test('market completion preloads saved tabs without UI, queries, selection changes or history writes',function()
+test('market completion warms ordinary pages without DE work queries or snapshot changes',function()
     reset();recipes(40);local source=seed();indexes()
     local snapshot,offers,prices,market,rows=A.snapshot,A.offers,A.prices,A.marketSnapshot,A.rows
     local selected={marker=true};A.selected=selected;local status=A.status
@@ -39,29 +40,29 @@ test('market completion preloads saved tabs without UI, queries, selection chang
     finish()
     eq(A.snapshot,snapshot);eq(A.offers,offers);eq(A.prices,prices);eq(A.marketSnapshot,market);eq(A.rows,rows)
     eq(A.selected,selected);eq(A.status,status);eq(A.suite,nil);eq(A.window,nil);eq(A.professionPanel,nil)
-    check(A.craftCache);check(P.craftDECache);check(A.archiveIndex.overview);check(A.homeCache);check(A.vendorFlipCache)
-    check(A.scanViewCache);check(A.dePreloadedPreview.valuation.done)
+    check(A.craftCache);check(A.archiveIndex.overview);check(A.homeCache);check(A.vendorFlipCache);check(A.scanViewCache)
+    check(not P.craftDEJob and not P.craftDECache and not A.deJob and not A.dePreviewJob and not A.dePreloadedPreview and not A.dePreviewWarm)
     eq(A.StorageIdentity(source),identity);eq(#A.ScanLog(),scans);eq(#T.calls(),calls)
 end)
 
-test('preloaded recipe history scan and DE caches are reused on first visit',function()
+test('ordinary warmed caches are reused while DE first visit calculates from saved prices',function()
     reset();recipes(40);seed();finish()
-    local craft,craftDE,history,scan,de=A.craftCache.rows,P.craftDECache.rows,A.archiveIndex.overview,A.scanViewCache.rows,A.dePreloadedPreview.valuation.rows
-    eq(#craft,40);eq(#craftDE,25);eq(#de,1);eq(de[1].profit,1552)
+    local craft,history,scan=A.craftCache.rows,A.archiveIndex.overview,A.scanViewCache.rows
+    eq(#craft,40)
     local rows,_,pending=A.CraftingRows('');eq(rows,craft);check(not pending);check(not A.craftCatalogueJob)
-    rows,_,pending=P:CraftDERows('');eq(rows,craftDE);check(not pending);check(not P.craftDEJob)
     rows,pending=A.ArchivedHistoryRows();eq(rows,history);check(not pending)
     rows,pending=A.ScanViewRows('');eq(rows,scan);check(not pending)
-    A.selected={marker=true}
-    check(A.BuildDEPreview());eq(A.rows,de);check(not A.deJob);check(not A.dePreviewJob);check(not A.selected)
+    local calls=#T.calls();A.OpenSuite('Disenchant')
+    for _=1,1000 do A.BackgroundTick();if not A.deJob and not A.dePreviewJob then break end end
+    eq(#A.rows,1);eq(A.rows[1].profit,1552);eq(#T.calls(),calls)
 end)
 
 test('preload starts only after a finished full market scan and never at login or stopped scan',function()
     reset();A.BackgroundTick();check(not A.tabPreload);check(not A.craftCatalogueJob)
-    S:Start('summary');check(not A.tabPreload);S:Stop('test');check(not A.tabPreload)
+    S:Start('summary');check(not A.tabPreload);S:Stop('test');check(not A.tabPreload);check(not A.deJob)
     seed();finish();A.tabPreload=nil
     S.run={method='candidates',fullMarket=false,offers={},prices={},catalogue={},marketCount=0,checked=0,skipped=0,candidateExcluded=0,startedAt=time(),sourceComplete=true}
-    S:Finish();check(not A.tabPreload)
+    S:Finish();check(not A.tabPreload);check(not A.deJob)
 end)
 
 test('hidden preloading pauses in combat and during auction or mailbox work',function()
@@ -76,7 +77,7 @@ test('hidden preloading pauses in combat and during auction or mailbox work',fun
 end)
 
 test('preload respects exhausted shared budgets operation caps and half millisecond slices',function()
-    reset();recipes(1000);seed();indexes();A.tabPreload.stage=3
+    reset();recipes(1000);seed();indexes();A.tabPreload.stage=2
     A.TabPreloadWork(function()return false end);check(not A.craftCatalogueJob)
     local step=P.DECatalogueStep;local steps=0
     P.DECatalogueStep=function(...)steps=steps+1;return step(...)end
@@ -87,7 +88,7 @@ test('preload respects exhausted shared budgets operation caps and half millisec
 end)
 
 test('visible recipe work gets priority over preloading and uses the same job',function()
-    reset();recipes(1000);seed();indexes();A.tabPreload.stage=3
+    reset();recipes(1000);seed();indexes();A.tabPreload.stage=2
     A.CraftingRows('',true);local job=A.craftCatalogueJob
     A.suite=T.widget();A.suite.tab='Crafting';A.suite:Show()
     local work=A.CraftCatalogueWork;local foreground,hidden=0,0
@@ -97,38 +98,87 @@ test('visible recipe work gets priority over preloading and uses the same job',f
     A.suite=nil;finish()
 end)
 
-test('a newer market or character scope cancels obsolete preloads without publishing DE results',function()
-    reset();seed();indexes();A.tabPreload.stage=2
-    A.TabPreloadWork(A.WorkBudget(2,1));check(A.dePreviewWarm)
-    local old=A.tabPreload;seed({row(101,900,4)});check(A.tabPreload~=old);check(not A.dePreviewWarm);finish()
-    eq(A.dePreloadedPreview.valuation.rows[1].buyout,900)
+test('a newer market or character scope cancels obsolete preloads',function()
+    reset();recipes(1000);seed();indexes();A.tabPreload.stage=2
+    A.TabPreloadWork(A.WorkBudget(2,1));check(A.craftCatalogueJob)
+    local old=A.tabPreload;seed({row(101,900,4)});check(A.tabPreload~=old);finish()
+    check(not A.dePreloadedPreview)
     A.QueueTabPreload();local scope=M.scope;M.scope=scope..'-alt'
-    A.TabPreloadWork(function()return true end);check(not A.tabPreload);check(not A.dePreloadedPreview)
+    A.TabPreloadWork(function()return true end);check(not A.tabPreload)
     M.scope=scope;A.InitFeatures()
 end)
 
-test('preloaded DE values match foreground results with sorting filtering and quality context',function()
-    reset();local extras={};for i=1,600 do extras[i]=row(20000+i,100+i,4)end
-    seed(extras);A.sortField='roi';A.SaveQuality({maxAgeHours=1,fullScan=true,minDays=0,minSamples=0});finish()
-    local warm=A.dePreloadedPreview.valuation;check(warm.done);eq(#warm.rows,600)
-    A.BuildDEPreview(true)
-    for _=1,3000 do A.BackgroundTick();if not A.dePreviewJob and not A.deJob then break end end
-    eq(#A.rows,#warm.rows)
-    for i,r in ipairs(A.rows)do eq(r.item.id,warm.rows[i].item.id);eq(r.profit,warm.rows[i].profit);eq(r.roi,warm.rows[i].roi)end
-    local source=A.LatestMarketRecord();source.meta.complete=false;A.archiveRevision=A.archiveRevision+1
-    A.dePreviewCache=nil;A.window=nil;A.QueueTabPreload();finish();eq(#A.dePreloadedPreview.valuation.rows,0)
-end)
-
-test('preload honors saved searches and late DE metadata updates without repeating market queries',function()
+test('preload honors saved searches without warming DE metadata',function()
     reset();recipes(40);A.FeatureState().filters.crafting='Robe 12';A.FeatureState().filters.scan='101'
     local r=row(102,600,4);F.item(102).uncached=true
     seed({row(101,500,4),r});finish();eq(#A.craftCache.rows,1);eq(A.craftCache.rows[1].recipe.id,12)
     eq(#A.scanViewCache.rows,1);eq(A.scanViewCache.rows[1].key.itemID,101)
-    local ready=A.dePreloadedPreview;eq(#ready.valuation.rows,1);check(ready.pending[102]);local calls=#T.calls()
-    F.item(102).uncached=false;T.event('ITEM_DATA_LOAD_RESULT',102,true);check(ready.head<=ready.tail)
-    A.OpenSuite('Disenchant')
+    check(not A.dePreviewWarm and not A.dePreloadedPreview)
+    local calls=#T.calls();A.OpenSuite('Disenchant')
     for _=1,300 do T.advance(.02);A.BackgroundTick()end
-    eq(#A.rows,2);eq(#A.offers,2);eq(#T.calls(),calls);check(not A.dePreviewJob)
+    eq(#A.rows,1)
+    F.item(102).uncached=false;T.event('ITEM_DATA_LOAD_RESULT',102,true)
+    for _=1,300 do T.advance(.02);A.BackgroundTick()end
+    eq(#A.rows,2);eq(#A.offers,2);eq(#T.calls(),calls)
+end)
+
+test('restoring market data with the panel closed defers DE and Home never starts it',function()
+    reset();seed();finish();local calls=#T.calls();local source=A.LatestMarketRecord();local identity=A.StorageIdentity(source)
+    A.snapshot,A.offers,A.prices,A.marketSnapshot,A.rows=nil,{},{},{},{}
+    check(A.UseLatestMarketScan())
+    for _=1,100 do A.BackgroundTick()end
+    check(not A.deJob and not A.dePreviewJob);check(A.deValuationDirty)
+    A.OpenSuite('Home')
+    for _=1,3 do T.advance(61);A.eventFrame.scripts.OnUpdate(nil,1) end
+    check(not A.deJob and not A.dePreviewJob);check(not A.suite.progress.text:GetText():find('DE profits',1,true))
+    eq(A.StorageIdentity(source),identity);eq(#T.calls(),calls)
+end)
+
+test('leaving DE pauses its job while Crafting completes and returning resumes saved analysis',function()
+    reset();recipes(200);local extras={};for i=1,1800 do extras[i]=row(30000+i,500,4)end
+    seed(extras);A.tabPreload=nil;indexes();A.OpenSuite('Disenchant')
+    local job=A.dePreviewJob;check(job and job.visibleOnly);local cursor=job.index
+    A.OpenSuite('Crafting');A.FeatureState().filters.craftProfitOnly=false
+    for _=1,500 do A.BackgroundTick()end
+    eq(A.dePreviewJob,job);eq(job.index,cursor);check(A.craftCache and #A.craftCache.rows==200)
+    check(not A.suite.progress.text:GetText():find('DE profits',1,true))
+    local calls=#T.calls();A.OpenSuite('Disenchant')
+    for _=1,2000 do A.BackgroundTick();if not A.deJob and not A.dePreviewJob then break end end
+    check(not A.deJob and not A.dePreviewJob);eq(#A.rows,1800);eq(#T.calls(),calls)
+end)
+
+test('hidden DE profit calculation cannot consume Crafting budget or claim its progress bar',function()
+    reset();recipes(200);seed();finish();A.OpenSuite('Disenchant')
+    for _=1,100 do A.BackgroundTick()end
+    local offer=A.offers[1];A.offers={};for i=1,3000 do A.offers[i]=offer end
+    A.Rebuild(true);local job=A.deJob;check(job and job.visibleOnly);local index=job.index
+    A.OpenSuite('Crafting');A.craftCache=nil;A.CraftingRows('',true)
+    for _=1,500 do A.BackgroundTick()end
+    eq(A.deJob,job);eq(job.index,index);check(A.craftCache and #A.craftCache.rows==200)
+    A.UpdateProgress(A.suite.progress);check(not A.suite.progress.text:GetText():find('DE profits',1,true))
+    A.window:Show();A.suite.tab='Disenchant'
+    for _=1,500 do A.BackgroundTick()end
+    check(not A.deJob);eq(#A.rows,3000)
+end)
+
+test('leaving DE during archive restoration does not start a hidden valuation when loading finishes',function()
+    reset();T.archivePrice(1000);local source=A.LatestMarketRecord();local offer=source.offers[1]
+    for i=2,2000 do source.offers[i]=offer end
+    A.snapshot,A.offers,A.prices,A.marketSnapshot,A.rows=nil,{},{},{},{}
+    A.OpenSuite('Disenchant');check(A.loadJob and A.loadJob.visibleOnly)
+    A.OpenSuite('Crafting')
+    for _=1,1000 do A.BackgroundTick();if not A.loadJob then break end end
+    check(not A.loadJob);check(not A.deJob);check(A.deValuationDirty)
+    A.OpenSuite('Disenchant')
+    for _=1,1000 do A.BackgroundTick();if not A.deJob then break end end
+    check(not A.deJob);eq(#A.rows,2000)
+end)
+
+test('Home does not show outdated DE profits after a shared price change',function()
+    reset();seed();finish();A.OpenSuite('Disenchant')
+    for _=1,300 do A.BackgroundTick()end
+    check(#A.rows>0);A.OpenSuite('Home');check(#A.HomeOpportunities({})>0)
+    A.RequestDERebuild(nil,true);check(not A.deJob);eq(#A.HomeOpportunities({}),0)
 end)
 
 test('incremental preload sorting matches DE ordering and yields before completion',function()
@@ -142,35 +192,4 @@ test('incremental preload sorting matches DE ordering and yields before completi
     end
 end)
 
-test('opening DE during preload takes over partially prepared metadata and valuation',function()
-    reset();local extras={};for i=1,1500 do extras[i]=row(30000+i,500,4)end
-    seed(extras);indexes();A.tabPreload.stage=2
-    for _=1,1000 do
-        A.TabPreloadWork(A.WorkBudget(5,1))
-        if A.dePreviewWarm and A.dePreviewWarm.index>20 then break end
-    end
-    local warm=A.dePreviewWarm;check(warm and warm.index<warm.count);local index=warm.index
-    A.BuildDEPreview();eq(A.dePreviewJob,warm);check(warm.index>=index);check(not A.dePreviewWarm)
-    for _=1,2000 do A.BackgroundTick();if not A.deJob and not A.dePreviewJob then break end end
-    eq(#A.rows,1500)
-    -- A later pass can also hand over a half-completed profit calculation.
-    A.dePreviewCache=nil;A.QueueTabPreload();A.tabPreload.stage=2
-    for _=1,2000 do
-        A.TabPreloadWork(A.WorkBudget(16,1))
-        local v=A.dePreloadedPreview
-        if v and v.valuation and v.valuation.index>20 then break end
-    end
-    local q=A.dePreloadedPreview.valuation;check(not q.done);index=q.index
-    A.BuildDEPreview();eq(A.deJob,q);eq(q.index,index)
-    for _=1,2000 do A.BackgroundTick();if not A.deJob then break end end
-    eq(#A.rows,1500);check(not A.deJob)
-end)
-
-test('preload refreshes DE freshness when a minute changes while later tabs prepare',function()
-    reset();seed();indexes()
-    for _=1,300 do A.BackgroundTick();if A.tabPreload.stage==3 then break end end
-    eq(A.tabPreload.stage,3);local view=A.dePreloadedPreview;check(view.valuation.done)
-    local clock=time;local stamp=time();time=function()return stamp+61 end
-    finish();eq(view.valuation.signature,A.DESignature(view.prices));check(view.valuation.done)
-    A.BuildDEPreview();check(not A.deJob);time=clock
-end)
+reset()

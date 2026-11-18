@@ -29,8 +29,20 @@ end
 function A.DEPreparing()
     return A.loadJob or A.dePreviewJob or (A.deJob or A.HistoryPending()) and not A.HasDEResults()
 end
+function A.DEVisible()
+    return A.FrameVisible(A.window)
+end
+-- Restoring market data and changing shared prices must not start a hidden DE
+-- analysis. The DE page consumes the latest inputs when the player opens it.
+function A.RequestDERebuild(force,keepRows)
+    A.deValuationDirty=true
+    if not A.DEVisible() then return false end
+    A.deValuationDirty=nil
+    return A.Rebuild(force,keepRows)
+end
 function A.Rebuild(force, keepRows)
     if A.loadJob or A.dePreviewJob then return false end
+    A.deValuationDirty=nil
     A.HistoryPending()
     local signature = deSignature(); local cache = A.deCache
     if not force and cache and cache.source == A.offers and cache.count == #A.offers and cache.signature == signature and A.rows == cache.rows then
@@ -43,7 +55,7 @@ function A.Rebuild(force, keepRows)
         A.ClearSelection()
         A.rows, A.unpriced, A.offset = {}, 0, 0
     end
-    A.deJob = {source = A.offers, priceSource=A.LatestMarketRecord(), signature = signature, count = #A.offers, index = 1, rows = {}, unpriced = 0,
+    A.deJob = {visibleOnly=A.DEVisible(), source = A.offers, priceSource=A.LatestMarketRecord(), signature = signature, count = #A.offers, index = 1, rows = {}, unpriced = 0,
         values = {}, quality = {}, top = {}, hidden = 0, keepRows = keepRows, byOffer = keepRows and {},
         filter = (A.deSearch or ""):lower():match("^%s*(.-)%s*$")}
     A.DEWork(A.WorkBudget(256, 2))
@@ -88,7 +100,7 @@ function A.DEWork(budget,preload)
         A.SortRows(job.rows, A.sortField)
         A.rows, A.unpriced, A.deTop, A.deQualityHidden = job.rows, job.unpriced, job.top, job.hidden
         A.deCache = {source = job.source, count = #job.source, signature = job.signature, rows = job.rows}
-        A.deJob = nil
+        A.deJob,A.deValuationDirty = nil,nil
         if job.keepRows and A.selected then
             -- Resolve the selection at publication, including clicks made
             -- while the bounded background pass was running.
@@ -117,7 +129,7 @@ local function command(message)
             A.Print("Usage: /sw cap ITEM_ID GOLD (0 removes the cap)"); return
         end
         A.db.priceCaps[id] = gold > 0 and math.floor(gold * 10000) or nil
-        A.Rebuild()
+        A.RequestDERebuild()
         A.Print("Price cap updated. Caps lower fresh scan prices; they do not fill missing prices.")
         return
     end
@@ -328,7 +340,7 @@ frame:SetScript("OnUpdate", function(_, delta)
         refresh = 0
         if A.db then A.WritCountdownTick()end
         if A.db then A.PrunePriceHistory() end
-        if (A.FrameVisible(A.window) or A.FrameVisible(A.suite) and (A.suite.tab == "Home" or A.suite.tab == "Disenchant"))
+        if A.DEVisible()
             and not A.Scanner:Busy() and not A.Market:Busy() and not A.Market.pending
             and (A.deValuationDirty or A.deRefreshMinute ~= math.floor(time() / 60)) then
             A.deValuationDirty, A.deRefreshMinute = nil, math.floor(time() / 60); A.Rebuild(nil, true)

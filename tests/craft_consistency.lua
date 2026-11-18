@@ -71,12 +71,13 @@ test('changing craft DE profession cancels obsolete work without showing previou
     check(not P:SetCraftDEProfession({}));eq(#T.calls(),0)
 end)
 
-test('hidden preload honors saved craft DE profession query and access before the first visit',function()
+test('on-demand craft DE honors saved profession query and access after market preloading',function()
     reset();recipe(1,'Tailoring',50);recipe(2,'Blacksmithing',50);P:SetCraftDEProfession('Tailoring')
     A.FeatureState().filters.craftDEQuery='Craft 1';A.SaveViewChoice('craftDEAccess','All recipes');A.OpenSuite('Scan')
     F.start({{itemKey=T.key(201),minPrice=100,totalQuantity=100},{itemKey=T.key(10940),minPrice=1000,totalQuantity=100},
         {itemKey=T.key(10938),minPrice=4000,totalQuantity=100}},'summary')
     for _=1,4000 do A.BackgroundTick();if not A.tabPreload and not A.HistoryPending()then break end end
+    check(not P.craftDECache);view()
     local cache=P.craftDECache;check(cache);eq(#cache.rows,1);eq(cache.rows[1].recipe.id,1)
     view();eq(P.craftDECache,cache)
     eq(A.professionPanel.query:GetText(),'Craft 1');eq(#T.calls(),1)

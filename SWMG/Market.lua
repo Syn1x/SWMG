@@ -492,10 +492,19 @@ function M:Tick()
     end
     if job.browseRows then self:ProcessBrowse(); return end
     if job.waiting and GetTime() - job.sent > 45 then self:Fail("Server response timed out"); return end
+    if job.waiting and self.sequence and self.sequence.listRefresh then A.ListRefreshWaiting(self.sequence,GetTime()-job.sent,true) end
     local action = job.action
     if not action then return end
-    if GetTime() - action.at > 90 then self:Stop("Server throttle remained busy"); return end
-    if GetTime() - math.max(self.lastRequest or -1, A.lastAHRequest or -1) < .8 or not AH.IsThrottledMessageSystemReady() then return end
+    if action.notReadyAt and GetTime()-action.notReadyAt>=30 or GetTime()-action.at>=90 then
+        self:Stop("Auction server stayed busy. Close and reopen the AH, then retry. Saved prices kept.");return
+    end
+    if GetTime() - math.max(self.lastRequest or -1, A.lastAHRequest or -1) < .8 then return end
+    if not AH.IsThrottledMessageSystemReady() then
+        action.notReadyAt=action.notReadyAt or GetTime()
+        if self.sequence and self.sequence.listRefresh then A.ListRefreshWaiting(self.sequence,GetTime()-action.notReadyAt,false) end
+        return
+    end
+    action.notReadyAt=nil
     job.action, job.waiting, job.sent = nil, true, GetTime()
     self.lastRequest, self.ownQuery = GetTime(), true
     A.lastAHRequest = GetTime()

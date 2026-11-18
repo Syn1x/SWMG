@@ -463,7 +463,8 @@ function A.UpdateProgress(bar)
     local job=A.scanViewJob
     local scanPage=A.suite and A.suite.tab=="Scan"
     local dePage=A.suite and A.suite.tab=="Disenchant"
-    local active=A.Scanner:Busy() or A.loadJob or A.dePreviewJob or A.deJob and not A.deJob.keepRows
+    local dePreparing=dePage and A.DEVisible() and (A.dePreviewJob or A.deJob and not A.deJob.keepRows)
+    local active=A.Scanner:Busy() or A.loadJob or dePreparing
         or A.Market.sequence and A.Market.sequence.craftCandidates
         or A.HistoryPending() and not (dePage and A.HasDEResults()) or job and not job.background and scanPage
     local record=A.LatestMarketRecord()
@@ -472,7 +473,7 @@ function A.UpdateProgress(bar)
     if snapshot and snapshot.fullMarket and snapshot.complete==false
         and (not complete or (snapshot.completedAt or snapshot.startedAt or 0)>=(complete.completedAt or complete.startedAt or 0)) then complete=snapshot end
     bar:SetShown(shared or active~=nil and active~=false or complete~=nil or scanPage==true)
-    local foreground=A.loadJob or not scanPage and (A.dePreviewJob or A.deJob and not A.deJob.keepRows)
+    local foreground=A.loadJob or dePreparing
         or A.Market.sequence and A.Market.sequence.craftCandidates
     if not A.Scanner:Busy() and not foreground then
         if dePage and snapshot and snapshot.gearSummary then

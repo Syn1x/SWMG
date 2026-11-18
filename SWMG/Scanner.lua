@@ -49,10 +49,10 @@ end
 function S:Progress()
     local r = self.run
     if not r then
-        if A.dePreviewJob then return (A.dePreviewJob.index-1)/math.max(1,A.dePreviewJob.count), "Finding DE possibilities locally; no auction queries...", false end
+        if A.DEVisible() and A.dePreviewJob then return (A.dePreviewJob.index-1)/math.max(1,A.dePreviewJob.count), "Finding DE possibilities locally; no auction queries...", false end
         if A.Market.sequence and A.Market.sequence.craftCandidates then return A.CraftCandidateProgress() end
         if A.loadJob then return A.loadJob.done / math.max(1, A.loadJob.total), "Loading saved market data...", false end
-        if A.deJob then return (A.deJob.index - 1) / math.max(1, #A.deJob.source), "Preparing DE profits from saved data...", false end
+        if A.DEVisible() and A.deJob then return (A.deJob.index - 1) / math.max(1, #A.deJob.source), "Preparing DE profits from saved data...", false end
         if A.HistoryPending and A.HistoryPending() then return 0, "Preparing saved price history...", true end
         local s = A.snapshot
         if s and s.preview then return 1, s.gearSummary
@@ -116,7 +116,7 @@ function S:Stop(reason)
     A.offers, A.prices = run.offers, run.prices
     A.marketSnapshot = run.catalogue or {}
     if A.SaveScan then A.SaveScan() end
-    if A.Rebuild then A.Rebuild() end
+    if A.RequestDERebuild then A.RequestDERebuild() end
     report("Partial scan: " .. (reason or "Stopped") .. ". Start a new scan to refresh.")
 end
 
@@ -797,7 +797,7 @@ function S:Finish()
         A.BuildDEPreview(true)
         return
     end
-    if A.Rebuild then A.Rebuild() end
+    if A.RequestDERebuild then A.RequestDERebuild() end
     if run.method == "summary" then
         report((run.bulkFallbackReason and run.bulkFallbackReason.." " or "")..string.format("Market updated: %d variants saved to 90-day price history. Open an item to check current listings.",run.marketCount))
         return

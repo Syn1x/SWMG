@@ -82,7 +82,7 @@ function A.HomeOpportunities(model)
     for _,row in ipairs(model and model.opportunities or {}) do top(rows,row) end
     -- Only the top three eligible DE listings are needed. The DE cache is sorted
     -- by the user's chosen field, so use its rows without changing that ordering.
-    if not A.DEPreparing() and not A.Scanner:Busy() then
+    if not A.DEPreparing() and not A.deValuationDirty and not A.Scanner:Busy() then
         local cached=A.homeDETop
         if not cached or cached.source~=A.rows then
             -- This is prepared alongside the DE job, not by scanning on every refresh.

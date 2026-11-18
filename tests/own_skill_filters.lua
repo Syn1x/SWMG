@@ -164,10 +164,11 @@ local function scan()
     for _=1,4000 do A.BackgroundTick();if not A.tabPreload and not A.HistoryPending() then return end end
     error('Own-skill preload did not finish')
 end
-test('post-scan preload respects per-profession caps for both pages without additional queries',function()
+test('preloaded crafting and on-demand craft DE respect per-profession caps without extra queries',function()
     reset();skills({{'Tailoring',100,197}});recipe(1,'Tailoring',100);recipe(2,'Tailoring',150)
     set('Crafting',true);set('Craft -> DE',true);A.OpenSuite('Scan');scan()
-    local craft,de=A.craftCache,P.craftDECache;check(craft and de);eq(#craft.rows,1);eq(#de.rows,1)
+    local craft=A.craftCache;check(craft);check(not P.craftDECache)
+    local de=view('Craft -> DE');eq(#craft.rows,1);eq(#de.rows,1)
     eq(view('Crafting'),craft);eq(view('Craft -> DE'),de);eq(#T.calls(),1)
 end)
 

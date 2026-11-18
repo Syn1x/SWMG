@@ -14,6 +14,8 @@ local function seed(extra)
     F.start(rows,'summary');drain();return A.LatestMarketRecord()
 end
 local function complete(respond)
+    -- These scan fixtures also inspect DE results: explicitly display that page.
+    A.OpenSuite("Disenchant")
     for i=1,5000 do
         A.BackgroundTick()
         local r=S.run

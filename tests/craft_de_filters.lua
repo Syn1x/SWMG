@@ -107,13 +107,14 @@ test('Craft DE range panel applies my level saves filters and keeps edits during
     eq(v.levelFilters:GetText(),'Level / skill');eq(#T.calls(),0);UnitLevel=old
 end)
 
-test('hidden Craft DE preloading respects persisted limits and search without requiring open controls',function()
+test('on-demand Craft DE respects persisted limits after ordinary pages preload',function()
     reset();recipe(1,32,100);recipe(2,50,200);set(0,32,0,150)
     local source={T.setupItem(10940,1,7,1),T.setupItem(10938,1,7,1),T.setupItem(201,1,7,1)}
     for _,r in ipairs(source)do r.minPrice=100;r.totalQuantity=100 end
     F.start(source,'summary')
     A.OpenSuite('Scan')
     for _=1,4000 do A.BackgroundTick();if not A.tabPreload then break end end
-    check(not A.tabPreload);check(P.craftDECache);eq(#P.craftDECache.rows,1);eq(P.craftDECache.rows[1].recipe.id,1)
-    local cached=P.craftDECache;view();eq(P.craftDECache,cached);eq(#T.calls(),1)
+    check(not A.tabPreload);check(not P.craftDEJob and not P.craftDECache)
+    view();local cached=P.craftDECache;eq(#cached.rows,1);eq(cached.rows[1].recipe.id,1)
+    view();eq(P.craftDECache,cached);eq(#T.calls(),1)
 end)

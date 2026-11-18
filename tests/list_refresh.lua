@@ -315,4 +315,36 @@ test('invalid catalogue structure scope or replacement scan still causes a bound
     seed({item(2,true,250)});check(A.SavedMarketIndex()~=cache);eq(A.MarketEstimate(T.key(2)).price,250)
     cache=A.SavedMarketIndex();A.ResetMarketPriceCache();check(A.SavedMarketIndex()~=cache)
 end)
+
+test('busy auction server exposes the actual wait and releases list refresh within thirty seconds',function()
+    reset();item(1,true);M:Remember(T.key(1),'Saved',125,20);local before=A.StorageIdentity(M.history)
+    F.ready(false);begin({{key=T.key(1)}},'Crafting')
+    for _=1,6 do A.BackgroundTick();T.tick()end
+    eq(#requests,0);check(M:Busy());check(A.listRefreshStatus.text:find('Auction server busy',1,true))
+    A.UpdateProgress(A.suite.progress);check(A.suite.progress.text:GetText():find('Auction server busy',1,true))
+    local since=M.job.action.notReadyAt;check(since)
+    T.advance(since+30-GetTime());M:Tick()
+    check(not M:Busy());check(not M.pending);eq(#requests,0);eq(A.StorageIdentity(M.history),before)
+    check(A.listRefreshStatus.text:find('Close and reopen the AH',1,true))
+    check(not A.deJob and not A.Scanner:Busy())
+    F.ready(true);begin({{key=T.key(1)}},'Crafting');run();eq(#requests,1);eq(A.MarketEstimate(T.key(1)).price,101)
+end)
+
+test('a transient throttle resumes the same grouped recipe request without duplicates',function()
+    reset();item(1,true);item(2,true);F.ready(false)
+    begin({{recipe={itemID=1,reagents={{id=2}}}}},'Crafting')
+    for _=1,10 do A.BackgroundTick();T.tick()end
+    eq(#requests,0);local job=M.job;check(job.action.notReadyAt)
+    F.ready(true);T.tick();eq(M.job,job);eq(#requests,1);check(job.waiting)
+    T.tick(2);check(A.listRefreshStatus.text:find('Waiting for server response',1,true))
+    run();eq(#requests,1);eq(#requests[1],2);check(not M:Busy());check(not A.deJob)
+end)
+
+test('Stop abandons a throttled recipe refresh and never sends it after server recovery',function()
+    reset();item(1,true);F.ready(false);begin({{key=T.key(1)}},'Crafting')
+    for _=1,6 do A.BackgroundTick();T.tick()end
+    check(M.job.action.notReadyAt);M:Stop('Stopped by you');F.ready(true)
+    T.tick(100);eq(#requests,0);check(not M:Busy());check(not M.pending)
+end)
+
 AH.SearchForItemKeys=original

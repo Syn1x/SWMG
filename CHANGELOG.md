@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.163-alpha
+
+- Defer DE profit analysis after login/reload, saved-market restoration, price-setting changes and scans until the DE page is opened. Pause page-started DE jobs when leaving the page.
+- Remove hidden Disenchant and Craft -> DE stages from market-scan preloading so they cannot hold up ordinary Crafting and other saved-data pages. Craft -> DE still uses the latest shared prices when opened.
+- Keep paused DE preparation out of the shared progress bar on other pages, and hide out-of-date DE dashboard opportunities until recalculated.
+- Show when Refresh list is waiting for the auction server throttle or for a sent query response. End a continuously busy native-throttle wait after 30 seconds, preserve saved prices, and explain how to retry. Keep the shared query spacing, overall queue timeout and Stop protection.
+
 ## 0.9.162-alpha
 
 - Add sold quantity (xN) to sale chat notifications when a new native sold-auction record confirms it. Use a short delay to combine companion notices while preserving the original timestamp, item link, chosen chat window and one sale sound.

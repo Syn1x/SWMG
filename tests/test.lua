@@ -165,6 +165,7 @@ local function armor(id, level, quality)
 end
 local function reset()
     A.persistenceBlocked=nil
+    A.deValuationDirty=nil
     A.Profession.knownRecipeSync=nil
     A.Market.cancelReceiptGuard=nil
     A.Market.cancelledStock,A.Market.craftAuctionStock=nil,nil
@@ -418,6 +419,7 @@ test('end-to-end material pagination and real gear listings', function()
     event('ITEM_SEARCH_RESULTS_UPDATED', key(999)); eq(A.Scanner.run.phase, 'search')
     event('ITEM_SEARCH_RESULTS_UPDATED', key(101)); tick()
     check(not A.Scanner:Busy()); check(A.snapshot.complete); eq(A.snapshot.checked, 3)
+    A.Rebuild()
     eq(#A.rows, 1); eq(A.rows[1].buyout, 1000); eq(A.rows[1].quantity, 2)
     eq(A.prices[10940].price, 900); eq(A.prices[10940].quantity, 30)
     eq(A.rows[1].profit, math.floor(3360 * .95 * .90) - 1000)
@@ -893,7 +895,7 @@ end)
 
 local function startBulkBrowse(rows) startCompleteBrowse(rows, 'bulk') end
 test('bulk snapshot uses one request, zero-based rows and correct stack profit', function()
-    reset(); enableBulk()
+    reset(); A.OpenSuite('Disenchant'); enableBulk()
     startBulkBrowse({setupItem(10940, 1, 7, 1), setupItem(10938, 1, 7, 1), setupItem(101, 2, 4, 10)})
     bulkRows = {bulkRow(10940, 100, 100000), bulkRow(10938, 100, 400000),
         bulkRow(101, 2, 2000), bulkRow(101, 1, 1, 'Tester'), bulkRow(101, 1, 0)}

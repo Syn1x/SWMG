@@ -97,5 +97,5 @@ function A.RefreshDEMaterialPrices(view)
         end
     end
     view.priceRevision=revision
-    if changed then A.Rebuild(nil,true);A.DEPreviewStatus() end
+    if changed then A.RequestDERebuild(nil,true);A.DEPreviewStatus() end
 end

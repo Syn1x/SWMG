@@ -66,7 +66,7 @@ function A.BuildDEPreview(force, requestedSource, preload)
         if positive(quote.price) then prices[id]={price=quote.price, quantity=quote.quantity, at=quote.at or at,
             checked=quote.checked~=false and not quote.starting,starting=quote.starting,complete=quote.complete} end
     end
-    local job = {source=source, scope=A.Market.scope, snapshot=snapshot, index=1,
+    local job = {visibleOnly=A.DEVisible(), source=source, scope=A.Market.scope, snapshot=snapshot, index=1,
         count=snapshot.marketCount, offers={}, prices=prices, missing=0, materials=A.MaterialSet(), seen={}, pending={},
         queue={},queued={},head=1,tail=0,pollIDs={},pollIndex=1,attempts={}}
     if preload then A.dePreviewWarm=job;return true end

@@ -98,6 +98,15 @@ end
 local function progress(s,text)
     s.text=text;A.listRefreshStatus={text=text,at=time(),scope=M.scope}
 end
+function A.ListRefreshWaiting(s,elapsed,sent)
+    local second=math.floor(elapsed)
+    local state=(sent and "response/" or "throttle/")..second
+    if s.waitStatus==state then return end
+    s.waitStatus=state
+    progress(s,string.format("%s: %d / %d items | %s (%ds)%s",s.label,s.done,s.total,
+        sent and "Waiting for server response" or "Auction server busy",second,
+        sent and "" or "; saved prices available"))
+end
 function A.FinishListRefresh(s, reason)
     if M.sequence==s then M.sequence=nil;M.job=nil end
     if not reason then

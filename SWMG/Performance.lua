@@ -167,7 +167,9 @@ local function background()
     local vendor=A.vendorFlipJob and suiteVisible and A.suite.tab=="VendorFlips"
     local bargains=A.vendorBargainJob and suiteVisible and A.suite.tab=="Deals" and A.DealMode()=="Vendor bargains"
     local cache=A.dePreviewCache
-    local preview=A.dePreviewJob or cache and A.FrameVisible(A.window)
+    local deVisible=A.DEVisible()
+    local de=A.deJob and (not A.deJob.visibleOnly or deVisible) and A.deJob
+    local preview=A.dePreviewJob and (not A.dePreviewJob.visibleOnly or deVisible) or cache and deVisible
         and (check or state.preview~=cache or cache.retry or cache.head<=cache.tail and now>=(A.nextDEPreview or 0) or now>=(cache.nextPoll or 0))
     local history=A.archiveIndex and not A.archiveIndex.ready
     local insights=A.insightJob and A.InsightsVisible()
@@ -178,7 +180,7 @@ local function background()
     local storage=A.storageJob or A.storageCleanupNeeded or A.storageQueue and #A.storageQueue>0
     local deals=A.dealJob and (not A.dealJob.preload or suiteVisible and A.suite.tab=="Deals" or A.pendingDealAlerts)
     local home=A.homeJob and (not A.homeJob.preload or suiteVisible and A.suite.tab=="Home")
-    if not (A.loadJob or market or M.savedBrowse or savedPrices or scanView or preview or history or overview or A.deJob or batch
+    if not (A.loadJob or market or M.savedBrowse or savedPrices or scanView or preview or history or overview or de or batch
         or A.vendorCapture or vendor or bargains or craftDE or writs or crates or firstAid or crafting or deals or home or A.accountJob or storage or A.pendingDealAlerts or A.tabPreload or insights) then return end
     workCount=0
     if A.loadJob then queue("LoadWork",A.loadJob,0) end
@@ -190,7 +192,7 @@ local function background()
     if preview then state.preview=cache;queue("DEPreviewWork",A.dePreviewJob or cache,A.FrameVisible(A.window) and 1 or 2) end
     if insights then queue("MarketInsightsWork",A.insightJob,1) end
     if overview then queue("HistoryOverviewWork",A.historyOverviewJob,1) end
-    if A.deJob then queue("DEWork",A.deJob,A.FrameVisible(A.window) and 1 or 2) end
+    if de then queue("DEWork",de,deVisible and 1 or 2) end
     if batch then queue("DEBatchWork",A.deBatchJob,(A.FrameVisible(A.window) or craftDE) and 1 or 2) end
     if A.vendorCapture then queue("VendorCaptureWork",A.vendorCapture,2) end
     if vendor then queue("VendorFlipWork",A.vendorFlipJob,1) end

@@ -149,3 +149,9 @@ AccountingUI.lua shares accountingScope/accountingDays across Overview, Transact
 The header owns current-list refreshes. Embedded First Aid hides its local refresh control; the standalone profession fallback retains it. Materials is an Enchanting option and Vendor -> AH is a Deals mode. Scroll surfaces track row geometry and window height, and only reanchor when layout changes. Regression checks live in tests/navigation_cleanup.lua alongside the existing transaction, scrolling, import and current-refresh suites.
 
 Profession dropdowns use RecipeProfessionChoices in RecipeCatalogue.lua. Read the small bundled profession index plus already available imported names; never call CraftingRows or decode recipes merely to open a menu. Choices must stay available during loading and empty learned/favorite/search results. Selecting a profession does not silently change recipe access or price filters. Regression coverage is in tests/profession_choices.lua.
+
+### On-demand DE work
+
+Automatic market restoration and price changes use `RequestDERebuild`, which marks hidden DE results dirty without evaluating offers. Page-started preview and valuation jobs carry `visibleOnly` and pause offscreen; explicit local calculations remain usable by the data layer. Full-market preload skips both Disenchant and Craft -> DE so they cannot delay ordinary Crafting. Other pages use shared market/history indexes independently. Never make recipe visibility or a live price refresh depend on a hidden DE job. The shared status bar must show only visible local analysis or the active market request.
+
+List refresh honors the native AH throttle, reports whether it is waiting to send or waiting for a response, stops a continuous native busy state after 30 seconds, and retains a 90-second overall queued-action deadline. Do not bypass server readiness or retry purchase/post/cancel submissions.

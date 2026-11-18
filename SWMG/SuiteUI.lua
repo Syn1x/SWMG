@@ -538,7 +538,7 @@ function A.BuildSuite()
         if A.Scanner:Busy() then return end
         local id, cap = tonumber(f.capID:GetText()), copper(f.capGold)
         if id and id == math.floor(id) and id > 0 and cap then
-            A.db.priceCaps[id] = cap > 0 and cap or nil; A.Rebuild(); A.RefreshSuite()
+            A.db.priceCaps[id] = cap > 0 and cap or nil; A.RequestDERebuild(); A.RefreshSuite()
         end
     end)
     A.HelpTip(f.capGold,"Valuation cap","0 removes the cap. A cap lowers a known material price; it cannot fill a missing price.")
