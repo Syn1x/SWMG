@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.167-alpha
+
+- Load the latest market catalogue and recent live price checks first. Crafting, Craft -> DE, First Aid, DE, Merchant's Favor, vendor bargains, Home and tooltips can use those prices while older history is still indexing.
+- Show current-price profit estimates with a history-loading label while conservative historical checks are pending. Recalculate automatically when history finishes; keep minimum-history filters strict and provisional values out of permanent DE accounting.
+- Publish recent offline Shopping results first, then add older matches to the existing list. Preserve visible rows during enrichment and handle intervening live price updates without duplicate results.
+- Let recipe refreshes resolve recent live-only item variants without waiting for older scans. Retain exact-variant checks, sold-out observations, timestamps and auction purchase protections.
+- Show "Latest prices ready" with background history progress. Prioritize current-price pages before history preloading, within the existing frame budget.
+- Keep all 90 days of saved history and existing save formats. No new full scan or saved-data migration is needed.
+
 ## 0.9.166-alpha
 
 - Fix Refresh list waiting for the entire price-history index before checking exact bag, Shopping, DE and other market items. Recipe and material refreshes use resolved variants from the latest scan as soon as that lookup is ready.

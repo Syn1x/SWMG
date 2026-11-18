@@ -53,7 +53,7 @@ function S:Progress()
         if A.Market.sequence and A.Market.sequence.craftCandidates then return A.CraftCandidateProgress() end
         if A.loadJob then return A.loadJob.done / math.max(1, A.loadJob.total), "Loading saved market data...", false end
         if A.DEVisible() and A.deJob then return (A.deJob.index - 1) / math.max(1, #A.deJob.source), "Preparing DE profits from saved data...", false end
-        if A.HistoryPending and A.HistoryPending() then return 0, "Preparing saved price history...", true end
+        if A.CurrentPricesPending and A.CurrentPricesPending() then return 0, "Preparing saved price history...", true end
         local s = A.snapshot
         if s and s.preview then return 1, s.gearSummary
             and (s.complete and "DE gear updated" or "Partial DE gear update").." | saved material prices | Check prices to verify"
@@ -70,7 +70,7 @@ function S:Progress()
     if r.throttleSince then return 0,waitState(r).." | keep AH open; Stop preserves partial data",true end
     if r.phase == "prepare_candidates" then return (r.sourceIndex-1)/math.max(1,r.sourceCount),"Reading the saved market catalogue locally...",false
     elseif r.phase == "candidate_filter" then return (r.candidateIndex-1)/math.max(1,#r.pendingGear),
-        A.HistoryPending() and "Preparing saved price history for DE screening..." or "Finding possible DE profits using refreshed material prices...",false
+        A.CurrentPricesPending() and "Preparing saved price history for DE screening..." or "Finding possible DE profits using refreshed material prices...",false
     elseif r.phase == "gear_prices" then return 0,"Reading saved material prices locally; no material queries...",true
     elseif r.phase == "gear_catalogue" then return (r.gearReadIndex-1)/math.max(1,r.gearReadCount),
         string.format("Saving gear page locally: %d / %d variants",r.gearReadIndex-1,r.gearReadCount),false
@@ -424,7 +424,7 @@ function S:GearPricesTick()
     local run=self.run
     if not run or not run.gearOnly then return end
     local index=A.SavedMarketIndex()
-    if index and not index.ready or A.HistoryPending() then return end
+    if index and not index.ready or A.CurrentPricesPending() then return end
     local prices,oldest=A.MaterialQuotes()
     for id,quote in pairs(prices) do
         run.prices[id]={price=quote.price,quantity=quote.quantity,at=quote.at,
@@ -436,7 +436,7 @@ end
 
 function S:FilterCandidatesTick()
     local r=self.run
-    if A.HistoryPending() then return end
+    if A.CurrentPricesPending() then return end
     local budget=A.WorkBudget(100,2)
     while r.candidateIndex<=#r.pendingGear and budget() do
         local entry=r.pendingGear[r.candidateIndex]

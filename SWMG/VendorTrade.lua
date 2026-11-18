@@ -146,7 +146,7 @@ function A.VendorFlipWork(budget,preload)
     if job.state~=state() or job.revision~=revision() then A.vendorFlipJob=nil;return end
     if A.vendorCapture then return end
     local _,pending=A.SavedMarketRows()
-    if pending or A.HistoryPending() then return end
+    if pending or A.CurrentPricesPending() then return end
     local count=0
     while count<20 and budget() do
         A.backgroundWorked=true;count=count+1
@@ -204,7 +204,7 @@ function A.VendorBargainRows()
     local function matches(v)return v and v.state==s and v.scope==M.scope and v.revision==rev and v.source==source end
     if not pending and matches(cache) and time()<cache.expires
         and (cache.summary.loading==0 or cache.metadata==(A.itemDataRevision or 0)) then return cache.rows,cache.summary,false end
-    if pending or A.HistoryPending() then return {},{scanned=0,loading=0,unpriced=0},true end
+    if pending or A.CurrentPricesPending() then return {},{scanned=0,loading=0,unpriced=0},true end
     if not matches(job) then
         local retry=matches(cache) and time()<cache.expires and cache.summary.loading>0
         job={state=s,scope=M.scope,source=source,revision=rev,index=1,rows={},missing={},

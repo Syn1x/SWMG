@@ -155,7 +155,7 @@ end
 local function retryMetadata(view,budget,preload)
     -- Finish the first valuation before merging late metadata. Never replace
     -- its source, reset catalogue progress, or empty the displayed results.
-    if A.deJob or A.loadJob or A.HistoryPending() then return end
+    if A.deJob or A.loadJob or A.CurrentPricesPending() then return end
     local retry=view.retry
     if not retry then
         if view.head>view.tail or not preload and GetTime()<(A.nextDEPreview or 0) then return end
@@ -219,7 +219,7 @@ function A.DEPreviewWork(budget, preload)
     if not job.references then job.references=A.DEReferenceWork(budget);if not job.references then return end end
     if job.snapshot.gearSummary and not job.materialsReady then
         local index=A.SavedMarketIndex()
-        if index and not index.ready or A.HistoryPending() then return end
+        if index and not index.ready or A.CurrentPricesPending() then return end
         -- Interrupted page scans may not have reached the material-copy phase.
         -- Recover saved quotes locally, preserving their observation dates.
         if not job.snapshot.explicitArchive or next(job.prices)==nil then

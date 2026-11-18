@@ -186,7 +186,11 @@ function A.PriceStats(key)
     return result
 end
 function A.LastAuctionPrice(key)
-    if A.HistoryPending() then return {pending = true} end
+    if A.HistoryPending() then
+        local q=A.MarketEstimate(key)
+        local p=q.price and {price=q.price,at=q.at,basis=q.starting and "starting" or "unit"}
+        return {unit=not q.starting and p or nil,starting=q.starting and p or nil,pending=not p}
+    end
     local revision = A.PriceRevision() .. ":" .. math.floor(time() / 60)
     local cacheKey = (A.Market.scope or "") .. "/" .. A.Key(key)
     A.lastAuctionCache = A.lastAuctionCache or {}
@@ -202,9 +206,9 @@ function A.TooltipQuantity(quantity)
     if type(quantity) == "number" and quantity > 0 and quantity < math.huge and quantity == math.floor(quantity) then return quantity end
 end
 function A.AuctionTooltipLines(row)
-    if A.HistoryPending() then return {{"AH last price", "Preparing saved history...", "muted"}} end
     if row.ambiguous then return {{"AH last price", "Exact variant not identified", "missing"}} end
     local history = A.LastAuctionPrice(row.key)
+    if history.pending then return {{"AH last price", "Loading saved prices...", "muted"}} end
     local quote,unit = history.unit,true
     if history.starting and (not quote or history.starting.at>quote.at) then quote,unit=history.starting,false end
     if not quote then return {{"AH last price", "No recorded price", "missing"}} end
@@ -218,10 +222,10 @@ function A.AuctionTooltipLines(row)
     lines[#lines + 1] = {"AH last seen", date("%m/%d %H:%M", quote.at) .. " (" .. A.PriceAge(quote.at) .. ")", "muted"}
     return lines
 end
-function A.ConservativePrice(id, price)
+function A.ConservativePrice(id, price, recentEstimate)
     if not A.Option("conservative") or not price then return price end
     local stats = A.PriceStats(A.KeyForLink(id))
-    if stats.pending then return nil end
+    if stats.pending then return recentEstimate and price or nil,true end
     if stats.days >= 3 and stats.median30 then return math.min(price, stats.median30 * 1.25) end
     return price
 end
@@ -249,7 +253,7 @@ function A.MaterialQuotes()
             checked=current.checked,starting=current.starting,complete=current.complete} end
         if result[id] and at then oldest = math.min(oldest or at, at) end
     end
-    if not A.HistoryPending() then A.materialQuoteCache = {revision = revision, prices = A.prices, snapshot = A.snapshot, result = result, oldest = oldest} end
+    if not A.CurrentPricesPending() then A.materialQuoteCache = {revision = revision, prices = A.prices, snapshot = A.snapshot, result = result, oldest = oldest} end
     return result, oldest
 end
 function A.CompareItem(row)
@@ -281,7 +285,7 @@ function A.CompareItem(row)
 end
 function A.EstimateLines(row)
     local lines = A.AuctionTooltipLines(row)
-    if A.HistoryPending() then return lines end
+    if A.CurrentPricesPending() then return lines end
     local item = row.item or A.ReadItem(row.link, row.key.itemID)
     if item then item.key = row.key; if not A.GetYields(item) then return lines end end
     local value = A.CompareItem(row)

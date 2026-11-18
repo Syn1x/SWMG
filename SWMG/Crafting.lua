@@ -413,14 +413,15 @@ function A.CraftQuote(recipe, crafts, materialsOnly, preparedItem)
     quote.savedEstimate=quote.savedEstimate or output.savedEstimate
     quote.historical=quote.historical or output.historical
     quote.starting=quote.starting or output.mayBeBid
-    quote.loadingPrices=quote.loadingPrices or output.pending or output.historyPending and A.Option("conservative")
+    quote.loadingPrices=quote.loadingPrices or output.pending
+    quote.historyPending=output.historyPending and A.Option("conservative")
     quote.stale = quote.stale or output.stale
     quote.partial = quote.partial or output.partial
     if output.at then quote.priceAt = math.min(quote.priceAt or output.at, output.at) end
     local item = preparedItem or A.ReadItem(recipe.link, recipe.itemID)
     quote.requiredLevel=item and item.requiredLevel
     quote.loading, quote.bound = not item, item and item.bindType == 1
-    quote.price = not outputUnclear and output.price and A.ConservativePrice(recipe.itemID, output.price) or nil
+    quote.price = not outputUnclear and output.price and A.ConservativePrice(recipe.itemID, output.price,true) or nil
     if quote.price and not quote.incomplete and not quote.loading and not quote.bound then
         quote.proceeds = math.floor(quote.price * quote.quantity * (1 - A.db.settings.cut / 100))
         quote.profit = quote.proceeds - quote.cost
@@ -428,7 +429,7 @@ function A.CraftQuote(recipe, crafts, materialsOnly, preparedItem)
     end
     quote.status = quote.loadingPrices and "Preparing saved market" or quote.incomplete and "Missing prices / recipe data" or quote.loading and "Loading output item"
         or quote.bound and "Binds on pickup" or outputUnclear and "Output variant unclear" or not quote.price and "Output not priced"
-        or quote.historical and "Historical estimate; check live prices" or quote.stale and "Stale estimates" or quote.partial and "Partial scan prices"
+        or quote.historyPending and "Latest prices; history checks loading" or quote.historical and "Historical estimate; check live prices" or quote.stale and "Stale estimates" or quote.partial and "Partial scan prices"
         or quote.starting and "Saved starting ask; may be a bid" or quote.savedEstimate and "Saved market estimate" or "Estimate before lost deposits"
     if plan then
         if plan.excluded then quote.status=quote.status .. " | Not checked live"

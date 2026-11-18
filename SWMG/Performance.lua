@@ -174,18 +174,20 @@ local function background()
     local overview=A.historyOverviewJob and suiteVisible and A.suite.tab=="History"
     local market=A.savedMarketIndex and not A.savedMarketIndex.ready
     local savedPrices=M.savedPriceJob and not M:Busy() and not M.pending
+    local savedBrowse=M.savedBrowse or M.savedBrowseDeferred and not history and M.view=="savedCatalogue" and not M:Busy() and not M.pending
+        and M.savedBrowseDeferred
     local batch=A.deBatchJob or A.deBatchPending
     local retention=A.retentionNeeded or A.retentionJob
     local storage=A.storageJob or A.storageCleanupNeeded or A.storageQueue and #A.storageQueue>0
     local deals=A.dealJob and (not A.dealJob.preload or suiteVisible and A.suite.tab=="Deals" or A.pendingDealAlerts)
     local home=A.homeJob and (not A.homeJob.preload or suiteVisible and A.suite.tab=="Home")
-    if not (A.loadJob or market or M.savedBrowse or savedPrices or scanView or preview or history or overview or de or batch
+    if not (A.loadJob or market or savedBrowse or savedPrices or scanView or preview or history or overview or de or batch
         or A.vendorCapture or vendor or bargains or craftDE or writs or crates or firstAid or crafting or deals or home or A.accountJob or storage or retention or A.pendingDealAlerts or A.tabPreload or insights) then return end
     workCount=0
     if A.loadJob then queue("LoadWork",A.loadJob,0) end
     if market then queue("SavedMarketWork",A.savedMarketIndex,0) end
     if history then queue("HistoryWork",A.archiveIndex,0) end
-    if M.savedBrowse then queue("SavedBrowseWork",M.savedBrowse,suiteVisible and A.suite.tab=="Shopping" and 1 or 2) end
+    if savedBrowse then queue("SavedBrowseWork",savedBrowse,suiteVisible and A.suite.tab=="Shopping" and 1 or 2) end
     if savedPrices then queue("SavedBrowsePriceWork",M.savedPriceJob,suiteVisible and A.suite.tab=="Shopping" and 1 or 2) end
     if scanView then queue("ScanViewWork",A.scanViewJob,1) end
     if preview then state.preview=cache;queue("DEPreviewWork",A.dePreviewJob or cache,A.FrameVisible(A.window) and 1 or 2) end

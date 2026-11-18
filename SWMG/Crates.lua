@@ -82,7 +82,7 @@ end
 function A.CrateWork(budget)
     local job=P.crateJob;if not job or not A.CratesVisible()then return end
     if job.state~=P:State() or job.scope~=M.scope or job.revision~=revision(job.query)then P.crateJob=nil;return end
-    local market=A.SavedMarketIndex();if market and not market.ready or A.HistoryPending()then return end
+    local market=A.SavedMarketIndex();if market and not market.ready or A.CurrentPricesPending()then return end
     local slice=A.WorkBudget(8,1)
     while slice() and budget()do
         local c=A.Crates[job.index];job.index=job.index+1

@@ -40,6 +40,12 @@ function A.DEReferenceWork(budget)
         A.deReferences=c
     end
     if c.ready then return c end
+    if A.HistoryPending() then
+        if A.CurrentPricesPending() then return end
+        -- Use today's catalogue/material checks immediately. Older metadata
+        -- recovery remains available after the history revision completes.
+        c.prices=A.MaterialQuotes();c.ready=true;c.recent=true;return c
+    end
     while budget()do
         A.backgroundWorked=true
         local record=archive.scans[c.record]
@@ -82,7 +88,7 @@ function A.SavedDEItem(key)
 end
 function A.RefreshDEMaterialPrices(view)
     local revision=A.PriceRevision()
-    if view.priceRevision==revision or A.HistoryPending() then return end
+    if view.priceRevision==revision or A.CurrentPricesPending() then return end
     local changed=false
     for id in pairs(view.materials)do
         local p=A.MarketEstimate(A.BasicKey(id));if p.pending then return end

@@ -27,7 +27,7 @@ function A.HasDEResults()
     return cache and cache.source == A.offers and cache.rows == A.rows
 end
 function A.DEPreparing()
-    return A.loadJob or A.dePreviewJob or (A.deJob or A.HistoryPending()) and not A.HasDEResults()
+    return A.loadJob or A.dePreviewJob or (A.deJob or A.CurrentPricesPending()) and not A.HasDEResults()
 end
 function A.DEVisible()
     return A.FrameVisible(A.window)
@@ -43,7 +43,7 @@ end
 function A.Rebuild(force, keepRows)
     if A.loadJob or A.dePreviewJob then return false end
     A.deValuationDirty=nil
-    A.HistoryPending()
+    A.CurrentPricesPending()
     local signature = deSignature(); local cache = A.deCache
     if not force and cache and cache.source == A.offers and cache.count == #A.offers and cache.signature == signature and A.rows == cache.rows then
         if A.FrameVisible(A.window) then A.Refresh() end
@@ -67,7 +67,7 @@ function A.DEWork(budget,preload)
     if not preload and job.source ~= A.offers or job.signature ~= deSignature(preload and job.prices) then
         if not preload then A.deJob = nil; A.Rebuild(nil,job.keepRows) end;return
     end
-    if A.HistoryPending() then return end
+    if A.CurrentPricesPending() then return end
     local started = A.Milliseconds()
     while job.index <= #job.source and budget() do
         A.backgroundWorked = true

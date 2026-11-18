@@ -61,12 +61,20 @@ function A.SavedMarketRows()
     if not cache.ready and cache.count<=256 then A.SavedMarketWork(A.WorkBudget(256,2)) end
     return cache.ready and cache.rows or {},not cache.ready
 end
+function A.CurrentPricesPending()
+    local cache=A.SavedMarketIndex()
+    if cache and not cache.ready and cache.count<=256 then A.SavedMarketWork(A.WorkBudget(256,2)) end
+    return cache and not cache.ready or A.LivePricesPending()
+end
 function A.SavedMarketKey(key)
     local cache=A.SavedMarketIndex()
     if not key then return nil,true,cache end
     if cache and not cache.ready and cache.count<=256 then A.SavedMarketWork(A.WorkBudget(256,2)) end
     if not cache then
         if (key.itemLevel or 0)==0 and (key.itemSuffix or 0)==0 and (key.battlePetSpeciesID or 0)==0 then
+            if A.HistoryPending() then
+                local resolved,ambiguous=A.LiveItemKey(key.itemID,0);return resolved or key,ambiguous,nil
+            end
             local resolved,ambiguous=A.KeyForLink(key.itemID,true);return resolved,ambiguous,nil
         end
         return key,false,nil
@@ -76,7 +84,11 @@ function A.SavedMarketKey(key)
     if (key.itemLevel or 0)==0 and (key.battlePetSpeciesID or 0)==0 then
         if found==false then return key,true,cache end
         if found then return found,false,cache end
-        if not A.HistoryPending() then
+        if A.HistoryPending() then
+            local recent,unclear=A.LiveItemKey(key.itemID,key.itemSuffix or 0)
+            if unclear then return key,true,cache end
+            if recent then return recent,false,cache end
+        else
             local historical,unclear=A.HistoricalItemKey(key.itemID,key.itemSuffix or 0)
             if unclear then return key,true,cache end
             if historical then return historical,false,cache end
@@ -139,11 +151,12 @@ local function marketEstimate(key, scanOnly)
         local source=cache and cache.source
         local at=source and (source.meta.completedAt or source.meta.startedAt) or 0
         local p=A.NewerLivePoint(resolved,at,source)
-        if p and p.source=='List refresh' then
+        if p and (p.source=='List refresh' or history.pending) then
             result.price,result.quantity,result.at=p.price,p.quantity,p.at
             result.starting,result.checked=p.basis=='starting',p.basis~='starting'
             result.savedEstimate,result.commodity=result.starting,p.commodity==true
             result.mayBeBid=result.starting and not result.commodity
+            result.historyPending=history.pending
             result.age=math.max(0,time()-p.at);result.stale=result.age>86400;result.pending=false
             return result
         end
@@ -228,7 +241,7 @@ end
 function A.Market:BrowseSaved(text)
     if self:Busy() or self.pending or A.Scanner:Busy() then return end
     text=(text or ""):lower():match("^%s*(.-)%s*$")
-    self.shoppingBack=nil
+    self.shoppingBack,self.savedBrowseDeferred=nil,nil
     self.savedBrowseRevision,self.savedBrowsePriceRevision,self.savedPriceJob=nil,nil,nil
     self.savedBrowse={query=text,id=tonumber(text) or tonumber(text:match("item:(%d+)")),index=1,phase="market",
         rows={},seen={},names={},nameIDs={},nameIndex=1,waiting=0,scope=self.scope}
@@ -244,7 +257,9 @@ local function addSavedResult(job,row,name,historical)
     local existing=job.matches[key]
     if existing then if name then existing.name=name end;return end
     if not savedMatch(job,row,name)then return end
-    local quote=historical and A.HistorySummary(row.key).last or A.MarketEstimate(row.key)
+    local quote
+    if historical then quote=job.early and A.NewerLivePoint(row.key,0) or A.HistorySummary(row.key).last
+    else quote=A.MarketEstimate(row.key) end
     if not quote then return end
     local result={key=A.Market.CopyKey(row.key),name=name,link=row.link,
         quantity=not historical and quote.quantity or nil,price=quote.price,seen=quote.at,
@@ -335,24 +350,40 @@ local function savedNames(job,budget)
 end
 function A.SavedBrowseWork(budget)
     local M=A.Market;local job=M.savedBrowse
+    if not job and M.savedBrowseDeferred and not A.HistoryPending() and M.view=="savedCatalogue" and not M:Busy() and not M.savedPriceJob then
+        job=M.savedBrowseDeferred;M.savedBrowseDeferred=nil
+        if job.scope~=M.scope or M.rows~=job.rows or job.source~=A.LatestMarketRecord() then return end
+        -- Extend the same visible result table; keep selected rows and scroll.
+        job.early,job.phase,job.index,job.cursor=false,job.rebuildMatches and "existing" or "market",1,nil
+        if job.rebuildMatches then job.matches={};job.rebuildMatches=nil end
+        job.unavailable=0
+        job.seen,job.names,job.nameIDs,job.nameIndex,job.waiting,job.unresolved={}, {}, {},1,0,0
+        job.resolveIndex,job.historyRevision=nil,A.historyRevision
+        M.savedBrowse=job
+    end
     if not job then return end
     if job.scope~=M.scope or M.view~="savedCatalogue" or M:Busy() or A.Scanner:Busy() then M.savedBrowse=nil;return end
     local cache=A.SavedMarketIndex()
-    if cache and not cache.ready or A.HistoryPending() then return end
+    if A.CurrentPricesPending() then return end
     local source=cache and cache.source
+    if not job.initialized then job.early=A.HistoryPending() end
     if job.initialized and (job.source~=source or job.historyRevision~=A.historyRevision)then M:BrowseSaved(job.query);return end
     job.source,job.historyRevision,job.initialized=source,A.historyRevision,true
     while job.phase~="names" and budget() do
         A.backgroundWorked=true
-        if job.phase=="market" then
+        if job.phase=="existing" then
+            local row=job.rows[job.index]
+            if row then job.matches[A.Key(row.key)]=row;job.index=job.index+1
+            else job.phase,job.index="market",1 end
+        elseif job.phase=="market" then
             local row=cache and cache.rows[job.index];job.index=job.index+1
-            if row then savedCandidate(job,row,false)else job.phase="archive" end
+            if row then savedCandidate(job,row,false)else job.phase=job.early and "live" or "archive" end
         else
             local index=A.archiveIndex
             local candidates=job.phase=="archive" and index.rows or index.liveRows
             local key,value=next(candidates,job.cursor);job.cursor=key
             if key then
-                local row=job.phase=="archive" and value or A.HistorySummaryToken(key)
+                local row=job.phase=="archive" and value or job.early and A.RecentHistoryRow(key) or A.HistorySummaryToken(key)
                 if row and row.key then savedCandidate(job,row,true)end
             elseif job.phase=="archive" then job.phase="live"
             else job.phase="names" end
@@ -361,7 +392,8 @@ function A.SavedBrowseWork(budget)
     if job.phase=="names" and savedNames(job,budget)then
         M.rows,M.savedBrowse,M.savedBrowseSource,M.savedBrowseRevision=job.rows,nil,source,A.historyRevision
         M.savedBrowsePriceRevision=A.PriceRevision()
-        M:Status(#job.rows.." saved variants (latest scan + 90-day history)."
+        M.savedBrowseDeferred=job.early and job or nil
+        M:Status(#job.rows..(job.early and " saved variants; latest prices ready, older history loading." or " saved variants (latest scan + 90-day history).")
             ..((job.unavailable or 0)>0 and (" "..job.unavailable.." item names unavailable; try an item link or ID.") or "")
             ..(A.ahOpen and " Click an item for current buyouts." or " Prices are saved observations; live checks need the auction house."))
     elseif job.phase=="names" then
@@ -371,6 +403,7 @@ end
 function A.RefreshSavedBrowsePrices()
     local M=A.Market
     if M.view~="savedCatalogue" or M.savedBrowse or M:Busy() or M.pending then return end
+    if M.savedBrowseDeferred and not A.HistoryPending() then return end
     local revision=A.PriceRevision()
     if M.savedBrowsePriceRevision==revision then return end
     local job=M.savedPriceJob
@@ -385,12 +418,13 @@ function A.SavedBrowsePriceWork(budget)
         M.savedPriceJob=nil;return
     end
     if M:Busy() or M.pending or A.Scanner:Busy() then return end
-    local cache=A.SavedMarketIndex()
-    if cache and not cache.ready or A.HistoryPending() then return end
+    if A.CurrentPricesPending() then return end
     while budget()do
         A.backgroundWorked=true
         local row=job.source[job.index]
         if not row then
+            local deferred=M.savedBrowseDeferred
+            if deferred and deferred.rows==job.source then deferred.rows,deferred.rebuildMatches=job.rows,true end
             M.rows,M.savedPriceJob,M.savedBrowsePriceRevision=job.rows,nil,job.revision
             M.savedBrowseRevision=A.historyRevision
             local f=A.suite

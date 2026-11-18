@@ -72,7 +72,7 @@ end
 function A.FirstAidWork(budget)
     local job=P.firstAidJob;if not job or not A.FirstAidVisible()then return end
     if job.state~=A.FeatureState() or job.revision~=revision()then P.firstAidJob=nil;return end
-    local market=A.SavedMarketIndex();if market and not market.ready or A.HistoryPending()then return end
+    local market=A.SavedMarketIndex();if market and not market.ready or A.CurrentPricesPending()then return end
     local slice=A.WorkBudget(4,1)
     while slice() and budget()do
         A.backgroundWorked=true

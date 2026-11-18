@@ -380,7 +380,7 @@ test('recipe key preparation keeps waiting while history makes progress beyond t
     local s=begin({{recipe={itemID=1,reagents={{id=2}}}}},'Crafting')
     for _=1,8 do A.HistoryWork(A.WorkBudget(10,100));T.tick(5)end
     eq(M.sequence,s);eq(#requests,0);check(A.HistoryPending())
-    check(A.listRefreshStatus.text:find('Loading saved',1,true))
+    check(A.listRefreshStatus.text:find('Older history:',1,true))
     while A.HistoryPending()do A.HistoryWork(A.WorkBudget(1000,100))end
     run();eq(#requests,1);eq(#requests[1],2)
 end)

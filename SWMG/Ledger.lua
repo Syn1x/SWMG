@@ -231,14 +231,14 @@ function A.RecordDEConversion(item, outputs)
     -- Allocate a known input cost by each output's share of current market value.
     -- With incomplete prices, leave all output costs unknown instead of inventing them.
     local prices, weights, total = A.MaterialQuotes(), {}, 0
-    local expected = A.Value(item, prices, A.db.priceCaps)
+    local expected = A.Value(item, prices, A.db.priceCaps,true)
     local actual, recordedOutputs, outputPrices = 0, {}, {}
     for id, quantity in pairs(outputs) do
         recordedOutputs[id] = quantity
         if not prices[id] or not prices[id].price then cost = nil else
             weights[id] = prices[id].price * quantity; total = total + weights[id]
             local price = A.ConservativePrice(id, prices[id].price)
-            if A.db.priceCaps[id] then price = math.min(price, A.db.priceCaps[id]) end
+            if price and A.db.priceCaps[id] then price = math.min(price, A.db.priceCaps[id]) end
             outputPrices[id] = price
         end
     end

@@ -146,7 +146,7 @@ function A.ShowDetails(row, offset)
         amount(row.haircut), A.ValueText(preciseMoney(row.buffer),"cost",row.buffer), rounding,
         A.MoneyText(row.net), row.savedEstimate and "Saved ask" or "Buyout", A.MoneyText(row.buyout,"cost"),
         A.ProfitText("Profit "..A.Money(row.profit),row.profit), A.ProfitText(string.format("(%.1f%%)",row.roi),row.roi)))
-    panel.note:SetText((row.source == "Classic estimate" and "Classic estimate; chances unverified on Forever. " or row.source .. "; observed/custom probabilities are estimates. ")
+    panel.note:SetText((row.historyPending and "Latest prices; history checks loading. " or "")..(row.source == "Classic estimate" and "Classic estimate; chances unverified on Forever. " or row.source .. "; observed/custom probabilities are estimates. ")
         .. (row.savedEstimate and "Saved estimate for ONE item; the starting ask may be a bid. Verify buyout, ownership and availability with View listings."
             or "Expected qty/value cover the auction. Net rounds down to copper."))
     panel:SetShown(f.deDetailsExpanded==true)

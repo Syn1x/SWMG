@@ -287,7 +287,7 @@ function A.WritWork(budget)
     local job=P.writJob;if not job or not A.WritsVisible()then return end
     if job.state~=A.FeatureState() or job.scope~=M.scope or job.revision~=revision(job.query)then P.writJob=nil;return end
     local market=A.SavedMarketIndex()
-    if market and not market.ready or A.HistoryPending()then return end
+    if market and not market.ready or A.CurrentPricesPending()then return end
     local slice=A.WorkBudget(32,1.5)
     while slice() and budget()do
         A.backgroundWorked=true

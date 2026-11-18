@@ -40,16 +40,19 @@ function A.AddPrice(prices, id, unitPrice, quantity)
     end
 end
 
-function A.Value(item, prices, caps)
+function A.Value(item, prices, caps, strictHistory)
     local yields, source = A.GetYields(item)
     if not yields then return nil, source end
-    local gross, breakdown = 0, {}
+    local gross, breakdown, historyPending = 0, {}, false
     for _, output in ipairs(yields) do
         local price = prices[output.id] and prices[output.id].price
         -- A cap can lower a fresh price; it never supplies an absent price.
         if not price or price <= 0 then return nil, "unpriced" end
         local marketPrice = price
-        if A.ConservativePrice then price = A.ConservativePrice(output.id, price) end
+        if A.ConservativePrice then
+            local pending;price,pending=A.ConservativePrice(output.id,price,not strictHistory)
+            historyPending=historyPending or pending
+        end
         if not price then return nil, "history-loading" end
         if caps and caps[output.id] then price = math.min(price, caps[output.id]) end
         gross = gross + output.expected * price
@@ -62,7 +65,7 @@ function A.Value(item, prices, caps)
             marketPrice = marketPrice, capped = price < marketPrice, chance = chance,
             average = chance and output.expected / chance or nil, value = output.expected * price}
     end
-    return gross, source, breakdown
+    return gross, source, breakdown, historyPending
 end
 
 function A.Evaluate(listing, prices, settings, caps, values)
@@ -75,11 +78,11 @@ function A.Evaluate(listing, prices, settings, caps, values)
             item.classID or 0, item.subclassID or 0, item.equipLoc or "", item.expansionID or 0}, ":")
         cached = values[token]
     end
-    local gross, source, breakdown
-    if cached then gross, source, breakdown = cached[1], cached[2], cached[3]
+    local gross, source, breakdown, historyPending
+    if cached then gross, source, breakdown, historyPending = cached[1], cached[2], cached[3], cached[4]
     else
-        gross, source, breakdown = A.Value(item, prices, caps)
-        if values then values[token] = {gross, source, breakdown} end
+        gross, source, breakdown, historyPending = A.Value(item, prices, caps)
+        if values then values[token] = {gross, source, breakdown, historyPending} end
     end
     if not gross then return nil, source end
     local grossTotal = gross * listing.quantity
@@ -90,7 +93,7 @@ function A.Evaluate(listing, prices, settings, caps, values)
     return {item = listing.item, key = listing.key, auctionID = listing.auctionID,
         quantity = listing.quantity, buyout = listing.buyout, gross = gross * listing.quantity,
         net = net, profit = profit, roi = profit / listing.buyout * 100,
-        source = source, breakdown = breakdown, seenAt = listing.seenAt, snapshotOnly = listing.snapshotOnly,
+        source = source, breakdown = breakdown, historyPending=historyPending, seenAt = listing.seenAt, snapshotOnly = listing.snapshotOnly,
         ownershipUnknown = listing.ownershipUnknown, savedEstimate = listing.savedEstimate, cut = settings.cut, haircut = settings.haircut,
         fee = grossTotal - afterFee, buffer = afterFee - unroundedNet, rounding = unroundedNet - net}
 end

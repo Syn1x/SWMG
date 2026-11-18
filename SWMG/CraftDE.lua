@@ -183,7 +183,7 @@ function P:CraftDEQuote(recipe, count, preparedItem)
             if s.price then prices[output.id] = {price = s.price, at = s.at, complete = s.complete, starting = s.starting, checked = s.checked, savedFallback=s.historical} end
         end
     end
-    local gross, source, breakdown = A.Value(item, prices, A.db.priceCaps)
+    local gross, source, breakdown, historyPending = A.Value(item, prices, A.db.priceCaps)
     if not gross then return nil, source == "history-loading" and "Preparing saved price history" or "Missing DE material prices" end
     for _, material in ipairs(q.materials) do
         local ok, reason = A.QualityPrice(material.key, material.priceAt, material.complete)
@@ -212,7 +212,8 @@ function P:CraftDEQuote(recipe, count, preparedItem)
     q.cost = math.ceil(q.cost)
     q.deProfit = q.deNet - q.cost
     q.deROI = q.cost > 0 and q.deProfit / q.cost * 100 or nil
-    q.status = q.historical and "Historical estimate; check live prices" or q.stale and "Older saved estimates" or q.partial and "Partial scan prices"
+    q.historyPending=historyPending
+    q.status = historyPending and "Latest prices; history checks loading" or q.historical and "Historical estimate; check live prices" or q.stale and "Older saved estimates" or q.partial and "Partial scan prices"
         or q.starting and "Saved starting asks; verify buyouts" or "Saved price estimate"
     return q
 end
@@ -321,7 +322,7 @@ function A.CraftDEWork(budget, preload)
         P.craftDEJob = nil; if A.CraftDEVisible() then A.RefreshProfessions() end; return
     end
     local _, pending = A.SavedMarketRows()
-    if pending or A.HistoryPending() then return end
+    if pending or A.CurrentPricesPending() then return end
     local slice = A.WorkBudget(128, 1)
     while slice() and budget() do
         A.backgroundWorked = true

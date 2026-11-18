@@ -187,7 +187,7 @@ function A.CraftCatalogueWork(budget, preload)
     if job.state ~= A.FeatureState() or job.revision ~= signature() or job.viewKey ~= viewKey(job.query) then
         A.craftCatalogueJob = nil; if A.CraftCatalogueVisible() then A.RefreshSuite() end; return
     end
-    if A.HistoryPending() then return end
+    if A.CurrentPricesPending() then return end
     if A.WithPriceExpiry(job,work,job,budget) and A.CraftCatalogueVisible() then A.RefreshSuite() end
 end
 function A.AppendCraftCatalogueTooltip(tooltip, row)

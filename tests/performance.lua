@@ -117,7 +117,7 @@ test('large history starts pending without a synchronous all-market tooltip or f
     local history, pending = A.PriceHistory(T.key(10001)); eq(#history, 0); check(pending)
     eq(A.archiveIndex.done, 0); check(A.LastAuctionPrice(T.key(10001)).pending)
     check(A.PriceStats(T.key(10001)).pending); check(not A.ConservativePrice(10001, 100))
-    local lines = A.AuctionTooltipLines({key = T.key(10001)}); check(lines[1][2]:find('Preparing', 1, true))
+    local lines = A.AuctionTooltipLines({key = T.key(10001)}); check(lines[1][2]:find('Loading', 1, true))
     A.BackgroundTick(); check(A.archiveIndex.done <= 1200 and not A.archiveIndex.ready)
     drain(); eq(A.LastAuctionPrice(T.key(10001)).unit.price, 101); eq(#A.PriceHistory(T.key(10001)), 1)
 end)

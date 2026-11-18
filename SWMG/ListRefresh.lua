@@ -214,6 +214,10 @@ function A.ListRefreshTick(s)
             local cache=A.SavedMarketIndex()
             local found
             if cache and cache.ready then found=cache.byItem[resolved.itemID..":"..(resolved.itemSuffix or 0)] end
+            if found==nil and (not cache or cache.ready) and not A.LivePricesPending() then
+                local recent,unclear=A.LiveItemKey(resolved.itemID,resolved.itemSuffix or 0)
+                if unclear then found=false else found=recent end
+            end
             local pending=cache and not cache.ready or found==nil and A.HistoryPending()
             if pending then
                 -- A large archive may take longer than thirty seconds to index.

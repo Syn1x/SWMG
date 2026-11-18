@@ -48,7 +48,7 @@ local function ensure()
         cache.liveSources, cache.liveSource, cache.liveCursor = sources, 1, nil
         cache.liveDone, cache.liveKeys, cache.liveRows, cache.ready = false, {}, {}, false
     end
-    cache.ready = cache.record > cache.target and cache.liveDone
+    cache.ready = cache.record > cache.target and cache.liveDone and cache.finishedTarget==cache.target
     return cache
 end
 function A.HistoryWork(budget)
@@ -57,7 +57,7 @@ function A.HistoryWork(budget)
     while budget() do
         A.backgroundWorked = true
         local record = cache.scans[cache.record]
-        if cache.record > cache.target or not record then
+        if not cache.liveDone then
             local source = cache.liveSources[cache.liveSource]
             if source then
                 local k,h = next(source.history, cache.liveCursor); cache.liveCursor = k
@@ -68,15 +68,18 @@ function A.HistoryWork(budget)
                     end end
                 else cache.liveSource,cache.liveCursor = cache.liveSource+1,nil end
             else
-                cache.liveDone, cache.ready = true, true
-                A.historyRevision = (A.historyRevision or 0) + 1
-                -- Scan/name filters prepared before this index finished must
-                -- get one chance to use its recovered labels.
-                A.itemNameRevision = (A.itemNameRevision or 0) + 1
-                if A.suite then A.suite.historyRows = nil end
-                A.deValuationDirty = true
-                return
+                cache.liveDone=true
+                A.marketEstimateRevision=(A.marketEstimateRevision or 0)+1
             end
+        elseif cache.record > cache.target or not record then
+            cache.finishedTarget,cache.ready=cache.target,true
+            A.historyRevision = (A.historyRevision or 0) + 1
+            -- Scan/name filters prepared before this index finished must
+            -- get one chance to use its recovered labels.
+            A.itemNameRevision = (A.itemNameRevision or 0) + 1
+            if A.suite then A.suite.historyRows = nil end
+            A.deValuationDirty = true
+            return
         else
         local row = not record.meta.historyRolled and A.ArchiveRow(record, "market", cache.row)
         if not row then cache.indexed, cache.record, cache.row = cache.record, cache.record + 1, 1
@@ -125,6 +128,25 @@ end
 function A.HistoryPending()
     local cache = index(); return cache and not cache.ready or false
 end
+-- Recent live checks are indexed before older scans. Current-price views
+-- need variant identity from these checks, but never the old chart series.
+function A.LivePricesPending()
+    local cache=index();return cache and not cache.liveDone or false
+end
+function A.LiveItemKey(itemID,suffix)
+    local cache=index();if not cache or not cache.liveDone then return nil,true end
+    local key=cache.liveKeys[itemID..":"..(suffix or 0)]
+    return key or nil,key==false
+end
+function A.RecentHistoryRow(token)
+    local cache=index();if not cache or not cache.liveDone then return end
+    local row,at
+    for _,source in ipairs(cache.liveSources)do
+        local h=source.history[token];local p=h and h.points and h.points[#h.points]
+        if p and p.at>=time()-A.HISTORY_SECONDS and (not at or p.at>=at)then row,at=h,p.at end
+    end
+    return row
+end
 -- Read existing worker counters only; painting status must not start or
 -- advance indexing, decode rows, or invalidate the lists it describes.
 function A.SavedPriceLoadingText()
@@ -134,13 +156,16 @@ function A.SavedPriceLoadingText()
         name,done,total,worker='market prices',cache.index-1,cache.count,'SavedMarketWork'
     elseif A.archiveIndex and not A.archiveIndex.ready then
         cache=A.archiveIndex
-        name,done,total,worker='price history',cache.done,cache.total,'HistoryWork'
+        name,done,total,worker='older history',cache.done,cache.total,'HistoryWork'
+        if not cache.liveDone then name='recent price checks' end
     else return end
     local failures=A.taskFailures
     if failures and failures.db==A.db and failures.scope==A.Market.scope and failures[worker] then
         return 'Saved price loading interrupted; see Settings > Runtime checks'
     end
+    if name=='recent price checks' then return 'Loading recent price checks...' end
     local percent=total>0 and math.min(99,math.floor(done/total*100)) or 0
+    if name=='older history' then return string.format('Latest prices ready | Older history: %d%%',percent) end
     return string.format('Loading saved %s: %d%% (%d / %d)',name,percent,math.min(done,total),total)
 end
 function A.HistoricalItemKey(itemID, suffix)

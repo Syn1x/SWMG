@@ -70,7 +70,7 @@ test('shared status shows local saved-price loading on every page without decodi
     while not A.SavedMarketIndex().ready do A.SavedMarketWork(A.WorkBudget(1000,100))end
     A.HistoryWork(A.WorkBudget(1000,100));local count=A.archiveIndex.done
     A.UpdateProgress(A.suite.progress)
-    check(A.suite.progress.text:GetText():find('Loading saved price history: 25%',1,true))
+    check(A.suite.progress.text:GetText():find('Latest prices ready | Older history: '..math.floor(count/4000*100)..'%',1,true))
     eq(A.archiveIndex.done,count);eq(#T.calls(),0)
     drain();A.UpdateProgress(A.suite.progress);eq(A.suite.progress.text:GetText(),'Market updated')
 end)

@@ -1,7 +1,7 @@
 local _, A = ...
 -- DE analysis is on demand. A slow or cold DE catalogue must never hold up
 -- the regular crafting/history warmup after a market scan.
-local stages={"Scan","Crafting","History","VendorFlips","Deals","Home"}
+local stages={"Scan","Crafting","VendorFlips","Deals","Home","History"}
 local function visible(tab)
     return A.FrameVisible(A.suite) and A.suite.tab==tab
 end
@@ -87,7 +87,7 @@ function A.TabPreloadWork(sharedBudget)
     end
     if A.Scanner:Busy() or A.Market:Busy() or A.Market.pending or A.Mailbox.job
         or InCombatLockdown and InCombatLockdown() then return end
-    if A.loadJob or A.HistoryPending() or A.savedMarketIndex and not A.savedMarketIndex.ready then return end
+    if A.loadJob or A.CurrentPricesPending() or A.savedMarketIndex and not A.savedMarketIndex.ready then return end
     if not sharedBudget() then return end
     local started=A.Milliseconds()
     local slice=A.WorkBudget(128,.5)

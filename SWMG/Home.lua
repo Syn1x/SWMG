@@ -9,7 +9,7 @@ local function top(rows, row)
     if #rows>3 then rows[4]=nil end
 end
 function A.HomeData()
-    A.HistoryPending()
+    A.CurrentPricesPending()
     local state, sig = A.FeatureState(), signature()
     if A.homeCache and A.homeCache.state==state and A.homeCache.signature==sig then return A.homeCache end
     if not A.homeJob or A.homeJob.state~=state or A.homeJob.signature~=sig then
@@ -35,7 +35,7 @@ end
 function A.HomeWork(budget)
     local job=A.homeJob;if not job then return end
     if A.FeatureState()~=job.state or signature()~=job.signature then A.homeJob=nil;return end
-    if A.HistoryPending() or A.loadJob then return end
+    if A.CurrentPricesPending() or A.loadJob then return end
     local m=job.model
     while budget() do
         A.backgroundWorked=true
