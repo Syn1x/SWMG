@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.168-alpha
+
+- Place required Skill and Favor cost side by side on the Merchant's Favor recipe-learning list. Label the unlock cost explicitly in Favor, retain material cost and estimated profit, and keep column sorting aligned with the new order.
+
 ## 0.9.167-alpha
 
 - Load the latest market catalogue and recent live price checks first. Crafting, Craft -> DE, First Aid, DE, Merchant's Favor, vendor bargains, Home and tooltips can use those prices while older history is still indexing.

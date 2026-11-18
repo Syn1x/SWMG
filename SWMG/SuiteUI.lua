@@ -928,9 +928,10 @@ function A.RefreshSuite()
                 values[4] = A.ProfitText(extra, r.profit)
                 values[5] = A.RecipeDiscovery() and ((r.learnStarting and "From " or "")..A.MoneyText(r.learnCost,"cost","Unknown")) or A.ProfitText(status, r.roi)
                 if A.FavorRecipeView() then
-                    values[2]=A.ValueText(r.favorCost,"cost",true)
-                    values[4]=r.profit and A.ProfitText(money(r.profit),r.profit) or A.WarningText("--")
-                    values[5]=A.ValueText(r.favorSkill,r.favorReady and "positive" or "warning",true)
+                    values[2]=A.ValueText(r.favorSkill,r.favorReady and "positive" or "warning",true)
+                    values[3]=A.ValueText(r.favorCost.." Favor","cost",true)
+                    values[4]=A.ValueText(money(r.cost),"cost",r.cost)
+                    values[5]=r.profit and A.ProfitText(money(r.profit),r.profit) or A.WarningText("--")
                 end
             end
             if f.tab == "Scan" and not r.checked then values[3] = r.browsePrice and ("From " .. money(r.browsePrice)) or "--" end

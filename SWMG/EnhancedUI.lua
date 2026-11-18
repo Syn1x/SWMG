@@ -221,7 +221,7 @@ function A.FeatureTabData(tab)
         local empty = discovery and A.Profession:DiscoveryEmpty(summary,preparing) or A.CraftingEmptyText(summary,preparing)
         if A.CraftNeedsImport(summary,preparing) then empty=A.CraftImportHelp() end
         if M.sequence and M.sequence.crafting then empty="Refreshing recipe prices...\nResults update when the price checks finish." end
-        if A.FavorRecipeView() then return rows,{"Recipe to learn","Favor","Mat. cost","Est. profit","Skill"},empty end
+        if A.FavorRecipeView() then return rows,{"Recipe to learn","Skill","Favor cost","Mat. cost","Est. profit"},empty end
         return rows, {discovery and "Recipe to learn" or "Recipe / crafter", "Yield", "Mat. cost", "Est. profit", discovery and "Recipe cost" or "Return"}, empty
     elseif tab == "Ledger" then
         local rows, query = {}, (state.filters.ledger or ""):lower()
@@ -539,7 +539,7 @@ function A.BuildEnhancedUI(f, columns)
             local fifth = {Materials = "price", Selling = "commodity", ["My Auctions"] = "check", Deals = "rule", Crafting = "status",
                 Workbench = "status", Performance = "status", VendorFlips="status"}
             local fields = {"name", "quantity", f.tab == "Crafting" and "cost" or "price", fourth[f.tab] or "price", fifth[f.tab] or "seen"}
-            if f.tab=="Crafting" and A.FavorRecipeView() then fields={"name","favorCost","cost","profit","favorSkill"} end
+            if f.tab=="Crafting" and A.FavorRecipeView() then fields={"name","favorSkill","favorCost","cost","profit"} end
             if f.tab=="Deals" and A.DealMode()=="Vendor bargains" then fields={"name","supply","price","vendor","profit"} end
             if f.tab=="My Auctions" then fields[6]="itemsAhead" end
             if fields[index] then A.ToggleTableSort(f.tab, fields[index]) end
