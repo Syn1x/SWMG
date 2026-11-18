@@ -1065,13 +1065,21 @@ end
 function A.RenderHistoryChart()
     local v = A.suite.itemView
     if not v.item then return end
+    local points, pending
     if v.autoBasis and not A.HistoryPending() then
         v.autoBasis = nil
-        local unit, found = A.PriceHistory(v.item.key, nil, "unit", true), false
-        for _, p in ipairs(unit) do if priced(p) then found = true; break end end
-        if not found and #A.PriceHistory(v.item.key, nil, "starting", true) > 0 then v.basis = "starting" end
+        local series = A.PriceHistory(v.item.key, nil, "unit", true)
+        local havePrice = false
+        for _, point in ipairs(series) do
+            if priced(point) then havePrice = true; break end
+        end
+        if not havePrice then
+            local starting = A.PriceHistory(v.item.key, nil, "starting", true)
+            if #starting > 0 then v.basis, series = "starting", starting end
+        end
+        if not v.seconds and v.includePartial then points = series end
     end
-    local points, pending = A.PriceHistory(v.item.key, v.seconds, v.basis, v.includePartial)
+    if not points then points, pending = A.PriceHistory(v.item.key, v.seconds, v.basis, v.includePartial) end
     v.points = points
     v.title:SetText("Price history: " .. A.ItemLabel(v.item))
     v.caption:SetText("Variant " .. A.Key(v.item.key) .. " | Saved market observations | 90-day history | Asking prices")
@@ -1150,10 +1158,7 @@ function A.ShowPriceHistory(row, de)
     v.item = {key = M.CopyKey(row.key), name = row.name or (row.item and row.item.name), link = row.link or (row.item and row.item.link)}
     local preferred=A.ViewChoice("historyBasis")
     v.offset,v.basis=0,preferred or "unit";v.includePartial=A.ViewChoice("historyPartial",true)
-    v.autoBasis = not preferred and A.HistoryPending()
-    local unit = A.PriceHistory(row.key, nil, "unit", true)
-    local found = false; for _, p in ipairs(unit) do if priced(p) then found = true; break end end
-    if not preferred and not found and #A.PriceHistory(row.key, nil, "starting", true) > 0 then v.basis = "starting" end
+    v.autoBasis = not preferred
     v.de:SetShown(de == true); showHistoryBody("item"); A.RenderHistoryChart()
 end
 function A.LayoutHistoryRows()

@@ -249,45 +249,34 @@ function S:BrowseEvent()
     local results = AH.GetBrowseResults()
     local complete = AH.HasFullBrowseResults()
     run.marketCount = #results
-    if complete then
-        run.waiting = nil
-        run.phase, run.classifyIndex = "classify", 1
-        run.browse, run.materialQueue, run.gearQueue = {}, {}, {}
-        run.classifyRetry, run.seenKeys = {}, {}
-        for i = #run.catalogue, 1, -1 do run.catalogue[i] = nil end
-        -- Copy keys: the game mutates its shared result tables on subsequent queries.
-        for _, row in ipairs(results) do
-            local k = row.itemKey
-            run.browse[#run.browse + 1] = {
-                key = {itemID = k.itemID, itemLevel = k.itemLevel or 0,
-                    itemSuffix = k.itemSuffix or 0, battlePetSpeciesID = k.battlePetSpeciesID or 0},
-                link = row.appearanceLink,
-            }
-            local entry = run.browse[#run.browse]
-            local saved = {key = entry.key, link = entry.link, name = A.CachedItemName(entry.key, entry.link),
-                quantity = row.totalQuantity, browsePrice = row.minPrice, seen = time(), checked = false}
-            run.catalogue[#run.catalogue + 1] = saved
-            run.marketByKey[A.Key(k)] = saved
-        end
-        -- Bulk records already carry links, quality and quantities. Loading the
-        -- entire browse metadata cache first delays the request and can mark
-        -- thousands of unrelated catalogue rows as skipped.
-        if run.method == "summary" or run.useBulk and #results==0 then
-            run.method="summary"
-            run.phase,run.browse,run.classifyRetry = "summary",nil,nil
-            report(string.format("Market catalogue received: %d variants. Saving starting prices and quantities...",#results));return
-        elseif run.useBulk and #results>0 then run.phase="prepare_bulk" end
-        report(string.format("Market index complete: %d item variants. %s", #results,
-            run.phase=="prepare_bulk" and "Preparing bulk snapshot..." or "Loading item details..."))
-        return
+    local summary = run.method == "summary" or run.useBulk and #results == 0
+    local first = complete and 1 or #run.catalogue + 1
+    local observedAt = time()
+    -- The final response is authoritative and can reorder or remove items.
+    -- Copy it into the archive-owned array before the client reuses its keys.
+    for i = first, #results do
+        local row = results[i]
+        local key = A.Market.CopyKey(row.itemKey)
+        local saved = {key = key, link = row.appearanceLink, name = A.CachedItemName(key, row.appearanceLink),
+            quantity = row.totalQuantity, browsePrice = row.minPrice, seen = observedAt, checked = false}
+        run.catalogue[i] = saved
+        if complete and not summary then run.marketByKey[A.Key(key)] = saved end
     end
-    -- Preserve catalogue pages already received if this scan is interrupted.
-    for i = #run.catalogue + 1, #results do
-        local row, k = results[i], results[i].itemKey
-        run.catalogue[#run.catalogue + 1] = {key = {itemID = k.itemID, itemLevel = k.itemLevel or 0,
-            itemSuffix = k.itemSuffix or 0, battlePetSpeciesID = k.battlePetSpeciesID or 0},
-            name = A.CachedItemName(k, row.appearanceLink), link = row.appearanceLink,
-            quantity = row.totalQuantity, browsePrice = row.minPrice, seen = time(), checked = false}
+    if complete then
+        for i = #run.catalogue, #results + 1, -1 do run.catalogue[i] = nil end
+        run.waiting = nil
+        if summary then
+            run.method, run.phase = "summary", "summary"
+            report(string.format("Market catalogue received: %d variants. Saving starting prices and quantities...", #results))
+            return
+        end
+        run.browse = run.catalogue
+        run.classifyIndex, run.materialQueue, run.gearQueue = 1, {}, {}
+        run.classifyRetry, run.seenKeys = {}, {}
+        run.phase = run.useBulk and "prepare_bulk" or "classify"
+        report(string.format("Market index complete: %d item variants. %s", #results,
+            run.useBulk and "Preparing bulk snapshot..." or "Loading item details..."))
+        return
     end
     if #results <= run.lastCount then run.noProgress = run.noProgress + 1 else run.noProgress = 0 end
     if run.noProgress >= 3 then self:Stop("Browse pagination stopped making progress"); return end

@@ -312,7 +312,7 @@ function P:ValidateGroup(row, quantity, price)
     if price < g.minimum or price > g.maximum then return false, "Price is outside the group's minimum / maximum." end
     local stock = self:Stock(row.key, false, false)
     -- Keep stock uses live bags; stale bank/mail snapshots cannot authorize a sale.
-    local bags = A.BagSnapshot().counts[A.Key(row.key)] or 0
+    local bags = A.BagSnapshot(false, true).counts[A.Key(row.key)] or 0
     if bags - quantity < g.keep then return false, "This would use the group's keep-in-bags stock." end
     local inv = A.db.inventory and A.db.inventory[A.Market.scope]
     if not inv or not inv.auctions or time() - inv.auctions.at > 60 then return false, "Refresh your auctions before applying this group's posting cap." end

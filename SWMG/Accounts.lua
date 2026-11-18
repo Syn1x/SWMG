@@ -51,25 +51,30 @@ function A.AccountReport(days,selection)
         A.accountJob={days=days,selection=selection,signature=sig,result=result,source=1,index=1}
     end
 end
+local reportSorts = {
+    {"ledgerRows", function(a, b) return a.seen > b.seen end},
+    {"salesRows", function(a, b)
+        if a.profit ~= b.profit then return a.profit > b.profit end
+        return a.groupKey < b.groupKey
+    end},
+    {"saleHistoryRows", function(a, b)
+        if a.seen ~= b.seen then return a.seen > b.seen end
+        if a.accountScope ~= b.accountScope then return a.accountScope < b.accountScope end
+        return (a.entry.id or 0) > (b.entry.id or 0)
+    end},
+}
 function A.AccountWork(budget)
     local job=A.accountJob;if not job then return end
     if job.signature~=fingerprint(A.AccountCharacters(job.selection))then
         A.accountJob=nil;A.AccountReport(job.days,job.selection);return
     end
-    while budget()do
+    while not job.sortIndex and budget() do
         A.backgroundWorked=true
         local source=job.result.characters[job.source]
         if not source then
             A.FinishProfitReport(job.result.totals)
-            table.sort(job.result.ledgerRows or {},function(a,b)return a.seen>b.seen end)
-            table.sort(job.result.salesRows or {},function(a,b)return a.profit>b.profit or a.profit==b.profit and a.groupKey<b.groupKey end)
-            table.sort(job.result.saleHistoryRows,function(a,b)
-                if a.seen~=b.seen then return a.seen>b.seen end
-                if a.accountScope~=b.accountScope then return a.accountScope<b.accountScope end
-                return (a.entry.id or 0)>(b.entry.id or 0)
-            end)
-            job.result.salesGroups=nil
-            A.accountCache,A.accountJob=job.result,nil;return
+            job.sortIndex = 1
+            break
         end
         local e=(source.state.ledger or {})[job.index]
         if e then
@@ -83,6 +88,23 @@ function A.AccountWork(budget)
                 job.result.transactions[#job.result.transactions+1]={scope=source.scope,name=source.name,market=source.market,entry=saved}
             end
         else A.FinishProfitReport(source.result);job.source,job.index=job.source+1,1 end
+    end
+    while job.sortIndex do
+        local spec = reportSorts[job.sortIndex]
+        if not spec then
+            job.result.salesGroups = nil
+            A.accountCache, A.accountJob = job.result, nil
+            return
+        end
+        local field, before = spec[1], spec[2]
+        local rows = job.result[field]
+        if rows and #rows > 1 then
+            job.rows = job.rows or rows
+            A.backgroundWorked = true
+            if not A.PreloadSort(job, budget, before) then return end
+            job.result[field], job.rows = job.rows, nil
+        end
+        job.sortIndex = job.sortIndex + 1
     end
 end
 local function csv(value,numeric)

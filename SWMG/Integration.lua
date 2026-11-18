@@ -417,10 +417,16 @@ local function paintProgress(bar)
         elseif layout then segment.texture:Hide() end
     end
     bar.faPaintValue,bar.faPaintWidth,bar.faPaintHeight=value,width,height
+    bar.faPaintAnimated,bar.faPaintAlpha=animated,alpha
 end
 function A.SetProgressValue(bar,value)
-    bar.faProgressValue=math.max(0,math.min(1,value or 0))
-    bar:SetValue(bar.faProgressValue);paintProgress(bar)
+    value = math.max(0, math.min(1, value or 0))
+    -- Resize/show and the animation timer paint independently of status text.
+    if bar.faProgressValue == value and bar.faPaintAnimated == A.Option("glow")
+        and bar.faPaintAlpha == .60 * A.Option("glowBrightness") then return end
+    bar.faProgressValue = value
+    bar:SetValue(value)
+    paintProgress(bar)
 end
 function A.CreateProgress(parent, x, y, width)
     local bar = CreateFrame("StatusBar", nil, parent)
@@ -498,7 +504,7 @@ function A.UpdateProgress(bar)
     end
     -- A full-width status strip avoids repeated fill/reset cycles when
     -- totals are unknown or the scan changes phase. Text carries progress.
-    A.SetProgressValue(bar,1);bar.text:SetText(text)
+    A.SetProgressValue(bar,1);A.UpdateText(bar.text,text)
 end
 function A.LayoutSuite()
     local f, host = A.suite, A.suiteHost

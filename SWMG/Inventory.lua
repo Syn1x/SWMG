@@ -1,5 +1,5 @@
 local _, A = ...
-function A.BagSnapshot(bank)
+function A.BagSnapshot(bank, countsOnly)
     local snapshot = {counts = {}, items = {}, at = time()}
     if not C_Container or not C_Container.GetContainerNumSlots then return snapshot end
     local bags = {}
@@ -11,14 +11,15 @@ function A.BagSnapshot(bank)
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if info and info.itemID then
-                local key = A.KeyForLink(info.hyperlink or info.itemID)
+                local key
                 if ItemLocation and C_AuctionHouse.GetItemKeyFromItem then
                     local ok, actual = pcall(C_AuctionHouse.GetItemKeyFromItem, ItemLocation:CreateFromBagAndSlot(bag, slot))
                     if ok and actual then key = actual end
                 end
+                key = key or A.KeyForLink(info.hyperlink or info.itemID)
                 local k = A.Key(key)
                 snapshot.counts[k] = (snapshot.counts[k] or 0) + (info.stackCount or 1)
-                if not snapshot.items[k] then
+                if not countsOnly and not snapshot.items[k] then
                     local item = A.ReadItem(info.hyperlink, info.itemID)
                     if item then item.key = A.Market.CopyKey(key) end
                     snapshot.items[k] = item
@@ -28,13 +29,13 @@ function A.BagSnapshot(bank)
     end
     return snapshot
 end
-function A.CaptureInventory(bank)
+function A.CaptureInventory(bank, countsOnly)
     if not A.db or not A.Market.scope then return end
     A.db.inventory = A.db.inventory or {}
     local scope = A.Market.scope
     local saved = A.db.inventory[scope] or {interface = select(4, GetBuildInfo())}
     A.db.inventory[scope] = saved
-    local snapshot = A.BagSnapshot(bank)
+    local snapshot = A.BagSnapshot(bank, countsOnly)
     -- Persist compact counts; the transient item metadata is for DE correlation.
     saved[bank and "bank" or "bags"] = {counts = snapshot.counts, at = snapshot.at}
     if not bank and A.SyncCraftMaterialInventory then A.SyncCraftMaterialInventory(snapshot.counts) end
@@ -115,7 +116,7 @@ function A.TryFinishLearning()
     if GetTime() - run.started > 20 then A.learningRun = nil; return end
     if not run.success or not run.closed or not run.outputs or not next(run.outputs) then return end
     for slot in pairs(run.slots) do if not run.cleared[slot] then A.learningRun = nil; return end end
-    local after, selected, removed = A.BagSnapshot(), nil, 0
+    local after, selected, removed = A.BagSnapshot(false, true), nil, 0
     for k, count in pairs(run.before.counts) do
         local difference = count - (after.counts[k] or 0)
         if difference > 0 then

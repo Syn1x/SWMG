@@ -13,6 +13,12 @@ function A.EncodeSavedData(db)
     end
     local function put(text)
         total=total+#text;assert(total<=MAX_BYTES,"Saved database is too large")
+        if size + #text <= CHUNK then
+            if #text > 0 then parts[#parts + 1] = text end
+            size = size + #text
+            if size == CHUNK then flush() end
+            return
+        end
         local from=1
         while from<=#text do
             local amount=math.min(CHUNK-size,#text-from+1)

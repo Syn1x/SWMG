@@ -106,3 +106,14 @@ test("decompressed block cache evicts old entries within its fixed block limit",
     A.Deflate.DecompressZlib=inflate
 end)
 T.reset()
+
+test("short unit-price charts do not unpack checked rows outside the requested dates", function()
+    reset()
+    prepare({compressed(1,time()-14*86400,100,true), compressed(2,time()-5*86400,200,true)})
+    local reader, reads = A.ArchiveRow, 0
+    A.ArchiveRow = function(...) reads = reads + 1; return reader(...) end
+    local ok, points = pcall(A.PriceHistory,T.key(1),7*86400,"unit",true)
+    A.ArchiveRow = reader
+    check(ok); eq(reads,1); eq(#points,1); eq(points[1].price,200)
+end)
+T.reset()

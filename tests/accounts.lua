@@ -182,3 +182,24 @@ test('account and repost pages render without auction requests and hide the norm
     A.suite.profitLoss.scope.scripts.OnClick();T.choose('Current market');drain();A.RefreshSuite();eq(A.suite.profitLoss.accountSelection,'market')
 end)
 M.scope=primary
+
+test("account report final sorting yields and discards obsolete mid-sort results", function()
+    reset()
+    for i=1,160 do record('Sale',i,2*i) end
+    A.AccountReport(30,'all')
+    for i=1,500 do
+        A.AccountWork(A.WorkBudget(1,100))
+        if A.accountJob and A.accountJob.sortIndex then break end
+    end
+    check(A.accountJob and A.accountJob.sortIndex)
+    A.AccountWork(A.WorkBudget(1,100))
+    check(not A.accountCache)
+    record('Sale',100,200)
+    drain()
+    local result=report()
+    eq(#result.transactions,161)
+    for i=2,#result.saleHistoryRows do
+        check(result.saleHistoryRows[i-1].entry.id > result.saleHistoryRows[i].entry.id)
+    end
+end)
+reset()

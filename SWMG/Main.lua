@@ -239,20 +239,20 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
         A.UseLatestMarketScan()
         A.RefreshCraftingSkills()
         A.Profession:QueueKnownRecipes()
-        A.CaptureInventory(false)
+        A.CaptureInventory(false, true)
         A.InstallTooltips()
         A.RegisterSkin()
     elseif event == "PLAYER_LOGOUT" then
         A.SaveWindowGeometry(A.auctionFloat); A.SaveWindowGeometry(A.professionHost)
-        A.Scanner:Stop("Logout / reload"); A.CaptureInventory(false); A.PrunePriceHistory(true)
+        A.Scanner:Stop("Logout / reload"); A.CaptureInventory(false, true); A.PrunePriceHistory(true)
         A.PersistSavedData()
     elseif event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then A.RelayoutWindows()
     elseif event == "BAG_UPDATE_DELAYED" then
-        A.CaptureInventory(false); if A.bankOpen then A.CaptureInventory(true) end
+        A.CaptureInventory(false, true); if A.bankOpen then A.CaptureInventory(true, true) end
         if A.ahOpen then A.Market.bagsDirty,A.Market.bagRefreshAt = true,nil end
-    elseif event == "BANKFRAME_OPENED" then A.bankOpen = true; A.CaptureInventory(true)
+    elseif event == "BANKFRAME_OPENED" then A.bankOpen = true; A.CaptureInventory(true, true)
     elseif event == "BANKFRAME_CLOSED" then A.bankOpen = false
-    elseif event == "PLAYERBANKSLOTS_CHANGED" and A.bankOpen then A.CaptureInventory(true)
+    elseif event == "PLAYERBANKSLOTS_CHANGED" and A.bankOpen then A.CaptureInventory(true, true)
     elseif event == "MAIL_SHOW" then
         A.Profession:CaptureMail(); A.Mailbox.status, A.Mailbox.summary, A.Mailbox.complete = nil, nil, false
         A.Mailbox:Read(); A.AttachMailbox()
@@ -269,7 +269,7 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
         A.Scanner:InstallHooks()
         A.Market:InstallHooks()
         A.AttachAuctionButton()
-        A.CaptureInventory(false)
+        A.CaptureInventory(false, true)
         A.InstallTooltips()
         A.RelayoutWindows()
         -- Reopen the existing pop-out on a new AH visit. Keeping this here

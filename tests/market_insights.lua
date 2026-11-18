@@ -170,3 +170,16 @@ test('large live price histories yield and cache bounded chart data without repe
     eq(r.samples,0);eq(#M.history[A.Key(T.key(101))].points,2000);eq(finish(),r);check(not A.insightJob);eq(#T.calls(),0)
 end)
 reset()
+
+test("price and stock charts share a single archive row read per observation", function()
+    reset()
+    scan(20,1000,{price=100})
+    scan(30,100,{price=200})
+    while A.HistoryPending() do A.HistoryWork(A.WorkBudget(500,100)) end
+    local reader, reads = A.ArchiveRow, 0
+    A.ArchiveRow = function(...) reads = reads + 1; return reader(...) end
+    local ok, result = pcall(finish)
+    A.ArchiveRow = reader
+    check(ok); eq(reads,2); eq(result.samples,2); eq(result.change,10); eq(result.lastPrice,200)
+end)
+reset()

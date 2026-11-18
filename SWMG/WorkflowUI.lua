@@ -182,7 +182,7 @@ function A.BuildWorkflowUI(f)
     local function filter() A.FeatureState().filters.workbench = f.workbenchQuery:GetText(); f.selected, f.offset = nil, 0; A.RefreshSuite() end
     f.workbenchQuery:SetScript("OnEnterPressed", function(self) self:ClearFocus(); filter() end)
     button(p, "Filter bags", 635, -127, 115, filter)
-    button(p, "Refresh bags", 770, -127, 140, function() A.CaptureInventory(false); f.selected = nil; A.RefreshSuite() end)
+    button(p, "Refresh bags", 770, -127, 140, function() A.CaptureInventory(false, true); f.selected = nil; A.RefreshSuite() end)
     f.workbenchProtect = button(p, "Keep / protect item", 20, -557, 180, function()
         if f.selected then A.SetProtected(f.selected.key, not A.IsProtected(f.selected.key)); A.RefreshSuite() end
     end)

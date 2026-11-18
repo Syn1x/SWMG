@@ -3,8 +3,8 @@ local _, A = ...
 A.Defaults = {minProfit = 2500, minROI = 10, haircut = 10, cut = 5, maxBuyout = 0}
 
 function A.Key(key)
-    return table.concat({key.itemID or 0, key.itemLevel or 0,
-        key.itemSuffix or 0, key.battlePetSpeciesID or 0}, ":")
+    return (key.itemID or 0) .. ":" .. (key.itemLevel or 0) .. ":" ..
+        (key.itemSuffix or 0) .. ":" .. (key.battlePetSpeciesID or 0)
 end
 
 function A.ReadItem(link, id, deferRequest)

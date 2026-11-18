@@ -26,7 +26,7 @@ function P:Craft(entry)
         fn, id = (C_TradeSkillUI or {}).CraftRecipe, r.spellID or r.id
     end
     if type(fn) ~= "function" then return false, "Crafting is unavailable in this client." end
-    local snapshot = A.BagSnapshot(); local required = {}
+    local snapshot = A.BagSnapshot(false, true); local required = {}
     for _, mat in ipairs(r.reagents) do
         local k = A.Key(A.KeyForLink(mat.id)); required[k] = (required[k] or 0) + mat.quantity
     end
@@ -53,7 +53,7 @@ function P:ObserveCraft(id)
     end
     local required = {}
     for _, mat in ipairs(r.reagents) do local k = A.Key(A.KeyForLink(mat.id)); required[k] = (required[k] or 0) + mat.quantity end
-    local snapshot=A.BagSnapshot()
+    local snapshot=A.BagSnapshot(false, true)
     self.craftRun = {recipe = r, before = snapshot, required = required, started = GetTime(), began = true,
         reservationWatch=A.TrackCraftReservation(r,snapshot)}
 end
@@ -61,7 +61,7 @@ function P:TransactionTick()
     local run = self.craftRun; if not run then return end
     if GetTime() - run.started > 45 then self.craftRun = nil; self.status = "Craft tracking timed out; no cost or queue change was inferred."; return end
     if not run.confirmed or not run.bagChanged then return end
-    local after, r = A.BagSnapshot(), run.recipe
+    local after, r = A.BagSnapshot(false, true), run.recipe
     A.ReconcileCraftReservations(run,after.counts)
     local outputKey = A.Key(r.key)
     local quantity = (after.counts[outputKey] or 0) - (run.before.counts[outputKey] or 0)

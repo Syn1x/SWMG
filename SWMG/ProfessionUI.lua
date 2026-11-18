@@ -276,7 +276,7 @@ function P:SelectPage(page)
     A.RememberProfessionPlace()
     v.page, v.offset, v.selected, v.queryText = page or "Recipes", 0, nil, ""
     v.crateFillID=nil
-    if (v.page=="Writs" or v.page=="Crates") and not (A.db.inventory and A.db.inventory[A.Market.scope] and A.db.inventory[A.Market.scope].bags)then A.CaptureInventory(false)end
+    if (v.page=="Writs" or v.page=="Crates") and not (A.db.inventory and A.db.inventory[A.Market.scope] and A.db.inventory[A.Market.scope].bags)then A.CaptureInventory(false, true)end
     v.mode=A.ViewChoice("recipeMode","All");v.craftDEMode=A.ViewChoice("craftDEAccess","All recipes")
     v.personalSales=A.ViewChoice("salesView",false)
     if v.page=="Craft -> DE" then v.queryText=self:CraftDESearch() end
@@ -554,7 +554,7 @@ function P:Actions(v)
     if page == "Transfers" then return {
         action("Retrieve bank stack", function() saved(self:RetrieveStack(row)) end),
         action("Attach bag stack", function() local who = v.fields[1]:GetText(); self:State().mailRecipient = who; saved(self:PrepareMail(row, who)) end),
-        action("Refresh inventory", function() A.CaptureInventory(false); if A.bankOpen then A.CaptureInventory(true) end; self:CaptureMail(); self:Changed(); A.RefreshProfessions() end)} end
+        action("Refresh inventory", function() A.CaptureInventory(false, true); if A.bankOpen then A.CaptureInventory(true, true) end; self:CaptureMail(); self:Changed(); A.RefreshProfessions() end)} end
     if page == "Services" then return {
         action(A.ActionText.recalculate, function() A.RefreshProfessions() end),
         action("Record completed service", function() saved(self:RecordService(r, v.fields[3]:GetText():lower() == "yes", coins(v, 1), coins(v, 2), coins(v, 4))) end)} end

@@ -90,6 +90,19 @@ function A.DrawMiniHistory(plot, key)
         else previous = nil end
     end
 end
+local function updateItemComparison(pane, row)
+    local compare = row.key.itemID > 0 and A.CompareItem(row)
+    if compare and not compare.loading then
+        pane.summary:SetText("AH net / item: " .. A.MoneyText(compare.ah) .. (compare.de and ("\nDE net: "..A.MoneyText(compare.de)) or "") .. "\nVendor: " .. A.MoneyText(compare.vendor))
+        local stats = compare.stats
+        pane.stats:SetText("7d median: " .. A.MoneyText(stats.median7) .. " | 30d: " .. A.MoneyText(stats.median30)
+            .. "\n" .. stats.days .. " observed days | " .. A.PriceAge(stats.at) .. (stats.spike and " | Unusual price" or ""))
+        local samples = A.LearningStats(compare.item).count
+        pane.context:SetText("Tracked stock: "..A.InventoryCount(row.key,A.Option("includeAlts")).." in bags / bank"
+            ..(compare.de and ("\n"..(compare.source or "DE estimate").." | "..samples.." recorded DEs\nMaterial prices: "..A.PriceAge(compare.materialAt)) or "")
+            .."\nEstimates exclude lost deposits.")
+    else pane.summary:SetText(A.WarningText("Item prices unavailable")); pane.stats:SetText(""); pane.context:SetText("") end
+end
 function A.RefreshItemPane(row)
     local f = A.suite
     if not f or not f.itemPane then return end
@@ -112,21 +125,15 @@ function A.RefreshItemPane(row)
         pane.stats:SetText(""); pane.context:SetText(""); A.RefreshMarketPane(nil,pane); return
     end
     pane.title:SetText(f.tab == "Ledger" and A.LedgerLabel(row) or A.ItemLabel(row))
-    local compare = row.key.itemID > 0 and A.CompareItem(row)
-    if compare and not compare.loading then
-        pane.summary:SetText("AH net / item: " .. A.MoneyText(compare.ah) .. (compare.de and ("\nDE net: "..A.MoneyText(compare.de)) or "") .. "\nVendor: " .. A.MoneyText(compare.vendor))
-        local stats = compare.stats
-        pane.stats:SetText("7d median: " .. A.MoneyText(stats.median7) .. " | 30d: " .. A.MoneyText(stats.median30)
-            .. "\n" .. stats.days .. " observed days | " .. A.PriceAge(stats.at) .. (stats.spike and " | Unusual price" or ""))
-        local samples = A.LearningStats(compare.item).count
-        pane.context:SetText("Tracked stock: "..A.InventoryCount(row.key,A.Option("includeAlts")).." in bags / bank"
-            ..(compare.de and ("\n"..(compare.source or "DE estimate").." | "..samples.." recorded DEs\nMaterial prices: "..A.PriceAge(compare.materialAt)) or "")
-            .."\nEstimates exclude lost deposits.")
-    else pane.summary:SetText(A.WarningText("Item prices unavailable")); pane.stats:SetText(""); pane.context:SetText("") end
+    -- Recipe summaries below already contain all displayed valuation fields.
+    if not row.recipe then updateItemComparison(pane, row) end
     if f.tab == "Selling" and M.sellResult and A.Key(M.sellResult.key) == A.Key(row.key) then
         local lines = {"Competing listings (unit price x available):"}
         for _, listing in ipairs(M.sellResult.rows) do
-            if (listing.available or 0) > 0 and #lines < 5 then lines[#lines + 1] = A.MoneyText(listing.price) .. "  x " .. listing.available end
+            if (listing.available or 0) > 0 then
+                lines[#lines + 1] = A.MoneyText(listing.price) .. "  x " .. listing.available
+                if #lines == 5 then break end
+            end
         end
         if #lines == 1 then lines[2] = "No competing buyout found." end
         pane.context:SetText(table.concat(lines, "\n"))

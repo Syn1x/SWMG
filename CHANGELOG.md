@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.169-alpha
+
+- Reduce duplicate work when copying full market scans, looking up offline prices, and verifying compressed scan rows.
+- Read exact bag counts for crafting, purchasing materials, bank updates, and logout without loading item details for every slot.
+- Reuse archived observations across price and volume charts. Spread large accounting and sales history sorts across frames.
+- Skip redundant recipe comparisons and progress bar repaints when refreshing a page.
+
 ## 0.9.168-alpha
 
 - Place required Skill and Favor cost side by side on the Merchant's Favor recipe-learning list. Label the unlock cost explicitly in Favor, retain material cost and estimated profit, and keep column sorting aligned with the new order.

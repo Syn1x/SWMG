@@ -123,7 +123,7 @@ function A.SyncCraftMaterialInventory(counts)
     if state and state.craftShopping then syncInventory(counts) end
 end
 local function inventory()
-    return syncInventory(A.BagSnapshot().counts)
+    return syncInventory(A.BagSnapshot(false, true).counts)
 end
 local function reserve(plan)
     local _,orders=receipts()
@@ -205,7 +205,7 @@ function A.TrackCraftReservation(recipe,snapshot)
     -- Consecutive crafts may start before the previous bag event arrives.
     -- Keep their first baseline and cumulative confirmations until it settles.
     if w and GetTime()-w.at<=45 and confirmations(w)>w.applied then w.at,w.sequence=GetTime(),context.sequence;return w end
-    local counts=(snapshot or A.BagSnapshot()).counts
+    local counts=(snapshot or A.BagSnapshot(false, true)).counts
     local required,before={},{}
     for _,r in ipairs(recipe.reagents or {})do
         if not whole(r.id,1,10000000) or not whole(r.quantity,1,100000) then return end
@@ -230,7 +230,7 @@ function A.ReconcileCraftReservations(run,counts)
         if not w and not watches[key] then w=A.TrackCraftReservation(run.recipe,run.before);run.reservationWatch=w end
         if w and watches[key]==w then w.fallback=1 end
     end
-    counts=counts or A.BagSnapshot().counts
+    counts=counts or A.BagSnapshot(false, true).counts
     for key,w in pairs(watches)do
         if GetTime()-w.at>45 or not A.HasCraftMaterialReservation(w.recipe) then watches[key]=nil
         else

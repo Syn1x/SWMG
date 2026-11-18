@@ -12,6 +12,20 @@ local function identity(v)
     table.sort(fields); return "{" .. table.concat(fields) .. "}"
 end
 A.StorageIdentity = identity
+
+-- The pool needs a canonical token to intern metadata. Round-trip validation
+-- only needs equality, so compare the decoded fields directly on each row.
+local function sameValue(original, decoded)
+    if original == decoded then return true end
+    if type(original) ~= "table" or type(decoded) ~= "table" then return false end
+    for field, value in pairs(original) do
+        if not sameValue(value, decoded[field]) then return false end
+    end
+    for field in pairs(decoded) do
+        if original[field] == nil then return false end
+    end
+    return true
+end
 -- Verified immutable blocks use a bounded LRU. Keeping a few blocks from each
 -- scan avoids repeated decompression when adjacent recipes share reagents.
 local BLOCK = 64
@@ -35,6 +49,10 @@ local function blockRows(s,index)
         assert(#rows==math.min(BLOCK,s.count-(block-1)*BLOCK),"Incomplete saved scan block")
         entry={encoded=encoded,rows=rows,bytes=#raw};c.blocks[encoded]=entry
         c.count,c.bytes=c.count+1,c.bytes+#raw
+    elseif entry == c.last then
+        -- Sequential reads usually stay in the same immutable block.
+        assert(#entry.rows==math.min(BLOCK,s.count-(block-1)*BLOCK),"Incomplete saved scan block")
+        return entry.rows[(index-1)%BLOCK+1]
     else
         if entry.previous then entry.previous.next=entry.next else c.first=entry.next end
         if entry.next then entry.next.previous=entry.previous else c.last=entry.previous end
@@ -250,7 +268,7 @@ function A.StorageWork(budget)
             for i=1,#p[s].columns do if not cells[i] then cells[i]="" end end
             p[s].rows[job.index]=table.concat(cells,";")..";"
             local ok,decoded=pcall(A.ArchiveRow,{packed=p},s,job.index)
-            if not ok or identity(decoded)~=identity(row) then fail(job);return end
+            if not ok or not sameValue(row, decoded) then fail(job);return end
             job.index=job.index+1
         end
     end

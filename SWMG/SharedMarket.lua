@@ -7,8 +7,9 @@ function A.MarketGroup(scope)
     return region.."/"..realm.."/"..faction
 end
 function A.SameMarketScope(scope)
-    local group=A.MarketGroup(M.scope)
-    return scope==M.scope or group and group==A.MarketGroup(scope) or false
+    if scope == M.scope then return true end
+    local group = A.MarketGroup(M.scope)
+    return group and group == A.MarketGroup(scope) or false
 end
 function A.CharacterLabel(scope)
     local state=A.db.features and A.db.features[scope]
@@ -21,22 +22,44 @@ function A.ScanIdentity(record)
 end
 function A.SharedArchive()
     local own=A.InitScanArchive();if not own then return end
-    local scopes={[M.scope]=true}
-    for scope in pairs(A.db.scanArchive or {}) do if A.SameMarketScope(scope) then scopes[scope]=true end end
-    for scope in pairs(A.db.scans or {}) do if A.SameMarketScope(scope) then scopes[scope]=true end end
-    local names={};for scope in pairs(scopes)do names[#names+1]=scope end;table.sort(names)
-    if #names==1 then return own end
-    local sources,signature={},{}
-    for _,scope in ipairs(names)do
-        local archive=scope==M.scope and own or A.InitScanArchive(scope)
-        sources[#sources+1]=archive
-        signature[#signature+1]=scope..":"..tostring(archive.scans)..":"..#archive.scans
+    local interface = select(4, GetBuildInfo())
+    local cached = A.sharedArchive
+    local valid = cached and cached.db == A.db and cached.scope == M.scope
+        and cached.interface == interface and cached.revision == A.archiveRevision
+    local members = 0
+    for scope, archive in pairs(A.db.scanArchive) do
+        if A.SameMarketScope(scope) then
+            members = members + 1
+            local entry = valid and cached.sources[scope]
+            if not entry or entry.archive ~= archive or entry.scans ~= archive.scans or entry.count ~= #archive.scans then
+                valid = false
+            end
+        end
     end
-    local sig=table.concat(signature,"|")..":"..(A.archiveRevision or 0)..":"..select(4,GetBuildInfo())
-    local old=A.sharedArchive
-    if old and old.signature==sig and old.scope==M.scope then return old end
-    local view={scans={},signature=sig,scope=M.scope}
-    local seen,interface={},select(4,GetBuildInfo())
+    -- Older clients may have an alt's snapshot before it has an archive.
+    for scope in pairs(A.db.scans or {}) do
+        if not A.db.scanArchive[scope] and A.SameMarketScope(scope) then
+            A.InitScanArchive(scope)
+            members = members + 1
+            valid = false
+        end
+    end
+    if members == 1 then
+        A.sharedArchive = nil
+        return own
+    end
+    if valid and cached.members == members then return cached end
+    local view = {db = A.db, scope = M.scope, revision = A.archiveRevision, interface = interface,
+        members = members, sources = {}, scans = {}}
+    local sources = {}
+    for scope in pairs(A.db.scanArchive) do
+        if A.SameMarketScope(scope) then
+            local archive = A.InitScanArchive(scope)
+            view.sources[scope] = {archive = archive, scans = archive.scans, count = #archive.scans}
+            sources[#sources + 1] = archive
+        end
+    end
+    local seen = {}
     for _,source in ipairs(sources)do for _,record in ipairs(source.scans)do
         if not seen[record] and record.interface==interface and record.meta.status~="Running" then
             seen[record]=true;view.scans[#view.scans+1]=record

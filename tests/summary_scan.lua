@@ -119,3 +119,16 @@ test('active scan dashboard does not show a stale DE opportunity beside zero cur
     reset();T.archivePrice(1000);A.Rebuild();drain();check(#A.HomeOpportunities({})>0)
     S:Start();eq(#A.HomeOpportunities({}),0);check(A.HomeScanText():find('scan in progress',1,true))
 end)
+
+test("final market page replaces reordered partial rows and copies the native item keys", function()
+    reset()
+    local first, second = row(101,120,5), row(102,240,3)
+    S:Start("summary"); T.tick()
+    F.browse({first,second},false); T.event("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); T.tick()
+    second.minPrice = 210
+    F.browse({second},true); T.event("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    second.itemKey.itemID = 999
+    T.tick()
+    eq(#A.marketSnapshot,1); eq(A.marketSnapshot[1].key.itemID,102); eq(A.marketSnapshot[1].browsePrice,210)
+    eq(count("search"),0)
+end)

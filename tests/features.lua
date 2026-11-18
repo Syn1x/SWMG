@@ -382,3 +382,16 @@ test('normal non-gear item hover gets AH values away from the auction house with
     eq(fields['AH last unit price'], A.PlainMoney(9876)); check(not fields['DE estimate / item']); eq(#T.calls(), 0)
     setup(9999, 1, 7, 1); eq(tooltipFields({key = key(9999), link = 'item:9999'})['AH last price'], 'No recorded price')
 end)
+
+test("inventory counts match a full bag snapshot without looking up item metadata", function()
+    reset()
+    setup(10940,1,7,1); T.bag({itemID=10940,hyperlink="item:10940",stackCount=7})
+    local detailed=A.BagSnapshot()
+    local read=A.ReadItem
+    A.ReadItem=function() error("count-only scan requested item metadata") end
+    local ok, counts=pcall(A.CaptureInventory,false,true)
+    A.ReadItem=read
+    check(ok); eq(counts.counts[A.Key(key(10940))],7)
+    eq(A.StorageIdentity(counts.counts),A.StorageIdentity(detailed.counts))
+    check(next(detailed.items)); check(not next(counts.items))
+end)

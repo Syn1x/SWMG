@@ -82,13 +82,19 @@ function A.MarketInsightsWork(budget,force)
         if j.phase=="refs" then
             local ref=j.refs[j.cursor]
             if ref then
-                local r=ref[1];j.byRecord[r]=ref[2];j.cursor=j.cursor+1
+                local r=ref[1];j.cursor=j.cursor+1
                 local row=A.ArchiveRow(r,"market",ref[2])
                 if row and r.interface==j.interface and r.meta.status~="Running" then
                     priceObservation(j,r.meta.daily and A.DailyHistoryPoint(row,r,true) or
                         {at=row.seen or stamp(r),price=row.checked and row.price or not row.checked and row.browsePrice,
                         quantity=row.quantity,basis=row.checked and "unit" or "starting"})
-                    if r.meta.daily and row.dailyStockCount>0 then
+                    if r.meta.fullMarket and r.meta.complete and (not row.seen or row.seen >= (r.meta.startedAt or stamp(r))) then
+                        j.byRecord[r] = {quantity = count(row.quantity) and row.quantity or nil,
+                            price = row.checked and positive(row.price) and row.price or nil}
+                    else
+                        j.byRecord[r] = nil
+                    end
+                    if r.meta.daily and row.dailyStockCount>0 and row.seen>=j.cutoff and row.seen<=time()+60 then
                         j.rows[#j.rows+1]={at=row.seen,order=#j.rows+1,quantity=row.dailyStockSum/row.dailyStockCount,
                             samples=row.dailyStockCount,price=row.checked and row.dailyCount>0 and row.dailySum/row.dailyCount or nil}
                     end
@@ -111,13 +117,8 @@ function A.MarketInsightsWork(budget,force)
                     and meta.method~="candidates" and meta.status~="Running" and at>=j.cutoff and at<=time()+60 then
                     local p={at=at,order=j.cursor,complete=meta.complete==true}
                     if p.complete then
-                        local rowIndex=j.byRecord[r]
-                        if rowIndex then
-                            local row=A.ArchiveRow(r,"market",rowIndex)
-                            local fresh=row and (not row.seen or row.seen>=(meta.startedAt or at))
-                            if fresh and count(row.quantity) then p.quantity=row.quantity end
-                            if fresh and row.checked and positive(row.price) then p.price=row.price end
-                        end
+                        local stock = j.byRecord[r]
+                        if stock then p.quantity, p.price = stock.quantity, stock.price end
                     end
                     j.rows[#j.rows+1]=p
                 end

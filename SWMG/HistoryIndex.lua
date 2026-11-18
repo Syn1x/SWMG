@@ -1,7 +1,7 @@
 local _, A = ...
 local function addKey(keys, key)
     local k = key.itemID .. ":" .. (key.itemSuffix or 0); local old = keys[k]
-    if old == nil then keys[k] = key elseif old ~= false and A.Key(old) ~= A.Key(key) then keys[k] = false end
+    if old == nil then keys[k] = key elseif old ~= false and old ~= key and A.Key(old) ~= A.Key(key) then keys[k] = false end
 end
 local function point(row, record)
     local complete,full=record.meta.complete,record.meta.fullMarket
@@ -211,7 +211,8 @@ function A.PriceHistory(key, seconds, basis, includePartial)
     if h then for _, entry in ipairs(h.points) do
         -- Basis is known from the index. Empty unit-price charts must not
         -- decompress every catalogue-only row just to discover no unit quotes.
-        if (entry[3]~=nil)==((basis or "unit")=="unit") then
+        local unitAt = entry[3]
+        if (unitAt ~= nil) == ((basis or "unit") == "unit") and (not unitAt or unitAt >= cutoff) then
             local r=entry[1];local row=A.ArchiveRow(r,"market",entry[2])
             add(r.meta.daily and A.DailyHistoryPoint(row,r,includePartial) or point(row,r))
         end
@@ -280,6 +281,7 @@ function A.ArchivedHistoryRows(defer)
     end
     return cache.overview or job.empty, A.historyOverviewJob ~= nil
 end
+local function byNewestObservation(a, b) return a.seen > b.seen end
 function A.HistoryOverviewWork(budget, quiet)
     local job=A.historyOverviewJob; if not job then return end
     if job.cache~=A.archiveIndex or job.revision~=(A.historyRevision or 0) or not job.cache.ready then
@@ -287,44 +289,25 @@ function A.HistoryOverviewWork(budget, quiet)
     end
     if not quiet and not (A.FrameVisible(A.suite) and A.suite.tab=="History") then return end
     local slice=A.WorkBudget(768,1.5)
-    while slice() and budget() do
-        A.backgroundWorked=true
-        if job.phase~="sort" then
-            local source=job.phase=="archive" and job.cache.rows or job.cache.liveRows
-            local k=next(source,job.cursor);job.cursor=k
-            if not k then
-                if job.phase=="archive" then job.phase="live"
-                else job.phase,job.width,job.left,job.buffer="sort",1,1,{} end
-            elseif job.phase=="archive" or not job.cache.rows[k] then
-                local h=summary(job.cache,k)
-                if h.last then job.rows[#job.rows+1]={key=h.key,name=h.name,points=h.recent,price=h.last.price,
-                    starting=h.last.basis=="starting",quantity=h.last.quantity or 0,seen=h.last.at,low=h.low,high=h.high} end
-            end
-        else
-            local n=#job.rows
-            if job.width>=n then
-                job.cache.overview,job.cache.overviewRevision=job.rows,job.revision
-                A.historyOverviewJob=nil
-                if A.suite then A.suite.historyRows=nil end
-                if not quiet and A.FrameVisible(A.suite) and A.suite.tab=="History" then A.RefreshSuite() end
-                return
-            end
-            -- Merge incrementally; opening History never sorts the entire
-            -- market in a single click handler. Keep six quotes per variant.
-            for _=1,8 do
-                if job.left>n then
-                    job.rows,job.buffer=job.buffer,job.rows;job.width,job.left=job.width*2,1;break
-                end
-                if not job.write then
-                    job.mid=math.min(n,job.left+job.width-1);job.finish=math.min(n,job.left+2*job.width-1)
-                    job.a,job.b,job.write=job.left,job.mid+1,job.left
-                end
-                if job.b>job.finish or job.a<=job.mid and job.rows[job.a].seen>=job.rows[job.b].seen then
-                    job.buffer[job.write]=job.rows[job.a];job.a=job.a+1
-                else job.buffer[job.write]=job.rows[job.b];job.b=job.b+1 end
-                job.write=job.write+1
-                if job.write>job.finish then job.left,job.write=job.left+2*job.width,nil end
-            end
+    local function available() return slice() and budget() end
+    while job.phase ~= "sort" and available() do
+        A.backgroundWorked = true
+        local source=job.phase=="archive" and job.cache.rows or job.cache.liveRows
+        local k=next(source,job.cursor);job.cursor=k
+        if not k then
+            if job.phase=="archive" then job.phase="live"
+            else job.phase="sort" end
+        elseif job.phase=="archive" or not job.cache.rows[k] then
+            local h=summary(job.cache,k)
+            if h.last then job.rows[#job.rows+1]={key=h.key,name=h.name,points=h.recent,price=h.last.price,
+                starting=h.last.basis=="starting",quantity=h.last.quantity or 0,seen=h.last.at,low=h.low,high=h.high} end
         end
     end
+    if job.phase ~= "sort" then return end
+    A.backgroundWorked = true
+    if not A.PreloadSort(job, available, byNewestObservation) then return end
+    job.cache.overview, job.cache.overviewRevision = job.rows, job.revision
+    A.historyOverviewJob = nil
+    if A.suite then A.suite.historyRows = nil end
+    if not quiet and A.FrameVisible(A.suite) and A.suite.tab == "History" then A.RefreshSuite() end
 end
