@@ -708,7 +708,9 @@ test("manual posting prompts below the cheapest recipe unit cost and Back preser
     f.post.scripts.OnClick()
     eq(M.pending.state,"craftCostWarning");eq(M.pending.warnedCraftCost,300)
     eq(calls("postCommodity"),0);check(f.review:IsShown() and f.reviewShade:IsShown())
-    check(T.plain(f.review.text:GetText()):find(A.PlainMoney(350),1,true))
+    eq(T.plain(f.review.price:GetText()), A.PlainMoney(250))
+    eq(T.plain(f.review.cost:GetText()), A.PlainMoney(300))
+    eq(T.plain(f.review.loss:GetText()), A.PlainMoney(350))
     M:Confirm();eq(calls("postCommodity"),0)
     f.review.cancel.scripts.OnClick();check(not M.pending and not f.review:IsShown())
     eq(f.sellPrice:GetCopper(),250);eq(tonumber(f.sellQty:GetText()),7)
@@ -742,4 +744,30 @@ test("missing ingredient prices do not create a free recipe or a false cost warn
     A.BuiltinRecipes={Alchemy={{s=99003,i=id,c=1,r={{987654,3,"Unknown"}}}}}
     f.sellPrice:SetCopper(1);f.post.scripts.OnClick()
     eq(calls("postCommodity"),1);check(not f.review:IsShown())
+end)
+
+test("below-cost warning covers raised selling controls and keeps its skin color opaque",function()
+    local f=craftSale(true)
+    local level,skin=f:GetFrameLevel(),A.skin
+    local face=f.review.surface
+    local paint=face.SetColorTexture
+    local ok,err=pcall(function()
+        local color
+        face.SetColorTexture=function(_,...)color={...}end
+        A.skin={GetPanelColor=function()return .12,.15,.18,.2 end}
+        A.RefreshSurface()
+        eq(color[1],.12);eq(color[2],.15);eq(color[3],.18);eq(color[4],1)
+        A.skin=skin
+        for _,raised in ipairs({650,950})do
+            f:SetFrameLevel(raised);f.sellPrice:SetCopper(250);f.post.scripts.OnClick()
+            eq(f.review:GetFrameStrata(),"FULLSCREEN_DIALOG")
+            check(f.reviewShade:GetFrameLevel()>raised)
+            check(f.review:GetFrameLevel()>f.reviewShade:GetFrameLevel())
+            check(f.review.confirm:GetFrameLevel()>f.review:GetFrameLevel())
+            check(f.review.cancel:GetFrameLevel()>f.review:GetFrameLevel())
+            f.review.cancel.scripts.OnClick();eq(calls("postCommodity"),0)
+        end
+    end)
+    face.SetColorTexture=paint;A.skin=skin;A.RefreshSurface();f:SetFrameLevel(level)
+    check(ok,err)
 end)

@@ -254,6 +254,8 @@ function A.RefreshSurface()
         if type(sr) == "number" then r, g, b = sr, sg, sb end
     end
     if A.surface then A.surface:SetColorTexture(r, g, b, 1) end
+    local review = A.suite and A.suite.review
+    if review and review.surface then review.surface:SetColorTexture(r, g, b, 1) end
     for _, host in pairs({A.auctionFloat, A.professionHost}) do if host and host.faWindowID then host:SetBackdropColor(r, g, b, 1) end end
 end
 function A.LayoutAuctionTab()

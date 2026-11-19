@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.171-alpha
+
+- Give the below-cost selling warning an opaque, skin-matched background and align the listing price, crafting cost, and estimated loss for easy comparison.
+
 ## 0.9.170-alpha
 
 - Warn before manual or undercut postings priced below estimated crafting material cost per item. The warning shows the shortfall for the listed quantity and offers Back or Post anyway.
