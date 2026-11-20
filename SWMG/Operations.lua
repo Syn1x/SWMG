@@ -140,9 +140,9 @@ local function activeAuctionsFirst(rows)
     for _,row in ipairs(rows) do if row.sold then grouped[#grouped+1]=row end end
     return grouped
 end
-A.SellingGroupHeaders = {itemType = "Item type", postingGroup = "Selling group"}
+A.SellingGroupHeaders = {alchemy = "Alchemy", itemType = "Item type", postingGroup = "Selling group"}
 
-local function sellingGroupValues(rows, field)
+local function sellingGroupValues(rows, field, alchemy)
     local values, names, assigned = {}, {}, {}
     if field == "postingGroup" then
         for name, group in pairs(A.Profession:State().sellGroups) do
@@ -151,7 +151,11 @@ local function sellingGroupValues(rows, field)
     end
     for _, row in ipairs(rows) do
         names[row] = (A.CachedItemName(row.key, row.link, row.name) or row.name or ""):lower()
-        if field == "postingGroup" then
+        if alchemy then
+            local role = alchemy[row.key.itemID]
+            row.sellGroupLabel = A.AlchemySaleLabels[role] or "Other"
+            values[row] = role
+        elseif field == "postingGroup" then
             local group = assigned[A.Key(row.key)]
             row.sellGroupLabel = group or "Ungrouped"
             values[row] = group and group:lower()
@@ -175,8 +179,10 @@ function A.SortTableRows(tab, rows)
     local order = A.FeatureState().sorts[tab]
     if not order then return tab=="My Auctions" and activeAuctionsFirst(rows) or rows end
     local grouped = tab == "Selling" and A.SellingGroupHeaders[order.field]
+    local alchemy = grouped and order.field == "alchemy" and A.Profession:SellingAlchemyRoles() or nil
     local revision
-    if grouped then
+    if alchemy then revision = A.itemNameRevision or 0
+    elseif grouped then
         revision = table.concat({A.itemNameRevision or 0, order.field == "postingGroup" and A.Profession.revision or A.itemDataRevision or 0}, ":")
     else
         revision = table.concat({A.PriceRevision(), A.itemNameRevision or 0}, ":")
@@ -188,11 +194,11 @@ function A.SortTableRows(tab, rows)
     local reusable = grouped or tab == "SaleHistory" or tab == "Scan" or tab == "History" or tab=="VendorFlips" or tab=="Crafting" or tab=="FavorRecipes" or tab=="Performance" or tab == "Shopping" and A.Market.view=="savedCatalogue"
         or tab=="Deals" and A.DealMode()=="Vendor bargains"
     if reusable and cache and cache.source == rows and cache.count == #rows and cache.field == order.field
-        and cache.descending == order.descending and cache.revision == revision then return cache.rows end
+        and cache.descending == order.descending and cache.revision == revision and cache.alchemy == alchemy then return cache.rows end
     local started = A.Milliseconds()
     local sorted = {}; for i, row in ipairs(rows) do sorted[i] = row end
     local values, keys, names = {}, {}, nil
-    if grouped then values, names = sellingGroupValues(sorted, order.field)
+    if grouped then values, names = sellingGroupValues(sorted, order.field, alchemy)
     else
         for _,row in ipairs(sorted) do values[row]=A.TableSortValue(row,order.field) end
     end
@@ -213,7 +219,7 @@ function A.SortTableRows(tab, rows)
         if order.descending then return av > bv end
         return av < bv
     end)
-    if reusable then A.sortedTables[tab] = {source = rows, count = #rows, field = order.field, descending = order.descending, revision = revision, rows = sorted} end
+    if reusable then A.sortedTables[tab] = {source = rows, count = #rows, field = order.field, descending = order.descending, revision = revision, alchemy = alchemy, rows = sorted} end
     A.RecordTiming("Table sort", started)
     return tab=="My Auctions" and activeAuctionsFirst(sorted) or sorted
 end

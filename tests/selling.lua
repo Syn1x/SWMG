@@ -835,3 +835,45 @@ test("Selling sort shares header order, ranks priced items first and follows sel
         eq(calls("search"),0);eq(calls("postItem")+calls("postCommodity"),0)
     end)
 end)
+
+test("Alchemy first groups actual Forever crafts, shared materials and recipes in a selectable range",function()
+    local function item(id,name)return bagItem(id,1,"|Hitem:"..id.."|h["..name.."]|h")end
+    local bags={[0]={item(101,"Unrelated gear"),item(3371,"Empty Vial"),item(2455,"Minor Mana Potion"),
+        item(6370,"Blackmouth Oil"),item(765,"Silverleaf"),item(12958,"Recipe: Transmute Arcanite"),
+        item(12360,"Arcanite Bar"),item(12363,"Arcane Crystal")}}
+    withSellingBags(bags,function(f)
+        A.BuiltinRecipes=T.builtinRecipes
+        chooseSellingSort(f,"Alchemy first");eq(f.headers[5]:GetText(),"Alchemy");eq(#f.data,8)
+        for i,id in ipairs({12360,6370,2455,12363,3371,765,12958,101}) do
+            eq(f.data[i].itemID,id)
+            eq(f.rows[i].cells[5]:GetText(),i<=3 and "Crafted" or i<=6 and "Material" or i==7 and "Recipe" or "Other")
+        end
+        clickSellingRow(f,1);clickSellingRow(f,3,true);selectionRange(f,1,3)
+        f.headerButtons[5].scripts.OnClick();eq(f.data[1].itemID,12958);eq(f.data[8].itemID,101)
+        chooseSellingSort(f,"Alchemy first");eq(#A.SellSelection().entries,3)
+        A.OpenSuite("Home");A.OpenSuite("Selling");eq(f.sellSort:GetText(),"Sort: Alchemy first")
+        eq(calls("search"),0);eq(calls("postItem")+calls("postCommodity"),0)
+    end)
+end)
+
+test("Alchemy sorting includes new character recipes and reuses its packaged classification",function()
+    withSellingBags({[0]={bagItem(101),bagItem(102),bagItem(10940,2)}},function(f,refresh)
+        local p=A.Profession
+        A.BuiltinRecipes={Alchemy={{s=9001,i=10940,r={{101,1}}}},Tailoring={{s=9002,i=102,r={{101,2}}}}}
+        local old=p.DecodeDERecipe;local decoded=0
+        p.DecodeDERecipe=function(self,raw)decoded=decoded+1;return old(self,raw)end
+        local ok,err=pcall(function()
+            A.RefreshSuite();eq(decoded,0)
+            chooseSellingSort(f,"Alchemy first");eq(decoded,1)
+            eq(f.data[1].itemID,10940);eq(f.data[2].itemID,101);eq(f.data[3].sellGroupLabel,"Other")
+            local learned=A.FeatureState().recipes
+            learned["9003"]={professionID=171,itemID=101,reagents={{id=102,quantity=1}}}
+            A.recipeRevision=(A.recipeRevision or 0)+1;A.RefreshSuite()
+            for _,row in ipairs(f.data) do eq(row.sellGroupLabel,row.itemID==102 and "Material" or "Crafted") end
+            learned["9003"]=nil;A.recipeRevision=A.recipeRevision+1;A.RefreshSuite()
+            eq(f.data[2].sellGroupLabel,"Material");eq(f.data[3].sellGroupLabel,"Other")
+            refresh();A.RefreshSuite();eq(decoded,1);eq(calls("search"),0)
+        end)
+        p.DecodeDERecipe=old;check(ok,err)
+    end)
+end)

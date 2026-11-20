@@ -54,6 +54,51 @@ function P:DecodeDERecipe(raw)
     end
     return r
 end
+local crafted, material, recipeItem = 1, 2, 3
+A.AlchemySaleLabels = {[crafted]="Crafted", [material]="Material", [recipeItem]="Recipe"}
+
+local function recordSaleRole(items, id, role)
+    if type(id) == "number" and id > 0 and (not items[id] or role < items[id]) then
+        items[id] = role
+    end
+end
+
+-- Only the Alchemy selling sort asks for this index. Cache the fixed catalogue
+-- separately so importing a recipe or refreshing bags never decodes it again.
+local alchemyCatalogue, alchemySales
+function P:SellingAlchemyRoles()
+    local source = self:DERecipeSource()
+    local recipes = source and source.Alchemy
+    if not alchemyCatalogue or alchemyCatalogue.recipes ~= recipes or alchemyCatalogue.favor ~= A.FavorRecipes then
+        local items = {}
+        for _, raw in pairs(recipes or {}) do
+            local r = self:DecodeDERecipe(raw)
+            if r then
+                recordSaleRole(items, r.i, crafted)
+                recordSaleRole(items, r.ri, recipeItem)
+                for _, reagent in ipairs(r.r or {}) do recordSaleRole(items, reagent[1], material) end
+            end
+        end
+        for _, offer in pairs(A.FavorRecipes or {}) do
+            if offer[4] == "Alchemy" then recordSaleRole(items, offer[1], recipeItem) end
+        end
+        alchemyCatalogue = {recipes=recipes, favor=A.FavorRecipes, items=items}
+        alchemySales = nil
+    end
+    local learned = A.FeatureState().recipes
+    if not alchemySales or alchemySales.learned ~= learned or alchemySales.revision ~= A.recipeRevision then
+        local items = setmetatable({}, {__index=alchemyCatalogue.items})
+        for _, r in pairs(learned or {}) do
+            if type(r) == "table" and (r.profession == "Alchemy" or r.professionID == 171) then
+                if not r.service then recordSaleRole(items, r.itemID, crafted) end
+                for _, reagent in ipairs(r.reagents or {}) do recordSaleRole(items, reagent.id, material) end
+            end
+        end
+        alchemySales = {learned=learned, revision=A.recipeRevision, items=items}
+    end
+    return alchemySales.items
+end
+
 function P:DECatalogueRevision()
     local source, parts = self:DERecipeSource(), {}
     for profession, recipes in pairs(source or {}) do
