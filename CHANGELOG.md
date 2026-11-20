@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.174-alpha
+
+- Include older sales in character reports when the realm label changes for the same player GUID.
+- Show daily net sale proceeds when the entire week has unknown item costs. The chart returns to realized profit when a cost is recorded.
+
 ## 0.9.173-alpha
 
 - Add **Alchemy first** to Selling. Alchemy crafts, ingredients, and recipe items appear together above other bag items, including transmutes and shared reagents.

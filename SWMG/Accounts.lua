@@ -1,9 +1,18 @@
 local _, A = ...
 local M=A.Market
+-- A player GUID includes the realm ID. The realm's display name can change
+-- between logins without changing the owner of the receipts.
+local function accountingIdentity(scope)
+    if type(scope) ~= "string" then return end
+    local region, faction, guid = scope:match("^(%d+)/[^/]+/([^/]+)/(Player%-%d+%-%x+)$")
+    if region and faction ~= "?" then return region.."/"..faction.."/"..guid end
+end
 function A.AccountCharacters(selection)
     local rows,interface={},select(4,GetBuildInfo())
+    local identity = accountingIdentity(selection)
     for scope,s in pairs(A.db.features or {})do
-        if (s.interface==interface or scope==M.scope) and (selection=="all" or selection=="market" and A.SameMarketScope(scope) or selection==scope) then
+        local matches = selection==scope or selection=="all" or selection=="market" and A.SameMarketScope(scope)
+        if (s.interface==interface or scope==M.scope) and (matches or identity and identity==accountingIdentity(scope)) then
             rows[#rows+1]={scope=scope,state=s,name=A.CharacterLabel(scope),market=A.MarketGroup(scope) or scope}
         end
     end

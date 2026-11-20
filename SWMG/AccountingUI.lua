@@ -118,11 +118,11 @@ local function chartLabel(p,x,y,w,text)
     label:SetPoint("TOPLEFT",x,y);label:SetSize(w,18);label:SetJustifyH("LEFT");label:SetWordWrap(false)
     label:SetText(text or "");A.Style(label,"Font");return label
 end
-local function dailyMoney(value)
+local function dailyMoney(value,role)
     local n=math.abs(value);local sign=value<0 and "-" or ""
     local text=n>=10000 and string.format(n>=10000000 and "%.0fg" or "%.1fg",n/10000)
         or n>=100 and string.format("%.1fs",n/100) or string.format("%.0fc",n)
-    return A.ProfitText(sign..text,value)
+    return A.ValueText(sign..text,role,true)
 end
 function A.SaleProfitDayTooltip(bar)
     local b=bar.bucket;if not b then return end
@@ -131,7 +131,10 @@ function A.SaleProfitDayTooltip(bar)
     GameTooltip:AddDoubleLine("Known sale profit",A.MoneyText(b.valued>0 and b.profit or b.sales==0 and 0 or nil,"profit","Unknown"))
     GameTooltip:AddDoubleLine("Net proceeds",A.MoneyText(b.proceeds))
     GameTooltip:AddLine(b.sales.." sales | "..b.units.." items | "..b.valued.." with recorded costs",.74,.77,.79)
-    if b.unknown>0 then GameTooltip:AddLine(A.WarningText(b.unknown.." sales excluded: costs unknown."),1,1,1,true) end
+    if b.unknown>0 then
+        local missing=b.unknown==1 and "1 sale has an unknown item cost." or b.unknown.." sales have unknown item costs."
+        GameTooltip:AddLine(A.WarningText(missing),1,1,1,true)
+    end
     GameTooltip:AddLine("Sale profit after the AH fee and item cost. Returned deposits are excluded.",.74,.77,.79,true)
     GameTooltip:AddLine("Grouped by local recorded date, when sale mail was imported. Today is partial.",.74,.77,.79,true)
     GameTooltip:Show()
@@ -162,7 +165,7 @@ function A.RefreshSaleProfitChart(report)
         -- Retain this scope's last chart during a budgeted rebuild; a scope
         -- change must never temporarily display another character's profits.
         if v.scope~=scope or v.owner~=A.db then
-            v.week=nil;v.total:SetText("");v.zero:Hide()
+            v.week=nil;v.title:SetText("Last 7 days");v.total:SetText("");v.zero:Hide()
             for _,bar in ipairs(v.bars)do bar.bucket=nil;bar.fill:Hide();bar.value:SetText("");bar.day:SetText("")end
         end
         v.preparing=true;v.note:SetText("Updating recorded sales...");return
@@ -170,23 +173,31 @@ function A.RefreshSaleProfitChart(report)
     local week=report.saleProfitWeek
     if v.week==week and not v.preparing then return end
     v.week,v.scope,v.owner,v.preparing=week,scope,A.db,nil
-    local low,high=0,0
-    for _,b in ipairs(week.buckets)do low=math.min(low,b.profit);high=math.max(high,b.profit) end
+    local proceedsOnly = week.sales > 0 and week.valued == 0
+    local field = proceedsOnly and "proceeds" or "profit"
+    v.title:SetText(proceedsOnly and "Net proceeds by day | Last 7 days" or "Profit by day | Last 7 days")
+    local low,high,total=0,0,0
+    for _,b in ipairs(week.buckets)do
+        low=math.min(low,b[field]);high=math.max(high,b[field]);total=total+b[field]
+    end
     local span=math.max(1,high-low);local zero=-low/span*76
     v.zero:ClearAllPoints();v.zero:SetPoint("BOTTOMLEFT",0,zero);v.zero:Show()
     for i,b in ipairs(week.buckets)do
         local bar=v.bars[i];bar.bucket=b
-        bar.role=b.valued>0 and A.ProfitRole(b.profit) or b.unknown>0 and "warning" or "muted"
-        bar.value:SetText(b.valued>0 and (dailyMoney(b.profit)..(b.unknown>0 and "*" or "")) or b.unknown>0 and A.WarningText("Unknown") or A.ValueText("--","muted",true))
+        local plotted = proceedsOnly and b.sales>0 or b.valued>0
+        bar.role = proceedsOnly and "value" or b.valued>0 and A.ProfitRole(b.profit) or b.unknown>0 and "warning" or "muted"
+        local partial = not proceedsOnly and b.unknown>0 and "*" or ""
+        bar.value:SetText(plotted and dailyMoney(b[field],bar.role)..partial or b.unknown>0 and A.WarningText("Unknown") or A.ValueText("--","muted",true))
         bar.day:SetText(i==7 and "Today" or date("%a %d",b.at))
-        local y=(b.profit-low)/span*76
+        local y=(b[field]-low)/span*76
         bar.height=math.max(1,math.abs(y-zero));bar.base=math.min(zero,y)
         bar.fill:ClearAllPoints();bar.fill:SetPoint("BOTTOMLEFT",20,bar.base)
         bar.fill:SetSize(620/7-40,bar.height);bar.fill:SetColorTexture(A.ValueRGB(bar.role));bar.fill:SetAlpha(.72)
-        bar.fill:SetShown(b.valued>0)
+        bar.fill:SetShown(plotted)
     end
-    v.total:SetText("Known total: "..A.MoneyText(week.valued>0 and week.profit or week.sales==0 and 0 or nil,"profit","Unknown"))
+    v.total:SetText(proceedsOnly and "Net proceeds: "..A.MoneyText(total) or "Known total: "..A.MoneyText(total,"profit"))
     v.note:SetText(week.sales==0 and "No recorded sales in the last 7 days. Import sale mail to add them."
+        or proceedsOnly and "Net proceeds after AH fees. Profit is unknown until item costs are recorded."
         or week.unknown>0 and (week.unknown.." sales with unknown costs excluded | Recorded dates; today is partial")
         or "After fees and item costs | Recorded dates; today is partial")
 end

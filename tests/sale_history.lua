@@ -58,6 +58,31 @@ test('auction history filters by character and date without merging matching IDs
     check(not f.selected);eq(#T.calls(),0)
 end)
 
+test('current character history follows a stable player GUID across realm labels',function()
+    reset()
+    local current='1/New Realm/Alliance/Player-123-00000001'
+    local previous='1/Old Realm/Alliance/Player-123-00000001'
+    local function record(scope,proceeds)
+        M.scope=scope;A.InitFeatures();A.Profession:State()
+        return sale(proceeds)
+    end
+    local old=record(previous,100)
+    record('1/Old Realm/Alliance/Player-123-00000002',200) -- same name, another character
+    record('2/Old Realm/Alliance/Player-123-00000001',300)
+    record('1/Old Realm/Horde/Player-123-00000001',400)
+    record('1/Old Realm/Alliance/?',500)
+    local foreign='1/Other Client/Alliance/Player-123-00000001'
+    record(foreign,600);A.FeatureState().interface=0
+    local recent=record(current,700)
+    eq(recent.id,old.id)
+    local f=open();eq(#f.data,2)
+    local ids={};for _,row in ipairs(f.data)do ids[row.accountScope]=row.entry end
+    eq(ids[current],recent);eq(ids[previous],old)
+    eq(f.panels.SaleHistory.salesChart.week.buckets[7].proceeds,800)
+    eq(#A.AccountCharacters('market'),1);eq(#A.AccountCharacters('all'),6)
+    eq(#T.calls(),0);M.scope=primary
+end)
+
 test('auction sales arrive automatically and Refresh list remains local and respects sorting',function()
     reset();sale(100);A.ahOpen=false;A.WindowState('auction').detached=true;local f=open();eq(#f.data,1);check(f.refreshList.enabled)
     local added=sale(600);drain();eq(#f.data,2);eq(f.data[1].entry,added)
@@ -138,9 +163,13 @@ test('empty and unknown-cost days are never presented as invented profits',funct
     reset();local f=open();local v=chart(f)
     eq(v.week.sales,0);check(v.note:GetText():find('No recorded sales',1,true))
     for _,bar in ipairs(v.bars)do check(not bar.fill:IsShown());eq(T.plain(bar.value:GetText()),'--')end
-    sale(10000);drain();eq(v.week.valued,0);eq(v.week.unknown,1);eq(v.bars[7].role,'warning')
-    eq(T.plain(v.bars[7].value:GetText()),'Unknown');check(not v.bars[7].fill:IsShown())
-    check(T.plain(v.total:GetText()):find('Unknown',1,true));eq(#T.calls(),0)
+    sale(10000);drain();eq(v.week.valued,0);eq(v.week.unknown,1);eq(v.bars[7].role,'value')
+    eq(T.plain(v.bars[7].value:GetText()),'1.0g');check(v.bars[7].fill:IsShown())
+    eq(v.title:GetText(),'Net proceeds by day | Last 7 days')
+    eq(T.plain(v.total:GetText()),'Net proceeds: '..A.PlainMoney(10000))
+    check(v.note:GetText():find('Profit is unknown',1,true));eq(v.week.profit,0)
+    knownSale(300,100);drain();eq(v.title:GetText(),'Profit by day | Last 7 days')
+    eq(v.week.profit,200);eq(v.week.unknown,1);eq(#T.calls(),0)
 end)
 
 test('daily chart reuses budgeted account aggregation and does no ledger rescan on redraw',function()
@@ -202,7 +231,7 @@ test('daily bar hover shows exact profit and explains incomplete costs',function
     local ok,err=pcall(function()bar.scripts.OnEnter(bar)end)
     GameTooltip.AddLine,GameTooltip.AddDoubleLine=line,double;check(ok,err)
     eq(values['Known sale profit'],A.PlainMoney(6629));eq(values['Net proceeds'],A.PlainMoney(11450))
-    check(table.concat(lines,' '):find('1 sales excluded: costs unknown.',1,true));bar.scripts.OnLeave()
+    check(table.concat(lines,' '):find('1 sale has an unknown item cost.',1,true));bar.scripts.OnLeave()
     eq(#T.calls(),0)
 end)
 
