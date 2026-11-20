@@ -543,7 +543,7 @@ function A.BuildEnhancedUI(f, columns)
             local fourth = {Scan = "coverage", Materials = "cap", Shopping = M.view == "offers" and "total" or "maximum",
                 Selling = "seen", ["My Auctions"] = "competitor", History = "low", Deals = "discount", Crafting = "profit", Ledger = "profit",
                 Workbench = "profit", Performance = "profit", VendorFlips="profit", SaleHistory="proceeds"}
-            local fifth = {Materials = "price", Selling = "commodity", ["My Auctions"] = "check", Deals = "rule", Crafting = "status",
+            local fifth = {Materials = "price", Selling = f.sellGrouping or "priceSource", ["My Auctions"] = "check", Deals = "rule", Crafting = "status",
                 Workbench = "status", Performance = "status", VendorFlips="status"}
             local fields = {"name", "quantity", f.tab == "Crafting" and "cost" or "price", fourth[f.tab] or "price", fifth[f.tab] or "seen"}
             if f.tab=="Crafting" and A.FavorRecipeView() then fields={"name","favorSkill","favorCost","cost","profit"} end

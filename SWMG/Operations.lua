@@ -120,6 +120,7 @@ function A.TableSortValue(row, field)
     if field == "name" then return (row.name or ""):lower() end
     if field == "itemsAhead" then return M:ItemsAhead(row) end
     if field == "coverage" then return row.checked and (row.bulk and 2 or 1) or 0 end
+    if field == "priceSource" then return row.savedEstimate and "saved" or "live" end
     if field == "bag" then return (row.bag or 0) * 100 + (row.slot or 0) end
     local value=row[field]
     if type(value)=="boolean" then return value and 1 or 0 end
@@ -139,31 +140,76 @@ local function activeAuctionsFirst(rows)
     for _,row in ipairs(rows) do if row.sold then grouped[#grouped+1]=row end end
     return grouped
 end
+A.SellingGroupHeaders = {itemType = "Item type", postingGroup = "Selling group"}
+
+local function sellingGroupValues(rows, field)
+    local values, names, assigned = {}, {}, {}
+    if field == "postingGroup" then
+        for name, group in pairs(A.Profession:State().sellGroups) do
+            for key in pairs(group.items) do assigned[key] = name end
+        end
+    end
+    for _, row in ipairs(rows) do
+        names[row] = (A.CachedItemName(row.key, row.link, row.name) or row.name or ""):lower()
+        if field == "postingGroup" then
+            local group = assigned[A.Key(row.key)]
+            row.sellGroupLabel = group or "Ungrouped"
+            values[row] = group and group:lower()
+        else
+            if not row.sellTypeKey and C_Item.GetItemInfoInstant then
+                local _, class, subtype = C_Item.GetItemInfoInstant(row.key.itemID)
+                if class and class ~= "" then
+                    row.sellTypeLabel = subtype and subtype ~= "" and subtype or class
+                    row.sellTypeKey = class:lower() .. "\t" .. row.sellTypeLabel:lower()
+                end
+            end
+            row.sellGroupLabel = row.sellTypeLabel or "Unclassified"
+            values[row] = row.sellTypeKey
+        end
+    end
+    return values, names
+end
+
 function A.SortTableRows(tab, rows)
     if tab=="Crafting" and A.FavorRecipeView() then tab="FavorRecipes" end
     local order = A.FeatureState().sorts[tab]
     if not order then return tab=="My Auctions" and activeAuctionsFirst(rows) or rows end
-    local revision = table.concat({A.PriceRevision(), A.itemNameRevision or 0}, ":")
+    local grouped = tab == "Selling" and A.SellingGroupHeaders[order.field]
+    local revision
+    if grouped then
+        revision = table.concat({A.itemNameRevision or 0, order.field == "postingGroup" and A.Profession.revision or A.itemDataRevision or 0}, ":")
+    else
+        revision = table.concat({A.PriceRevision(), A.itemNameRevision or 0}, ":")
+    end
     A.sortedTables = A.sortedTables or {}
     local cache = A.sortedTables[tab]
     -- Saved catalogue results are replaced when a search completes. Live
     -- offers and editable shopping lists still sort from their current values.
-    local reusable = tab == "SaleHistory" or tab == "Scan" or tab == "History" or tab=="VendorFlips" or tab=="Crafting" or tab=="FavorRecipes" or tab=="Performance" or tab == "Shopping" and A.Market.view=="savedCatalogue"
+    local reusable = grouped or tab == "SaleHistory" or tab == "Scan" or tab == "History" or tab=="VendorFlips" or tab=="Crafting" or tab=="FavorRecipes" or tab=="Performance" or tab == "Shopping" and A.Market.view=="savedCatalogue"
         or tab=="Deals" and A.DealMode()=="Vendor bargains"
     if reusable and cache and cache.source == rows and cache.count == #rows and cache.field == order.field
         and cache.descending == order.descending and cache.revision == revision then return cache.rows end
     local started = A.Milliseconds()
     local sorted = {}; for i, row in ipairs(rows) do sorted[i] = row end
-    local values,keys={},{}
-    for _,row in ipairs(sorted) do values[row]=A.TableSortValue(row,order.field) end
+    local values, keys, names = {}, {}, nil
+    if grouped then values, names = sellingGroupValues(sorted, order.field)
+    else
+        for _,row in ipairs(sorted) do values[row]=A.TableSortValue(row,order.field) end
+    end
     table.sort(sorted, function(a, b)
         local av, bv = values[a], values[b]
-        if av == nil then return false end
-        if bv == nil then return true end
         if av == bv then
+            if names and names[a] ~= names[b] then return names[a] < names[b] end
+            if tab == "Selling" then
+                if a.bag ~= b.bag then return (a.bag or 0) < (b.bag or 0) end
+                return (a.slot or 0) < (b.slot or 0)
+            end
+            if av == nil then return false end
             keys[a]=keys[a] or A.Key(a.key); keys[b]=keys[b] or A.Key(b.key)
             return keys[a] < keys[b]
         end
+        if av == nil then return false end
+        if bv == nil then return true end
         if order.descending then return av > bv end
         return av < bv
     end)
@@ -172,6 +218,7 @@ function A.SortTableRows(tab, rows)
     return tab=="My Auctions" and activeAuctionsFirst(sorted) or sorted
 end
 function A.ToggleTableSort(tab, field)
+    if tab == "Selling" and (M.pending or M:Busy() or A.Scanner:Busy()) then return end
     if tab=="Crafting" and A.FavorRecipeView() then tab="FavorRecipes" end
     local sorts = A.FeatureState().sorts
     local old = sorts[tab]

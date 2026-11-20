@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.172-alpha
+
+- Add a Selling sort dropdown for item type, custom selling group, name, quantity, unit price, and bag order. Grouped views show the group beside each item and support Shift-click range selection.
+
 ## 0.9.171-alpha
 
 - Give the below-cost selling warning an opaque, skin-matched background and align the listing price, crafting cost, and estimated loss for easy comparison.

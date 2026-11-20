@@ -771,3 +771,67 @@ test("below-cost warning covers raised selling controls and keeps its skin color
     face.SetColorTexture=paint;A.skin=skin;A.RefreshSurface();f:SetFrameLevel(level)
     check(ok,err)
 end)
+
+local function chooseSellingSort(f, name)
+    f.sellSort.scripts.OnClick()
+    for _, row in ipairs(A.actionMenu.rows) do
+        if row:IsShown() and row.entry.text == name then row.scripts.OnClick(row); return end
+    end
+    error("Missing Selling sort: " .. name)
+end
+
+test("item-type sorting groups named bag items, preserves Shift ranges and reuses metadata",function()
+    local bags={[0]={
+        bagItem(101,1,"|Hitem:101|h[Zinc Flask]|h"),
+        bagItem(10940,12,"|Hitem:10940|h[Herb]|h"),
+        bagItem(102,1,"|Hitem:102|h[Amber Flask]|h"),
+        bagItem(103,1,"|Hitem:103|h[Mystery]|h")}}
+    withSellingBags(bags,function(f,refresh)
+        local original=C_Item.GetItemInfoInstant
+        local reads,ready=0,false
+        C_Item.GetItemInfoInstant=function(id)
+            reads=reads+1
+            if id==103 and not ready then return end
+            if id==10940 then return id,"Trade Goods","Herb" end
+            return id,"Consumable","Flask"
+        end
+        local ok,err=pcall(function()
+            eq(f.sellSort:GetText(),"Sort: Bag order")
+            chooseSellingSort(f,"Item type");eq(f.headers[5]:GetText(),"Item type")
+            eq(f.data[1].itemID,102);eq(f.data[2].itemID,101);eq(f.data[3].itemID,10940);eq(f.data[4].itemID,103)
+            eq(f.rows[1].cells[5]:GetText(),"Flask");eq(f.rows[4].cells[5]:GetText(),"Unclassified")
+            A.RefreshSuite();local count=reads
+            for i=1,5 do A.RefreshSuite() end
+            eq(reads,count)
+            clickSellingRow(f,1);clickSellingRow(f,2,true);selectionRange(f,1,2)
+            f.sellPrice:SetCopper(9876)
+            chooseSellingSort(f,"Bag order");eq(f.data[1].itemID,101);eq(f.selected.itemID,102)
+            eq(f.sellPrice:GetCopper(),9876);eq(#A.SellSelection().entries,2)
+            chooseSellingSort(f,"Item type");ready=true;A.ItemDataLoaded(103,true);A.RefreshSuite()
+            eq(f.data[2].itemID,103);eq(f.rows[2].cells[5]:GetText(),"Flask")
+            A.OpenSuite("Home");A.OpenSuite("Selling");eq(f.sellSort:GetText(),"Sort: Item type")
+            bags[0][1]=nil;refresh();eq(#f.data,3);eq(f.data[3].itemID,10940)
+            eq(calls("search"),0);eq(calls("postItem")+calls("postCommodity"),0)
+        end)
+        C_Item.GetItemInfoInstant=original;check(ok,err)
+    end)
+end)
+
+test("Selling sort shares header order, ranks priced items first and follows selling group changes",function()
+    withSellingBags({[0]={bagItem(101),bagItem(10940,12),bagItem(102)}},function(f)
+        local rule={minimum=0,normal=1,maximum=100000,cap=10,keep=0,expirations=0,duration=2}
+        check(A.Profession:SaveGroup("Restocks",rule,T.key(102)))
+        chooseSellingSort(f,"Selling group");eq(f.data[1].itemID,102);eq(f.rows[1].cells[5]:GetText(),"Restocks")
+        eq(f.rows[2].cells[5]:GetText(),"Ungrouped")
+        check(A.Profession:SaveGroup("Restocks",rule,T.key(101)));A.RefreshSuite();eq(f.data[3].itemID,10940)
+        chooseSellingSort(f,"Largest quantity");eq(f.data[1].itemID,10940);eq(f.headers[5]:GetText(),"Source")
+        f.headerButtons[2].scripts.OnClick();eq(f.data[3].itemID,10940);eq(f.sellSort:GetText(),"Sort: Smallest quantity")
+        for _,row in ipairs(f.data) do
+            row.livePriceAt=time();row.price=({[101]=25,[102]=50})[row.itemID]
+        end
+        chooseSellingSort(f,"Highest unit price");eq(f.data[1].itemID,102);eq(f.data[3].itemID,10940)
+        M.pending={kind="post",state="waiting"};f.sellSort.scripts.OnClick();check(not A.actionMenu)
+        f.headerButtons[1].scripts.OnClick();eq(A.FeatureState().sorts.Selling.field,"price");M.pending=nil
+        eq(calls("search"),0);eq(calls("postItem")+calls("postCommodity"),0)
+    end)
+end)
