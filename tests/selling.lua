@@ -13,6 +13,9 @@ end
 local function quote(row,lowest)
     M.sellResult={key=row.key,competitor=lowest,seen=time(),serial=M.serial,rows={}}
 end
+local function checkedEmpty(row)
+    A.RememberDepth({key=row.key,seen=time(),commodity=row.commodity,rows={}})
+end
 local function calls(name)
     local n=0;for _,c in ipairs(T.calls())do if c.name==name then n=n+1 end end;return n
 end
@@ -36,6 +39,7 @@ test('one click undercut submits before opening a review or changing the price d
 end)
 test('selling coin fields preserve exact copper and reject invalid denominations',function()
     local f = selling()
+    checkedEmpty(f.selected)
     local fields=f.sellPrice.fields
     fields[1]:SetText('12');fields[2]:SetText('34');fields[3]:SetText('56')
     eq(f.sellPrice:GetCopper(),123456)
@@ -228,7 +232,7 @@ test('selling bag refresh coalesces events preserves drafts and updates partial 
 end)
 
 test('selling bag refresh waits for transactions and stays idle on other pages',function()
-    local f,row=selling();f.sellPrice:SetCopper(1000);f.post.scripts.OnClick()
+    local f,row=selling();checkedEmpty(row);f.sellPrice:SetCopper(1000);f.post.scripts.OnClick()
     T.bag(nil);T.event('BAG_UPDATE_DELAYED');M:RefreshDirtyBags()
     eq(#M.bags,1);eq(M.pending.row,row);check(M.bagsDirty)
     M:ClearTrade();M:RefreshDirtyBags();eq(#M.bags,0);check(not f.selected)
@@ -244,7 +248,7 @@ local function withSellStock(initial, fn)
     local ok,why=xpcall(function()
         local f,row=selling(true)
         -- T.reset retains the built UI; initialize fresh session navigation.
-        A.RestoreSuitePlace('Selling');A.SelectItemRow(row)
+        A.RestoreSuitePlace('Selling');A.SelectItemRow(row);checkedEmpty(row)
         fn(f,row,function(n,refresh)
             count=n
             if refresh then T.event('BAG_UPDATE_DELAYED');M.bagRefreshAt=nil;M:RefreshDirtyBags()end
@@ -373,7 +377,7 @@ end)
 test('a grouped commodity posts its total once and disappears before native bags catch up',function()
     local bags={[0]={[1]=bagItem(10940,20),[2]=bagItem(10940,2)},[1]={[1]=bagItem(10940,3)}}
     withSellingBags(bags,function(f,refresh)
-        A.SelectItemRow(M.bags[1]);f.sellPrice:SetCopper(1000);f.sellFloor:SetCopper(0)
+        A.SelectItemRow(M.bags[1]);checkedEmpty(f.selected);f.sellPrice:SetCopper(1000);f.sellFloor:SetCopper(0)
         f.post.scripts.OnClick();f.review.confirm.scripts.OnClick()
         eq(last('postCommodity').args[3],25);eq(calls('postCommodity'),1)
         T.event('AUCTION_HOUSE_AUCTION_CREATED',931)
@@ -386,7 +390,7 @@ end)
 test('partial posting follows the remaining stack without losing manual price or quantity',function()
     local bags={[0]={[1]=bagItem(10940,20),[2]=bagItem(10940,5)},[1]={}}
     withSellingBags(bags,function(f,refresh)
-        local row=M.bags[1];A.SelectItemRow(row);f.sellPrice:SetCopper(23456);f.sellFloor:SetCopper(0)
+        local row=M.bags[1];A.SelectItemRow(row);checkedEmpty(row);f.sellPrice:SetCopper(23456);f.sellFloor:SetCopper(0)
         f.sellQty:SetText('20');f.sellQty.scripts.OnTextChanged(f.sellQty,true)
         f.post.scripts.OnClick();f.review.confirm.scripts.OnClick();T.event('AUCTION_HOUSE_AUCTION_CREATED',932)
         eq(row.quantity,5);eq(f.sellQty:GetText(),'5')
@@ -403,7 +407,7 @@ end)
 test('grouped gear advances through valid copies without reviving posted slots or posting automatically',function()
     local bags={[0]={[1]=bagItem(101),[2]=bagItem(101),[3]=bagItem(101)}}
     withSellingBags(bags,function(f,refresh)
-        local row=M.bags[1];A.SelectItemRow(row);f.sellPrice:SetCopper(2000);f.sellFloor:SetCopper(0)
+        local row=M.bags[1];A.SelectItemRow(row);checkedEmpty(row);f.sellPrice:SetCopper(2000);f.sellFloor:SetCopper(0)
         for n=1,3 do
             eq(f.selected,row);eq(row.slot,n);eq(row.quantity,4-n);eq(f.sellQty:GetText(),'1')
             f.post.scripts.OnClick();f.review.confirm.scripts.OnClick()
@@ -431,7 +435,9 @@ test('a grouped posting still refuses a changed representative slot at confirmat
     local bags={[0]={[1]=bagItem(10940,20),[2]=bagItem(10940,2)}}
     withSellingBags(bags,function(f)
         A.SelectItemRow(M.bags[1]);f.sellPrice:SetCopper(1000);f.sellFloor:SetCopper(0)
-        M:PreparePost(f.selected,22,1000,2);check(M.pending)
+        A.RememberDepth({key=f.selected.key,seen=time(),commodity=true,
+            rows={{price=1000,available=1},{price=5000,available=20}}})
+        f.post.scripts.OnClick();eq(M.pending.state,"priceGapWarning");eq(M.pending.quantity,22)
         bags[0][1]=bagItem(101);f.review.confirm.scripts.OnClick()
         check(not M.pending);eq(calls('postCommodity'),0);eq(calls('postItem'),0)
     end)
@@ -534,7 +540,7 @@ test('a selected commodity uses a manual quantity then moves on without selling 
         for _,r in ipairs(rows)do if r.commodity then cloth=r else gear=r end end
         A.SelectItemRow(cloth);A.SetSellQuantity(5,false);f.sellPrice:SetCopper(1234);f.sellFloor:SetCopper(0)
         A.SelectItemRow(gear);A.SelectItemRow(cloth)
-        eq(f.sellQty:GetText(),'5');eq(f.sellPrice:GetCopper(),1234)
+        eq(f.sellQty:GetText(),'5');eq(f.sellPrice:GetCopper(),1234);checkedEmpty(cloth)
         f.post.scripts.OnClick();eq(M.pending.quantity,5);T.event('AUCTION_HOUSE_AUCTION_CREATED',951)
         eq(f.selected.itemID,gear.itemID);eq(#A.SellSelection().entries,1)
         for _,r in ipairs(M.bags)do if r.commodity then eq(r.quantity,15);check(not A.SellSelectionEntry(r))end end
@@ -691,63 +697,133 @@ test('Shift-selected items preserve drafts and use the same checked-price and po
     end)
 end)
 
-local function craftSale(commodity)
-    local f,row,id=selling(commodity)
-    local reagent=765
-    A.BuiltinRecipes={Alchemy={
-        {s=99001,i=id,n="Single output",c=1,r={{reagent,4,"Herb"}}},
-        table.concat({99002,id,"Double output",2,1,1,"","","",reagent,3,"Herb"},"\t"),
-    }}
-    M:Remember(T.key(reagent),"Herb",200,30)
-    return f,row,reagent
+local function checkSellingOffers(row, offers)
+    T.scan.listings(row.itemID, offers, row.commodity, true)
+    M:SellSearch(row)
+    finishChecks()
 end
 
-test("manual posting prompts below the cheapest recipe unit cost and Back preserves the draft",function()
-    local f=craftSale(true)
-    f.sellPrice:SetCopper(250);f.sellQty:SetText("7")
-    f.post.scripts.OnClick()
-    eq(M.pending.state,"craftCostWarning");eq(M.pending.warnedCraftCost,300)
-    eq(calls("postCommodity"),0);check(f.review:IsShown() and f.reviewShade:IsShown())
-    eq(T.plain(f.review.price:GetText()), A.PlainMoney(250))
-    eq(T.plain(f.review.cost:GetText()), A.PlainMoney(300))
-    eq(T.plain(f.review.loss:GetText()), A.PlainMoney(350))
+test("manual price check preserves edits and warns for one rival unit at 1g under 5g stock",function()
+    local f,row=selling(true)
+    T.scan.listings(row.itemID,{
+        {unitPrice=6000,quantity=5,numOwnerItems=5,containsOwnerItem=true},
+        {unitPrice=10000,quantity=10,numOwnerItems=9,containsOwnerItem=true},
+        {unitPrice=50000,quantity=40},
+    },true,true)
+    f.sellPrice:SetCopper(10000);f.sellQty:SetText("7")
+    eq(f.post:GetText(),"Check price gap");f.post.scripts.OnClick()
+    check(M:Busy());f.sellPrice:SetCopper(9990);finishChecks()
+    eq(f.sellPrice:GetCopper(),9990);eq(f.sellQty:GetText(),"7");eq(calls("postCommodity"),0)
+    eq(f.post:GetText(),"Post now");f.post.scripts.OnClick()
+    eq(M.pending.state,"priceGapWarning");check(f.review:IsShown() and f.reviewShade:IsShown())
+    eq(T.plain(f.review.price:GetText()),A.PlainMoney(9990))
+    eq(T.plain(f.review.lowest:GetText()),A.PlainMoney(10000))
+    eq(T.plain(f.review.nextPrice:GetText()),A.PlainMoney(50000))
+    check(f.review.gap:GetText():find("1 at the lowest price, 40 at the next",1,true))
+    check(f.review.gap:GetText():find("80%",1,true))
     M:Confirm();eq(calls("postCommodity"),0)
     f.review.cancel.scripts.OnClick();check(not M.pending and not f.review:IsShown())
-    eq(f.sellPrice:GetCopper(),250);eq(tonumber(f.sellQty:GetText()),7)
-    f.sellPrice:SetCopper(300);f.post.scripts.OnClick()
-    eq(calls("postCommodity"),1);check(not f.reviewShade:IsShown())
+    eq(f.sellPrice:GetCopper(),9990);eq(tonumber(f.sellQty:GetText()),7)
+    f.sellPrice:SetCopper(49990);f.post.scripts.OnClick();eq(calls("postCommodity"),1)
+    eq(calls("search"),1);eq(last("postCommodity").args[4],49990)
 end)
 
-test("undercut warning uses the final price, refreshes increased costs and sends one approved post",function()
-    local f,row,reagent=craftSale(false)
-    f.sellPrice:SetCopper(500);quote(row,305)
+test("gear undercut compares full stack unit asks and approves only the displayed posting once",function()
+    local f,row=selling(false)
+    checkSellingOffers(row,{T.itemOffer(41,120,1,true),T.itemOffer(42,10000,2),
+        T.itemOffer(43,40000,2),T.itemOffer(44,20000,1)})
     f.undercutPost.scripts.OnClick()
-    eq(M.pending.price,295);eq(calls("postItem"),0)
-    T.advance(1);M:Remember(T.key(reagent),"Herb",220,20)
-    f.review.confirm.scripts.OnClick()
-    eq(M.pending.state,"craftCostWarning");eq(M.pending.warnedCraftCost,330);eq(calls("postItem"),0)
-    f.review.confirm.scripts.OnClick();eq(calls("postItem"),1);eq(last("postItem").args[5],295)
-    check(not f.reviewShade:IsShown());f.review.confirm.scripts.OnClick();eq(calls("postItem"),1)
+    eq(M.pending.state,"priceGapWarning");eq(M.pending.price,4990)
+    eq(T.plain(f.review.lowest:GetText()),A.PlainMoney(5000))
+    eq(T.plain(f.review.nextPrice:GetText()),A.PlainMoney(20000))
+    check(f.review.gap:GetText():find("2 at the lowest price, 3 at the next",1,true))
+    eq(calls("postItem"),0)
+    f.review.confirm.scripts.OnClick();f.review.confirm.scripts.OnClick()
+    eq(calls("postItem"),1);eq(last("postItem").args[5],4990);check(not f.reviewShade:IsShown())
 end)
 
-test("a cost override cannot post a moved item or bypass the saved floor",function()
-    local f=craftSale(false)
-    f.sellPrice:SetCopper(150);f.post.scripts.OnClick();check(f.review:IsShown())
-    T.bag(nil);f.review.confirm.scripts.OnClick()
-    eq(calls("postItem"),0);check(not M.pending and not f.review:IsShown())
-    f=craftSale(false);f.sellFloor:SetCopper(300);f.sellPrice:SetCopper(200)
-    f.post.scripts.OnClick();eq(calls("postItem"),0);check(not f.review:IsShown())
+test("price gap needs two distinct competing prices and a thin low tier",function()
+    for _,v in ipairs({
+        {700,1000,1,1,700,true}, {701,1000,1,9,701,false}, {100,1000,30,1,100,false},
+        {100,1000,2,2,100,false}, {100,1000,2,3,701,false}, {100,1000,2,3,700,true},
+        {100,1000,2,0,100,false}, {100,100,1,4,100,false},
+    }) do
+        local f,row=selling(true)
+        local offers={{unitPrice=v[1],quantity=v[3]}}
+        if v[4]>0 then offers[2]={unitPrice=v[2],quantity=v[4]} end
+        checkSellingOffers(row,offers)
+        f.sellPrice:SetCopper(v[5]);f.post.scripts.OnClick()
+        eq(f.review:IsShown(),v[6]);eq(calls("postCommodity"),v[6] and 0 or 1)
+        M:ClearTrade()
+    end
 end)
 
-test("missing ingredient prices do not create a free recipe or a false cost warning",function()
-    local f,_,id=selling(true)
-    A.BuiltinRecipes={Alchemy={{s=99003,i=id,c=1,r={{987654,3,"Unknown"}}}}}
-    f.sellPrice:SetCopper(1);f.post.scripts.OnClick()
+test("a first-time seller can check a gap with a blank manual price",function()
+    local f,row=selling(false)
+    T.scan.listings(row.itemID,{T.itemOffer(1,1000,1)},false,true)
+    f.sellPrice:SetCopper(nil);f.post.scripts.OnClick();finishChecks()
+    eq(calls("search"),1);eq(calls("postItem"),0);check((f.sellPrice:GetCopper() or 0)==0)
+    f.post.scripts.OnClick();check(not M.pending)
+    f.sellPrice:SetCopper(900);f.post.scripts.OnClick();eq(calls("postItem"),1)
+end)
+
+test("price-gap review uses each selected item's book and advances only after a receipt",function()
+    withSellingBags({[0]={bagItem(101),bagItem(102)}},function(f)
+        local rows=chooseRows(f);local first,second=rows[1],rows[2]
+        T.scan.listings(first.itemID,{T.itemOffer(1,10000,1),T.itemOffer(2,50000,1)},false,true)
+        T.scan.listings(second.itemID,{T.itemOffer(3,1100,1),T.itemOffer(4,1200,1)},false,true)
+        f.checkSellPrices.scripts.OnClick();finishChecks()
+        f.undercutPost.scripts.OnClick();eq(M.pending.state,"priceGapWarning")
+        f.review.cancel.scripts.OnClick();eq(f.selected,first);eq(#A.SellSelection().entries,2)
+        f.undercutPost.scripts.OnClick();f.review.confirm.scripts.OnClick();eq(calls("postItem"),1)
+        T.event("AUCTION_HOUSE_AUCTION_CREATED",975);eq(f.selected.itemID,second.itemID)
+        f.undercutPost.scripts.OnClick();eq(calls("postItem"),2);check(not f.review:IsShown());eq(calls("search"),2)
+    end)
+end)
+
+test("a stale or wrong-variant book triggers a targeted manual check even if a saved price exists",function()
+    for _,scenario in ipairs({"stale","future","variant"}) do
+        local f,row=selling(false)
+        local k=M.CopyKey(row.key);if scenario=="variant" then k.itemSuffix=7 end
+        A.RememberDepth({key=k,seen=time()+(scenario=="stale" and -31 or scenario=="future" and 1 or 0),rows={}})
+        M:Remember(row.key,"Gear",800,50)
+        T.scan.listings(row.itemID,{},false,true)
+        f.sellPrice:SetCopper(800);f.post.scripts.OnClick();check(M:Busy())
+        finishChecks();eq(calls("postItem"),0);eq(f.sellPrice:GetCopper(),800)
+        f.post.scripts.OnClick();eq(calls("postItem"),1);eq(calls("search"),1)
+    end
+end)
+
+test("price-gap approval rechecks the book, bag, and floor and expires safely",function()
+    for _,change in ipairs({"book","bag","floor","age"}) do
+        local f,row=selling(false)
+        checkSellingOffers(row,{T.itemOffer(1,1000,1),T.itemOffer(2,5000,1)})
+        f.undercutPost.scripts.OnClick();eq(M.pending.state,"priceGapWarning")
+        if change=="book" then
+            A.RememberDepth({key=row.key,seen=time(),rows={{price=1000,available=1},{price=7000,available=3}}})
+        elseif change=="bag" then T.bag(nil)
+        elseif change=="floor" then A.SellProfile(row.key).floor=2000
+        else T.advance(31) end
+        f.review.confirm.scripts.OnClick();eq(calls("postItem"),0)
+        if change=="book" then
+            eq(T.plain(f.review.nextPrice:GetText()),A.PlainMoney(7000))
+            f.review.confirm.scripts.OnClick();eq(calls("postItem"),1)
+        else check(not M.pending and not f.review:IsShown()) end
+    end
+end)
+
+test("a high crafting cost alone no longer opens a posting warning",function()
+    local f,row,id=selling(true)
+    A.BuiltinRecipes={Alchemy={{s=99003,i=id,c=1,r={{765,3,"Herb"}}}}}
+    M:Remember(T.key(765),"Herb",1000,30)
+    checkSellingOffers(row,{{unitPrice=100,quantity=10}})
+    f.sellPrice:SetCopper(100);f.post.scripts.OnClick()
     eq(calls("postCommodity"),1);check(not f.review:IsShown())
 end)
 
-test("below-cost warning covers raised selling controls and keeps its skin color opaque",function()
-    local f=craftSale(true)
+test("price-gap warning covers raised selling controls and keeps its skin color opaque",function()
+    local f,row=selling(true)
+    checkSellingOffers(row,{{unitPrice=250,quantity=1},{unitPrice=5000,quantity=20}})
     local level,skin=f:GetFrameLevel(),A.skin
     local face=f.review.surface
     local paint=face.SetColorTexture

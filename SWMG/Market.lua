@@ -709,7 +709,7 @@ function M:RefreshDirtyBags()
     end
     A.RefreshSuite()
 end
-function M:SellSearch(row, callback)
+function M:SellSearch(row, callback, keepPrice)
     if not row then return end
     local draftPrice = A.suite and A.suite.sellPrice:Signature()
     self:Search(row.key, function(result, reason)
@@ -717,7 +717,7 @@ function M:SellSearch(row, callback)
         if result then
             row.price = result.competitor or result.minimum
             row.livePriceAt,row.savedEstimate=result.seen,false
-            if A.SetSellPrice and (not A.suite or (A.suite.selected == row and A.suite.sellPrice:Signature() == draftPrice)) then A.SetSellPrice(row.price) end
+            if not keepPrice and A.SetSellPrice and (not A.suite or (A.suite.selected == row and A.suite.sellPrice:Signature() == draftPrice)) then A.SetSellPrice(row.price) end
             self:Status(result.competitor and ("Lowest other-seller unit ask: " .. A.MoneyText(result.competitor)) or "No competing buyout found. Enter your own unit price.")
         else self:Status(reason) end
         if callback then callback(result, reason) end

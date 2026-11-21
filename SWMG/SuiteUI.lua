@@ -5,7 +5,7 @@ local pageHelp = {
     Home="Your saved market, selling queue, profession opportunities and recorded profit at a glance. Update market scans the whole AH; the adjacent Refresh list button checks the current filtered items and materials. Opening a page uses saved data.",
     Scan="Search filters the loaded catalogue by name or item ID. Refresh list checks matching items and re-sorts them; Update market scans the entire AH. View listings checks the selected item. Click a column heading to sort.\n\nUnit asks and catalogue starting asks are different: starting asks can be bids. View listings before buying. Scan modes and Load complete scan are in Settings (gear button). Search current saved prices in Shopping; this view also displays snapshots opened from History.",
     Shopping="Search searches your latest market and 90-day price history, including away from the auction house. Missing names load gradually; a link or item ID also works. History rows show an older observation, not current stock. Click an item at the auction house to open its current buyouts. Back restores your search or saved list, including its scroll position. Select a live listing, enter a quantity and maximum, then Buy now.\n\nSave to list creates or updates an item target. Use list opens or creates a named list. A maximum of 0 uses the ask. Buy now purchases the selected quantity or whole auction without a confirmation popup.",
-    Selling="Choose Sort > Alchemy first for crafted items, ingredients, and recipe items, with other bag items below. Use Sort to group by item type or by your saved selling groups. Items within a group are alphabetical. Matching bag stacks share one row with the total available quantity; different gear variants remain separate. Selecting a bag item fills its available quantity; bag changes update it until you type a manual quantity. Earlier postings do not limit a new selection. Set quantity and unit price in gold, silver and copper. Post now submits your manual price directly. Click a row, then Shift-click another to select the inclusive range in the current list order, including offscreen rows. Ctrl-click toggles individual items; Ctrl-Shift-click adds a range. Then Check selected prices. Each Undercut & post click posts the current selection and moves to the next after success. Undercut & post subtracts the Undercut / item amount from the lowest checked other-seller unit buyout and sends the selected posting on your click. The amount defaults to 10 copper and is saved for this character. Set 0 to match the lowest whole-copper price. Editing the amount does not change your manual unit price.\n\nIf that check is missing or over 30 seconds old, Check & undercut checks only this item; click again to post. No posting starts from a search callback. Price floors, protected items and selling-group limits still apply. If your unit price is below the estimated material cost per item, review the shortfall and choose Back or Post anyway. If the server requires an extra posting click, the same button becomes Complete posting.\n\nAdvanced contains price floor, saved settings, price suggestions and queue tools. Equipment posts one item at a time.",
+    Selling="Choose Sort > Alchemy first for crafted items, ingredients, and recipe items, with other bag items below. Use Sort to group by item type or by your saved selling groups. Items within a group are alphabetical. Matching bag stacks share one row with the total available quantity; different gear variants remain separate. Selecting a bag item fills its available quantity; bag changes update it until you type a manual quantity. Earlier postings do not limit a new selection. Set quantity and unit price in gold, silver and copper. Check price gap checks this item and keeps your entered price. Post now becomes available after the check. Click a row, then Shift-click another to select the inclusive range in the current list order, including offscreen rows. Ctrl-click toggles individual items; Ctrl-Shift-click adds a range. Then Check selected prices. Each Undercut & post click posts the current selection and moves to the next after success. Undercut & post subtracts the Undercut / item amount from the lowest checked other-seller unit buyout and sends the selected posting on your click. The amount defaults to 10 copper and is saved for this character. Set 0 to match the lowest whole-copper price. Editing the amount does not change your manual unit price.\n\nIf that check is missing or over 30 seconds old, Check & undercut checks only this item; click again to post. No posting starts from a search callback. Price floors, protected items and selling-group limits still apply. SWMG warns when the lowest competing price and your proposed price are both at least 30% below the next price. The lowest price must have just one unit or fewer units than all higher prices combined. Choose Back to edit or Post anyway to keep your price. If the server requires an extra posting click, the same button becomes Complete posting.\n\nAdvanced contains price floor, saved settings, price suggestions and queue tools. Equipment posts one item at a time.",
     ["My Auctions"]="Refresh list above loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nEqual prices are not undercuts. Commodity prices are verified against your own live listings. Cancel all undercut handles lower-priced competitors; Cancel all tied handles Tied lowest listings, including Unknown positions; only confirmed front-of-line ties (0) are skipped. Cancel all tied + undercut combines both eligible groups in one batch. Each button sends the first cancellation immediately, then advances with one click per auction. Items ahead uses the last complete search, counts units (not sellers), and excludes your stock. Combined price buckets show Unknown. Stop ends the batch. Protected, sold and unchecked auctions are excluded. Cancellations lose the deposit. Collect mail before reposting.",
     Disenchant="Select a result and click Check prices to load its live price here. Buy now purchases that checked auction without a popup. An exact auction stays exact; saved possibilities use the cheapest available auction with the selected quantity. Use View listings to compare offers in Shopping.\n\nRecalculate uses saved prices. Refresh DE gear collects weapon/armor prices in pages and reuses saved materials. Options > Verify candidates runs slower, detailed gear and material searches. Options also contains advanced filters, Use latest scan and Bag workbench. Starting asks may be bids.\n\nMinimum profit accepts gold, silver and copper. Fee and buffer reduce the estimated DE value; the live buyout must still meet your profit, return and cost filters.",
     Materials="A price cap lowers a known material price used in valuation; it cannot fill a missing price. Set 0 to remove a cap. Prices are asking prices, not guaranteed proceeds.",
@@ -204,11 +204,11 @@ end
 function A.ReviewNotice(text)
     M:Status(text)
 end
-function A.ShowCraftCostWarning(post)
+function A.ShowPriceGapWarning(post)
     local f = A.suite
     if not f or not A.FrameVisible(f) then
         M:ClearTrade()
-        M:Status("Below estimated crafting cost. Open Selling to review this post.")
+        M:Status("Large gap between competing prices. Open Selling to review this post.")
         return
     end
     A.CloseActionMenu()
@@ -216,8 +216,11 @@ function A.ShowCraftCostWarning(post)
     review.post = post
     review.item:SetText(post.quantity .. " x " .. A.ItemLabel(post.row))
     review.price:SetText(A.MoneyText(post.price))
-    review.cost:SetText(A.MoneyText(math.ceil(post.warnedCraftCost), "cost"))
-    review.loss:SetText(A.MoneyText(math.ceil((post.warnedCraftCost - post.price) * post.quantity), "negative"))
+    local low, following = post.reviewedDepth.levels[1], post.reviewedDepth.levels[2]
+    review.lowest:SetText(A.MoneyText(low.price))
+    review.nextPrice:SetText(A.MoneyText(following.price))
+    review.gap:SetText(string.format("%d at the lowest price, %d at the next. The lowest is %.0f%% cheaper.",
+        low.quantity, following.quantity, 100 * (1 - low.price / following.price)))
     -- A popped-out suite can be raised or reparented between warnings.
     local level = math.max(200, f:GetFrameLevel() + 100)
     f.reviewShade:SetFrameLevel(level)
@@ -252,7 +255,8 @@ function A.RefreshSellingDraft()
     if f.tab=="Selling" and not M.pending then A.SyncSellQuantity(f.selected) end
     local price, reason = A.UndercutPrice(f.selected)
     local continuation=M.pending and M.pending.kind=="post" and M.pending.state=="serverReview"
-    f.post:SetText(continuation and "Complete posting" or "Post now")
+    local needsDepth = f.tab=="Selling" and f.selected and not A.FreshSellingDepth(f.selected)
+    f.post:SetText(continuation and "Complete posting" or needsDepth and "Check price gap" or "Post now")
     f.undercutPost:SetText(continuation and "Complete posting" or reason=="refresh" and "Check & undercut" or "Undercut & post")
     f.checkSellPrices:SetText(#A.SellSelection().entries>0 and "Check selected prices" or A.ActionText.checkPrices)
     local unit, quantity = f.sellPrice:GetCopper(), tonumber(f.sellQty:GetText())
@@ -767,7 +771,7 @@ function A.BuildSuite()
     review.surface:SetPoint("TOPLEFT", review, "TOPLEFT", 1, -1)
     review.surface:SetPoint("BOTTOMRIGHT", review, "BOTTOMRIGHT", -1, 1)
     A.RefreshSurface()
-    A.TextRole(label(review, "Post below crafting cost?", 20, -16, 400), "title")
+    A.TextRole(label(review, "Large gap in auction prices", 20, -16, 400), "title")
     review.item = label(review, "", 20, -42, 400, 34)
     review.item:SetWordWrap(true)
     local function priceRow(caption, y, role)
@@ -778,9 +782,10 @@ function A.BuildSuite()
         return A.TextRole(value, "number")
     end
     review.price = priceRow("Listing price per item", -80, "muted")
-    review.cost = priceRow("Material cost per item", -104, "muted")
-    review.loss = priceRow("Listing loss before AH fees", -130, "heading")
-    A.TextRole(label(review, "Based on saved reagent prices and average recipe yield.", 20, -161, 400, 30), "muted")
+    review.lowest = priceRow("Lowest competing unit price", -104, "muted")
+    review.nextPrice = priceRow("Next competing unit price", -130, "heading")
+    review.gap = A.TextRole(label(review, "", 20, -155, 400, 34), "warning")
+    review.gap:SetWordWrap(true)
     review.confirm = button(review, "Post anyway", 190, -193, 132, function() M:Confirm(review.post) end)
     review.cancel = button(review, "Back", 330, -193, 90, function() M:ClearTrade(); M:Status("Transaction review cancelled.") end)
     review:Hide();shade:Hide()

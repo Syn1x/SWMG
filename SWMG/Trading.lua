@@ -258,6 +258,27 @@ function A.UndercutPrice(row, amount)
     end
     return math.floor(lowest - amount)
 end
+local GAP_PERCENT = 30
+
+function A.FreshSellingDepth(row)
+    if not row or not row.key then return end
+    local book = A.FeatureState().depth[A.Key(row.key)]
+    local age = book and time() - book.at
+    if age and age >= 0 and age <= 30 then return book end
+end
+
+local function lowPriceGap(book, price)
+    local levels = book.levels
+    local low, following = levels[1], levels[2]
+    if not following or math.max(low.price, price) * 100 > following.price * (100 - GAP_PERCENT) then return end
+    if low.quantity == 1 then return true end
+    local higher = 0
+    for i = 2, #levels do
+        higher = higher + levels[i].quantity
+        if higher > low.quantity then return true end
+    end
+end
+
 function A.ContinueInlinePost()
     local p=M.pending
     if p and p.kind=="post" and p.state=="serverReview" then M:Confirm();return true end
@@ -266,11 +287,21 @@ function A.PostSelectedItem()
     if A.ContinueInlinePost() then return end
     local f=A.suite
     if not f or f.tab~="Selling" or not M:Ready() then return end
-    local price=f.sellPrice:GetCopper()
-    if not price or price<=0 or not A.SaveSellProfile(f.selected,tonumber(f.sellQty:GetText()),price,f.sellFloor:GetCopper(),f.durationIndex) then
-        M:Status("Select an item and enter a valid quantity, price and minimum.");return
+    local row = f.selected
+    if not row then M:Status("Select a bag item first."); return end
+    if not A.FreshSellingDepth(row) then
+        M:SellSearch(row, function(result)
+            if result and f.tab=="Selling" and f.selected==row then
+                M:Status("Listings checked. Set your unit price, then click Post now.")
+            end
+        end, true)
+        return
     end
-    if M:PreparePost(f.selected,tonumber(f.sellQty:GetText()),price,f.durationIndex,true) then M:Confirm() end
+    local price, quantity = f.sellPrice:GetCopper(), tonumber(f.sellQty:GetText())
+    if not price or price<=0 or not A.SaveSellProfile(row,quantity,price,f.sellFloor:GetCopper(),f.durationIndex) then
+        M:Status("Enter a valid quantity, price and minimum.");return
+    end
+    if M:PreparePost(row,quantity,price,f.durationIndex,true) then M:Confirm() end
 end
 function A.CancelAuctionNow(row)
     local p=M.pending
@@ -321,7 +352,7 @@ end
 function M:Confirm(approvedPost)
     local p = self.pending
     if not p or approvedPost and approvedPost ~= p then return end
-    local overriding = p.kind == "post" and p.state == "craftCostWarning" and approvedPost == p
+    local overriding = p.kind == "post" and p.state == "priceGapWarning" and approvedPost == p
     if not overriding and p.state ~= "review" and p.state ~= "serverReview" then return end
     if not A.ahOpen or InCombatLockdown() or self:Busy() or A.Scanner:Busy() then self:FailTrade("Action cancelled; auction house unavailable or busy."); return end
     if GetTime() - p.at > 30 then self:FailTrade("Review expired. Refresh and try again."); return end
@@ -347,15 +378,15 @@ function M:Confirm(approvedPost)
         local deposit, reason = self:ValidatePost(p.row, p.quantity, p.price, p.duration)
         if not deposit or deposit ~= p.deposit then self:ClearTrade(); self:Status(reason or "The deposit changed. Review the posting again."); return end
         if p.state ~= "serverReview" then
-            local unitCost, loading = A.Profession:SaleCraftUnitCost(p.row.key)
-            if not unitCost and loading then
+            local book = A.FreshSellingDepth(p.row)
+            if overriding and not book then
                 self:ClearTrade()
-                self:Status("Crafting material prices are loading. Try posting again in a moment.")
+                self:Status("The price check expired. Check this item again before posting.")
                 return
             end
-            if unitCost and p.price < unitCost and (not overriding or unitCost > p.warnedCraftCost) then
-                p.warnedCraftCost, p.state = unitCost, "craftCostWarning"
-                A.ShowCraftCostWarning(p)
+            if book and book ~= p.reviewedDepth and lowPriceGap(book, p.price) then
+                p.reviewedDepth, p.state = book, "priceGapWarning"
+                A.ShowPriceGapWarning(p)
                 return
             end
         end

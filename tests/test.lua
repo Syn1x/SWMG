@@ -637,6 +637,7 @@ test('selling selection keeps posting controls visible and history returns to th
     f.rows[1].scripts.OnClick(f.rows[1]); local row = f.selected
     eq(row, M.bags[1]); check(not f.itemView or not f.itemView:IsShown()); check(f.panels.Selling:IsShown())
     check(f.post.enabled); check(f.itemPane.history.enabled); eq(f.sellQty:GetText(), '1')
+    A.RememberDepth({key=row.key,seen=time(),rows={}})
     f.sellPrice:SetCopper(1000); f.durationIndex = 3
     local requests = #calls
     f.itemPane.history.scripts.OnClick(); check(f.itemView:IsShown()); eq(f.itemView.back:GetText(), 'Back to Selling')

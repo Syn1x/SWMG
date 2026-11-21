@@ -76,6 +76,7 @@ local function selling(fn)
     AH.GetAvailablePostCount=function()return count end
     T.reset();T.setupItem(10940,1,7,1);T.bag({itemID=10940,hyperlink='item:10940',stackCount=20})
     A.OpenSuite('Selling');local f=A.suite;A.SelectItemRow(M.bags[1])
+    A.RememberDepth({key=f.selected.key,seen=time(),commodity=true,rows={}})
     f.sellPrice:SetCopper(1000);f.sellFloor:SetCopper(0);f.sellQty:SetText('7')
     local ok,why=xpcall(function()fn(f,function(n)count=n end)end,debug.traceback)
     AH.GetAvailablePostCount=old;check(ok,why)

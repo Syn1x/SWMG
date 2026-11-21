@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.175-alpha
+
+- Replace the below-crafting-cost posting warning with a warning for a thin, low-priced listing at least 30% below the next competing price. Both manual and undercut posts show the two prices and quantities before you commit.
+- When manual posting needs fresh prices, check only the selected item and keep the entered price and quantity.
+
 ## 0.9.174-alpha
 
 - Include older sales in character reports when the realm label changes for the same player GUID.
