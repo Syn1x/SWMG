@@ -151,8 +151,8 @@ function A.ToggleActionMenu(owner,anchor,items,name)
     A.CloseActionMenu()
     if not menu then
         menu=CreateFrame("Frame",name,owner);owner.faActionMenu=menu
-        menu:SetAllPoints(owner);menu:SetFrameStrata("FULLSCREEN_DIALOG")
-        menu.dismiss=CreateFrame("Button",nil,menu);menu.dismiss:SetAllPoints(UIParent)
+        menu:SetAllPoints(owner)
+        menu.dismiss=CreateFrame("Button",nil,menu);menu.dismiss:SetAllPoints(menu)
         menu.dismiss:SetScript("OnClick",A.CloseActionMenu)
         menu.panel=CreateFrame("Frame",nil,menu,"BackdropTemplate")
         menu.panel:EnableMouse(true);menu.panel:SetClampedToScreen(true)

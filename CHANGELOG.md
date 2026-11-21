@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.178-alpha
+
+- Clicking another WoW window moves the SWMG pop-out behind it and releases the active text field. Click the pop-out to bring it forward again. Dropdowns and price warnings stay within their window.
+
 ## 0.9.177-alpha
 
 - Show this character’s active auction value and estimated proceeds after the AH fee at the top of Selling. The total follows remaining quantities, posts, sales, cancellations and expirations.

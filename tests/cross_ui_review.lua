@@ -74,7 +74,7 @@ test('dropdown layers follow raised windows and reused menus remain above their 
         for _,base in ipairs({650,950})do
             f:SetFrameLevel(base);f:SetFrameStrata('DIALOG')
             A.ToggleActionMenu(f,f.moreTabs,{{text='Test option',action=function()end}},'CrossAuditMenu')
-            local menu=A.actionMenu;eq(menu:GetFrameStrata(),'FULLSCREEN_DIALOG')
+            local menu=A.actionMenu;eq(menu:GetFrameStrata(),f:GetFrameStrata())
             check(menu:GetFrameLevel()>base);check(menu.dismiss:GetFrameLevel()>menu:GetFrameLevel())
             check(menu.panel:GetFrameLevel()>menu.dismiss:GetFrameLevel());check(menu.rows[1]:GetFrameLevel()>menu.panel:GetFrameLevel())
             menu.dismiss.scripts.OnClick();check(not A.actionMenu and not menu:IsShown())

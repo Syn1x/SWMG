@@ -845,7 +845,7 @@ test("price-gap warning covers raised selling controls and keeps its skin color 
         A.skin=skin
         for _,raised in ipairs({650,950})do
             f:SetFrameLevel(raised);f.sellPrice:SetCopper(250);f.post.scripts.OnClick()
-            eq(f.review:GetFrameStrata(),"FULLSCREEN_DIALOG")
+            eq(f.review:GetFrameStrata(),f:GetFrameStrata())
             check(f.reviewShade:GetFrameLevel()>raised)
             check(f.review:GetFrameLevel()>f.reviewShade:GetFrameLevel())
             check(f.review.confirm:GetFrameLevel()>f.review:GetFrameLevel())

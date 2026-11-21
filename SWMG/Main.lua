@@ -171,6 +171,7 @@ for _, event in ipairs({"TRADE_SKILL_CRAFT_BEGIN", "TRADE_SKILL_ITEM_CRAFTED_RES
 for _, event in ipairs({"UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED"}) do pcall(frame.RegisterEvent, frame, event) end
 for _, event in ipairs({"AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "AUCTION_HOUSE_BROWSE_FAILURE"}) do pcall(frame.RegisterEvent, frame, event) end
 for _, event in ipairs({"ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN"}) do pcall(frame.RegisterEvent, frame, event) end
+pcall(frame.RegisterEvent, frame, "GLOBAL_MOUSE_DOWN")
 pcall(frame.RegisterEvent, frame, "SPELLS_CHANGED")
 pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_POST_ERROR")
 pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_SHOW_NOTIFICATION")
@@ -180,6 +181,7 @@ local tradeReceipts={COMMODITY_PURCHASE_SUCCEEDED=true,AUCTION_HOUSE_AUCTION_CRE
     AUCTION_CANCELED=true,AUCTION_HOUSE_PURCHASE_COMPLETED=true,ITEM_PURCHASED=true,CHAT_MSG_SYSTEM=true}
 frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
     if A.persistenceBlocked then return end
+    if event == "GLOBAL_MOUSE_DOWN" then A.WindowMouseDown(); return end
     if event == "AUCTION_HOUSE_SHOW_NOTIFICATION" or event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then
         if A.db then
             A.Market:TradeEvent(event,arg,arg2,arg3)

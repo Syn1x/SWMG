@@ -141,6 +141,52 @@ function A.LayoutFloatingWindow(host)
     if host.dock then host.dock:SetEnabled(A.ahOpen == true) end
     host.faLayoutBusy = nil
 end
+-- Only our floating hosts change layers. Docked content follows the native AH.
+local function lowerOtherWindow(host, active)
+    if host and host ~= active and host:IsShown() and host:GetFrameStrata() ~= "LOW" then
+        host:SetFrameStrata("LOW")
+        host:Lower()
+    end
+end
+function A.FocusFloatingWindow(active, opening)
+    lowerOtherWindow(A.auctionFloat, active)
+    lowerOtherWindow(A.professionHost, active)
+    if active and (opening or active:GetFrameStrata() ~= "HIGH") then
+        active:SetFrameStrata("HIGH")
+        active:Raise()
+    end
+end
+local function owningWindow(region)
+    while region and region ~= UIParent do
+        if region.IsForbidden and region:IsForbidden() then return end
+        if region == A.auctionFloat or region == A.professionHost then return region end
+        if region == A.suite then return A.suiteDetached and A.auctionFloat or region end
+        region = region:GetParent()
+    end
+end
+local function mouseTarget()
+    if GetMouseFoci then
+        -- Motion-only overlays can precede the frame that actually receives the click.
+        for _, region in ipairs(GetMouseFoci()) do
+            if region.IsForbidden and region:IsForbidden() then return region end
+            if not region.IsMouseClickEnabled or region:IsMouseClickEnabled() ~= false then return region end
+        end
+    elseif GetMouseFocus then
+        return GetMouseFocus()
+    end
+end
+function A.WindowMouseDown()
+    if not A.FrameVisible(A.suite) and not A.FrameVisible(A.professionHost) then return end
+    local clicked = owningWindow(mouseTarget())
+    local edit = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+    if edit then
+        local owner = owningWindow(edit)
+        if owner and owner ~= clicked then edit:ClearFocus() end
+    end
+    if A.actionMenu and owningWindow(A.actionMenu) ~= clicked then A.CloseActionMenu() end
+    if clicked == A.suite then clicked = nil end
+    A.FocusFloatingWindow(clicked)
+end
 local function chromeButton(host, text, right, width, callback)
     local b = CreateFrame("Button", nil, host, "UIPanelButtonTemplate")
     b:SetPoint("TOPRIGHT", right, -6); b:SetSize(width, 25); b:SetText(text); b:SetScript("OnClick", callback)
@@ -148,7 +194,7 @@ local function chromeButton(host, text, right, width, callback)
 end
 function A.CreateFloatingWindow(id, name, title, close, dock)
     local host = CreateFrame("Frame", name, UIParent, "BackdropTemplate")
-    host.faWindowID = id; host:SetFrameStrata("DIALOG"); host:EnableMouse(true); host:SetMovable(true); host:SetResizable(true); host:SetClampedToScreen(true)
+    host.faWindowID = id; host:SetFrameStrata("HIGH"); host:EnableMouse(true); host:SetMovable(true); host:SetResizable(true); host:SetClampedToScreen(true)
     host:SetToplevel(true); host:SetDontSavePosition(true)
     host:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1})
     host:SetBackdropColor(.045, .055, .06, .98); host:SetBackdropBorderColor(.18, .25, .27, 1)
@@ -188,8 +234,7 @@ function A.CreateFloatingWindow(id, name, title, close, dock)
 end
 function A.ParentCanvas(canvas, parent)
     if canvas:GetParent() ~= parent then canvas:SetParent(parent); canvas.faLayoutHost = nil end
-    local strata, level = parent:GetFrameStrata(), parent:GetFrameLevel()
-    if type(strata) == "string" then canvas:SetFrameStrata(strata) end
+    local level = parent:GetFrameLevel()
     if type(level) == "number" then canvas:SetFrameLevel(level + 1) end
 end
 function A.LayoutSuiteActions()
@@ -199,7 +244,7 @@ function A.LayoutSuiteActions()
     if f.faActionAnchor==anchor and f.help:GetParent()==parent and f.settingsButton:GetParent()==parent then return end
     f.faActionAnchor=anchor
     for _,control in ipairs({f.help,f.settingsButton}) do
-        control:SetParent(parent);control:SetFrameStrata(parent:GetFrameStrata())
+        control:SetParent(parent)
         control:SetFrameLevel(parent:GetFrameLevel()+20);control:ClearAllPoints();control:Show()
     end
     f.help:SetPoint("RIGHT",anchor,"LEFT",-8,0)
@@ -222,7 +267,7 @@ function A.ShowFloatingSuite()
     A.suiteDetached = true
     A.BindFloatingCanvas(A.auctionFloat, A.suite)
     A.LayoutSuiteActions()
-    A.auctionFloat:Show(); A.auctionFloat:Raise(); A.suite:Show()
+    A.auctionFloat:Show(); A.FocusFloatingWindow(A.auctionFloat, true); A.suite:Show()
     if A.suite.floatToggle then A.suite.floatToggle:Hide() end
 end
 function A.SetSuiteDetached(detached)

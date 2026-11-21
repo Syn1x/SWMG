@@ -70,6 +70,78 @@ local function fits(host, canvas)
     check(660 * scale <= host:GetHeight() - 56 + .0001)
     near(canvas:GetEffectiveScale(), UIParent:GetEffectiveScale() * scale)
 end
+-- Drive the same global event as the client. Mouse focus can list a hover-only
+-- region before the button which actually receives the press.
+local function withMouse(run)
+    local modern,legacy,keyboard=GetMouseFoci,GetMouseFocus,GetCurrentKeyBoardFocus
+    local target,edit
+    local function click(frame,field,oldAPI,overlay)
+        target,edit=frame,field
+        GetCurrentKeyBoardFocus=function()return edit end
+        GetMouseFoci=nil
+        if oldAPI then GetMouseFocus=function()return target end
+        else GetMouseFoci=function()return overlay and {overlay,target} or {target}end end
+        T.event('GLOBAL_MOUSE_DOWN','LeftButton')
+    end
+    local ok,why=xpcall(function()run(click)end,debug.traceback)
+    GetMouseFoci,GetMouseFocus,GetCurrentKeyBoardFocus=modern,legacy,keyboard
+    check(ok,why)
+end
+test('a single outside click releases a popped-out Selling field and leaves other windows usable',function()
+    reset();open('Selling');A.SetSuiteDetached(true)
+    local f,host=A.suite,A.auctionFloat
+    local bag=CreateFrame('Frame',nil,UIParent)
+    local slot=CreateFrame('Button',nil,bag)
+    local overlay=CreateFrame('Frame',nil,host);overlay.IsMouseClickEnabled=function()return false end
+    local blurred=0;f.sellQty.ClearFocus=function()blurred=blurred+1 end
+    f.sellQty:SetText('7')
+    local calls=#T.calls()
+    withMouse(function(click)
+        click(f.sellQty,f.sellQty);eq(blurred,0)
+        f.sellOptions.scripts.OnClick();local menu=A.actionMenu
+        eq(menu.dismiss.allPoints,menu)
+        click(menu.rows[1],f.sellQty);eq(A.actionMenu,menu);eq(blurred,0)
+        local revision=A.uiRevision
+        click(slot,f.sellQty,false,overlay)
+        eq(blurred,1);eq(A.uiRevision,revision);check(not A.actionMenu)
+        eq(host:GetFrameStrata(),'LOW');eq(f:GetFrameStrata(),'LOW');eq(f.help:GetFrameStrata(),'LOW')
+        eq(f.review:GetFrameStrata(),'LOW');eq(bag:GetFrameStrata(),'MEDIUM')
+        check(host:IsShown() and f:IsShown());eq(f.sellQty:GetText(),'7');eq(f.tab,'Selling')
+        A.LayoutSuite();eq(host:GetFrameStrata(),'LOW')
+        local chat=CreateFrame('EditBox',nil,UIParent);chat.ClearFocus=function()error('Cleared native chat focus')end
+        click(f.sellOptions,chat);eq(host:GetFrameStrata(),'HIGH');eq(f.review:GetFrameStrata(),'HIGH')
+        eq(f.settingsButton:GetFrameStrata(),'HIGH')
+    end)
+    eq(#T.calls(),calls)
+end)
+test('docked SWMG releases its input without changing the native owner or submitting a warning',function()
+    reset();open('Selling');local f=A.suite
+    local external=CreateFrame('Frame',nil,UIParent);external.IsForbidden=function()return true end
+    external.GetParent=function()error('Inspected forbidden parent')end
+    local cleared=0;f.sellQty.ClearFocus=function()cleared=cleared+1 end
+    local pending={kind='post',state='priceGapWarning'}
+    M.pending=pending;f.reviewShade:Show();f.review:Show()
+    local old,calls=AuctionHouseFrame:GetFrameStrata(),#T.calls()
+    withMouse(function(click)
+        click(external,f.sellQty,true)
+        eq(cleared,1);check(f.reviewShade:IsShown() and f.review:IsShown());eq(M.pending,pending)
+        eq(AuctionHouseFrame:GetFrameStrata(),old);eq(f:GetFrameStrata(),old)
+    end)
+    M.pending=nil;A.HideReview();eq(#T.calls(),calls)
+end)
+test('standalone profession window yields focus and can be brought back with one click',function()
+    reset();A.ahOpen=false;A.OpenProfessions('Recipes')
+    local v,host=A.professionPanel,A.professionHost
+    local calls=#T.calls()
+    withMouse(function(click)
+        click(UIParent);eq(host:GetFrameStrata(),'LOW');eq(v:GetFrameStrata(),'LOW')
+        click(v.options);eq(host:GetFrameStrata(),'HIGH');eq(v:GetFrameStrata(),'HIGH');check(host:IsShown())
+        click(nil);eq(host:GetFrameStrata(),'LOW')
+        A.OpenProfessions('Recipes');eq(host:GetFrameStrata(),'HIGH')
+    end)
+    eq(#T.calls(),calls)
+end)
+
 test('pop out and dock preserve the selected view and input fields without new AH queries', function()
     reset(); open('Selling'); local f = A.suite
     f.sellQty:SetText('17'); f.sellPrice:SetCopper(12345); local calls = #T.calls()

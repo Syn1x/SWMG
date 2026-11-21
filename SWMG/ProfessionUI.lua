@@ -1282,7 +1282,7 @@ function A.OpenProfessions(page, item)
                 function() if A.ahOpen then A.OpenProfessions() else A.Print("Open the auction house before docking professions.") end end)
             A.RefreshSurface()
         end
-        A.professionHost:Show(); A.professionHost:Raise()
+        A.professionHost:Show(); A.FocusFloatingWindow(A.professionHost, true)
         if not A.professionPanel then A.BuildProfessionPanel(A.professionHost.body) end
         A.BindFloatingCanvas(A.professionHost, A.professionPanel)
     end

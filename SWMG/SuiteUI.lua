@@ -762,7 +762,7 @@ function A.BuildSuite()
 
     end)
     local shade = CreateFrame("Frame", nil, f)
-    f.reviewShade=shade;shade:SetAllPoints(f);shade:SetFrameStrata("FULLSCREEN_DIALOG")
+    f.reviewShade=shade;shade:SetAllPoints(f)
     shade:EnableMouse(true);shade:EnableMouseWheel(true);shade:SetScript("OnMouseWheel",function()end)
     shade.dim=shade:CreateTexture(nil,"BACKGROUND");shade.dim:SetAllPoints(shade);shade.dim:SetColorTexture(0,0,0,.62)
     local review = CreateFrame("Frame", nil, shade)
