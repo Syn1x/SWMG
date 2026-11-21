@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.179-alpha
+
+- Show the number of units this character has listed next to the auction coin in Professions → Crafting. A plus sign marks a partial count.
+
 ## 0.9.178-alpha
 
 - Clicking another WoW window moves the SWMG pop-out behind it and releases the active text field. Click the pop-out to bring it forward again. Dropdowns and price warnings stay within their window.

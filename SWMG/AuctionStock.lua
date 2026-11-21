@@ -165,10 +165,10 @@ function A.ListedAuctionsText()
     return title.."  "..A.MoneyText(summary.gross).."   |   Est. after fee  "..A.MoneyText(afterFee)
 end
 function A.CraftAuctionLabel(row,name)
-    if A.CraftAuctionCount(row)>0 then
-        return "|TInterface\\GossipFrame\\AuctioneerGossipIcon:14:14:0:0|t "..name
-    end
-    return name
+    local quantity, stock = A.CraftAuctionCount(row)
+    if quantity == 0 then return name end
+    local suffix = stock.partial and "+" or ""
+    return "|TInterface\\GossipFrame\\AuctioneerGossipIcon:14:14:0:0|t "..quantity..suffix.."  "..name
 end
 function A.AppendCraftAuctionTooltip(tooltip,row)
     local n,s=A.CraftAuctionCount(row)

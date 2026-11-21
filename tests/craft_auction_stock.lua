@@ -67,6 +67,7 @@ test('a first posting before an owned snapshot reports a lower bound instead of 
     fixture(function()
         A.RecordPostedAuction({row={key=T.key(101)},quantity=7,duration=1},3)
         local n,s=count(101);eq(n,7);check(s.partial)
+        check(A.CraftAuctionLabel({key=T.key(101)},'Potion'):find('|t 7+  Potion',1,true))
         local lines={};local tooltip={AddDoubleLine=function(_,a,b)lines[#lines+1]=a..': '..b end,AddLine=function(_,s)lines[#lines+1]=s end}
         A.AppendCraftAuctionTooltip(tooltip,{key=T.key(101)});check(lines[1]:find('At least 7',1,true));check(lines[2]:find('Last checked',1,true))
     end)
@@ -89,13 +90,18 @@ test('unchanged auction events preserve valuation caches and many row lookups do
         eq(M.craftAuctionStock,cache);eq(reads(),before);eq(#T.calls(),0)
     end)
 end)
-test('crafting icons use recipe outputs instead of learning scrolls and retain rarity text',function()
+test('crafting coin shows remaining output units across stacks and keeps the rarity-colored name',function()
     fixture(function(set)
-        set({auction(1,101,5)});P:CaptureAuctions()
+        local row={key=T.key(202),recipe={key=T.key(101)}}
         local name='|cff1eff00Potion|r'
-        local label=A.CraftAuctionLabel({key=T.key(202),recipe={key=T.key(101)}},name)
-        check(label:find('AuctioneerGossipIcon',1,true));check(label:find(name,1,true))
-        eq(A.CraftAuctionLabel({key=T.key(102)},name),name)
+        local icon='|TInterface\\GossipFrame\\AuctioneerGossipIcon:14:14:0:0|t '
+        set({auction(1,101,5),auction(2,101,7),auction(3,202,99)});P:CaptureAuctions()
+        eq(A.CraftAuctionLabel(row,name),icon..'12  '..name)
+        set({auction(1,101,4,1),auction(1,101,1),auction(2,101,7)});P:CaptureAuctions()
+        eq(A.CraftAuctionLabel(row,name),icon..'8  '..name)
+        M:RemoveCancelledAuction(2);eq(A.CraftAuctionLabel(row,name),icon..'1  '..name)
+        M:RemoveCancelledAuction(1);eq(A.CraftAuctionLabel(row,name),name)
+        eq(A.CraftAuctionLabel({key=T.key(102)},name),name);eq(#T.calls(),0)
     end)
 end)
 test('crafting performs one queued owned query per AH visit and does not scan the market or query per redraw',function()
@@ -129,7 +135,9 @@ test('crafting rows show only listed outputs and shared rows clear the badge on 
         P:Changed();set({auction(1,101,5)});P:CaptureAuctions();A.OpenSuite('Crafting')
         for _=1,100 do A.BackgroundTick()end;A.RefreshSuite();eq(#A.suite.data,2)
         for _,display in ipairs(A.suite.rows)do if display.data then
-            eq(not not display.cells[1]:GetText():find('AuctioneerGossipIcon',1,true),display.data.key.itemID==101)
+            local label=display.cells[1]:GetText()
+            eq(not not label:find('AuctioneerGossipIcon',1,true),display.data.key.itemID==101)
+            if display.data.key.itemID==101 then check(label:find('|t 5  ',1,true)) end
         end end
         local selected=A.suite.data[1];A.SelectItemRow(selected)
         M.owned={{auctionID=1,key=T.key(101),name='Potion',quantity=5,total=1000}}
