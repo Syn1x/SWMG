@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.176-alpha
+
+- Fix gear posting from Selling. Manual and undercut listings now submit the chosen buyout with the starting bid left empty, including when the server requests a second posting click.
+
 ## 0.9.175-alpha
 
 - Replace the below-crafting-cost posting warning with a warning for a thin, low-priced listing at least 30% below the next competing price. Both manual and undercut posts show the two prices and quantities before you commit.

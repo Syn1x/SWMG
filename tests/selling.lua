@@ -53,15 +53,24 @@ test('selling coin fields preserve exact copper and reject invalid denominations
     f.sellPrice:SetCopper(nil);f.post.scripts.OnClick();check(not M.pending)
 end)
 test('undercut posts selected gear at ten copper below fresh competitors only once',function()
-    local f,row=selling();quote(row,12345);f.durationIndex=3
+    local f,row=selling();quote(row,38898);f.durationIndex=3
     f.undercutPost.scripts.OnClick()
-    eq(M.pending.price,12335);eq(M.pending.quantity,1);eq(M.pending.duration,3);eq(M.pending.state,'waiting')
-    eq(f.sellPrice:GetCopper(),12335);eq(calls('postItem'),1)
-    local sent=last('postItem');eq(sent.args[4],12335);eq(sent.args[5],12335)
+    eq(M.pending.price,38888);eq(M.pending.quantity,1);eq(M.pending.duration,3);eq(M.pending.state,'waiting')
+    eq(f.sellPrice:GetCopper(),38888);eq(calls('postItem'),1)
+    local sent=last('postItem');eq(sent.args[1],row.location);eq(sent.args[4],nil);eq(sent.args[5],38888)
     f.undercutPost.scripts.OnClick();eq(calls('postItem'),1)
     eq(#A.features.ledger,0)
     T.event('AUCTION_HOUSE_AUCTION_CREATED',901);eq(#A.features.ledger,1);check(not M.pending)
 end)
+test('manual gear posts use the exact entered buyout even at one copper',function()
+    local f,row=selling(false);checkedEmpty(row)
+    f.sellPrice:SetCopper(1);f.post.scripts.OnClick()
+    local sent=last('postItem');eq(calls('postItem'),1);eq(sent.args[1],row.location)
+    eq(sent.args[3],1);eq(sent.args[4],nil);eq(sent.args[5],1)
+    eq(#A.features.ledger,0)
+    T.event('AUCTION_HOUSE_AUCTION_CREATED',904);eq(#A.features.ledger,1);check(not M.pending)
+end)
+
 test('undercut posts the chosen commodity quantity with integer unit price',function()
     local f,row=selling(true);quote(row,1234);f.sellQty:SetText('7');f.durationIndex=1
     f.undercutPost.scripts.OnClick();eq(calls('postCommodity'),1);eq(calls('postItem'),0)

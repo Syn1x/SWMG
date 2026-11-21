@@ -395,7 +395,8 @@ function M:Confirm(approvedPost)
             args = {p.row.location, p.duration, p.quantity, p.price}
         else
             action = p.state == "serverReview" and "ConfirmPostItem" or "PostItem"
-            args = {p.row.location, p.duration, 1, p.price, p.price}
+            -- Buyout-only equipment posts omit the bid but must still pass the fifth argument.
+            args = {p.row.location, p.duration, 1, nil, p.price, n = 5}
         end
     elseif p.kind == "cancel" then
         if AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady() then
@@ -427,7 +428,7 @@ function M:Confirm(approvedPost)
     local call=beginCall(p,action)
     if not call then return end
     -- Submit before hiding/replacing the button which owns this click.
-    local confirmation=AH[action](unpack(args))
+    local confirmation=AH[action](unpack(args, 1, args.n or #args))
     returned(call)
     if self.pending ~= p then return end
     if p.kind == "post" and confirmation == true then

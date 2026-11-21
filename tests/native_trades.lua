@@ -104,7 +104,11 @@ test('all eight native auction submissions stay outside addon protected-call wra
                 eq(counts[name],1);eq(counts['Confirm'..name],1);eq(args[name][3],isCommodity and 5 or 1)
                 M:ClearTrade()
             end
-            eq(args.PostItem[4],1000);eq(args.PostItem[5],1000);eq(args.PostCommodity[4],1000)
+            for _,name in ipairs({'PostItem','ConfirmPostItem'})do
+                eq(args[name].n,5);eq(args[name][4],nil);eq(args[name][5],1000)
+            end
+            eq(args.PostCommodity.n,4);eq(args.PostCommodity[4],1000)
+            eq(args.ConfirmPostCommodity.n,4);eq(args.ConfirmPostCommodity[4],1000)
             eq(#A.FeatureState().ledger,0)
         end,{PostItem=function()return true end,PostCommodity=function()return true end})
     end)
