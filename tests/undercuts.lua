@@ -55,6 +55,7 @@ test('commodity owned stack convention also resolves correctly and own-only stoc
     commodity(7200,6,{{unitPrice=1200,quantity=6,numOwnerItems=6,containsOwnerItem=true}},function(row)
         eq(row.price,1200);eq(row.total,7200);eq(row.competitor,nil);eq(row.check,'No rivals');check(not row.undercut)
         check(M.status:find('1 no rivals',1,true))
+        check(T.plain(A.ListedAuctionsText()):find('Listed  '..A.PlainMoney(7200),1,true))
     end)
 end)
 test('same-variant item auctions use unit buyouts and one query with individual results',function()

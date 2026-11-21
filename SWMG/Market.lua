@@ -619,6 +619,7 @@ function M:CheckUndercuts()
                 local unchanged = self:SameOwnedAuction(row,live)
                 local price = result and unchanged and self:OwnedUnitPrice(row,result) or nil
                 row.price, row.competitor, row.checked = price, result and result.competitor, time()
+                if price then A.RememberOwnedUnitPrice(row) end
                 local positions=result and result.positions
                 local position=positions and positions.valid and positions.byID[row.auctionID]
                 if price and position and not position.group.ambiguous and position.price==price and position.quantity==row.quantity then

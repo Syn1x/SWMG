@@ -31,22 +31,55 @@ local function save(listings,at,partial)
     stock.auctions={counts=counts,listings=listings,at=at,partial=partial}
     A.uiRevision=(A.uiRevision or 0)+1
 end
+-- Posting records preserve the exact unit ask, even if Forever returns a
+-- whole-stack buyout in one owned result and a unit buyout in another.
+local function postedUnitPrice(id, key)
+    local posts = A.FeatureState().posts
+    local cache = M.postedPriceIndex
+    if not cache or cache.source ~= posts or cache.count > #posts or posts[cache.count] ~= cache.last then
+        cache = {source=posts, count=0, byID={}}
+        M.postedPriceIndex = cache
+    end
+    for i = cache.count + 1, #posts do
+        local post = posts[i]
+        if post.auctionID and post.price and post.price > 0 and post.key then cache.byID[post.auctionID] = post end
+    end
+    cache.count, cache.last = #posts, posts[#posts]
+    local post = cache.byID[id]
+    if post and A.Key(post.key) == key then return post.price end
+end
+
 function P:CaptureAuctions()
     local api=C_AuctionHouse or {}
     if not A.ahOpen or not api.GetNumOwnedAuctions or not api.GetOwnedAuctionInfo
         or api.HasFullOwnedAuctionResults and not api.HasFullOwnedAuctionResults() then return end
     local listings,now,ignored={},time(),cancelled()
+    local previous=snapshot()
     for i=1,api.GetNumOwnedAuctions()do
         local r=api.GetOwnedAuctionInfo(i)
         -- An incomplete row is not proof that old auctions disappeared.
         if not r or not r.itemKey or not r.auctionID then return end
         if not ignored[r.auctionID] and (not r.status or r.status==0) and (r.quantity or 0)>0
             and (r.timeLeftSeconds==nil or r.timeLeftSeconds>0) then
-            listings[r.auctionID]={key=A.Key(r.itemKey),quantity=r.quantity,
+            local key = A.Key(r.itemKey)
+            local unit
+            local buyout = r.buyoutAmount
+            if buyout and buyout > 0 then
+                local old = previous and previous.listings and previous.listings[r.auctionID]
+                unit = old and old.key == key and old.unitPrice or postedUnitPrice(r.auctionID,key)
+                if not unit then
+                    unit = r.quantity == 1 and buyout or M:OwnedUnitPrice({key=r.itemKey,total=buyout,quantity=r.quantity})
+                end
+            elseif r.bidAmount and r.bidAmount > 0 then
+                unit = r.bidAmount / r.quantity
+            end
+            listings[r.auctionID]={key=key,quantity=r.quantity,unitPrice=unit,
                 expires=now+math.min(MAX_AGE,r.timeLeftSeconds or MAX_AGE)}
         end
     end
     save(listings,now)
+    M.liveAuctionInventory=A.db.inventory[M.scope]
+    if M.ownedDirty then M.ownedDirty.sellingChecked=true end
 end
 function A.ForgetAuctionStock(id)
     cancelled()[id]=true
@@ -58,30 +91,35 @@ end
 function A.RecordPostedAuction(p,id)
     local s=snapshot()
     if type(id)~="number" or id<=0 or not p.row or not p.row.key then
-        if s then A.db.inventory[M.scope].auctions=nil end
+        -- Without a server ID the receipt cannot be merged safely with owned results.
+        if s then s.partial=true; M.craftAuctionStock=nil; A.uiRevision=(A.uiRevision or 0)+1 end
         return
     end
     local now=time()
     local valid=s and s.at<=now and now-s.at<MAX_AGE and s.listings
     local listings=valid and s.listings or {}
     -- Upsert: a native owned-auction update can precede the posting receipt.
-    listings[id]={key=A.Key(p.row.key),quantity=p.quantity,
-        expires=now+(({12,24,48})[p.duration] or 48)*3600}
+    listings[id]={key=A.Key(p.row.key),quantity=p.quantity,unitPrice=p.price,
+        expires=now+(({2,8,24})[p.duration] or 24)*3600}
     save(listings,valid and s.at or now,not valid or s.partial)
 end
-function A.CraftAuctionCount(row)
-    local key=row and row.recipe and row.recipe.key or row and row.key
+local function auctionSummary()
     local s,now=snapshot(),time()
-    if not key or not key.itemID or not s or type(s.at)~="number" or s.at>now or now-s.at>=MAX_AGE then return 0 end
+    if not s or type(s.at)~="number" or s.at>now or now-s.at>=MAX_AGE then return end
     local cache=M.craftAuctionStock
     if not cache or cache.source~=s or now>=cache.expires then
-        cache={source=s,counts={},expires=s.at+MAX_AGE};M.craftAuctionStock=cache
+        cache={source=s,counts={},gross=0,priced=0,unknown=0,expires=s.at+MAX_AGE};M.craftAuctionStock=cache
         if s.listings then
-            for _,r in pairs(s.listings)do
+            for auctionID,r in pairs(s.listings)do
                 if r.expires>now then
                     local id=tonumber(r.key:match("^(%d+):"))
                     if id then cache.counts[id]=(cache.counts[id] or 0)+r.quantity end
                     cache.expires=math.min(cache.expires,r.expires)
+                    local unit = r.unitPrice or postedUnitPrice(auctionID,r.key)
+                    if unit then
+                        cache.gross=cache.gross+unit*r.quantity
+                        cache.priced=cache.priced+1
+                    else cache.unknown=cache.unknown+1 end
                 end
             end
         else
@@ -92,7 +130,39 @@ function A.CraftAuctionCount(row)
             end
         end
     end
-    return cache.counts[key.itemID] or 0,s
+    return cache
+end
+function A.CraftAuctionCount(row)
+    local key=row and row.recipe and row.recipe.key or row and row.key
+    if not key or not key.itemID then return 0 end
+    local cache=auctionSummary()
+    if cache then return cache.counts[key.itemID] or 0,cache.source end
+    return 0
+end
+
+function A.RememberOwnedUnitPrice(row)
+    local s=snapshot()
+    local listed=s and s.listings and s.listings[row.auctionID]
+    if listed and row.price and listed.key==A.Key(row.key) and listed.quantity==row.quantity and listed.unitPrice~=row.price then
+        listed.unitPrice=row.price
+        M.craftAuctionStock=nil
+        A.uiRevision=(A.uiRevision or 0)+1
+    end
+end
+
+function A.ListedAuctionsText()
+    local summary=auctionSummary()
+    if not summary or not summary.source.listings then
+        return A.ahOpen and "Listed value pending" or "Visit the AH for listed value"
+    end
+    local saved=not A.ahOpen or M.liveAuctionInventory~=A.db.inventory[M.scope]
+    local partial=summary.source.partial or summary.unknown>0
+    if summary.unknown>0 and summary.priced==0 then return "Listed value unverified  |  Auctions > Check undercuts" end
+    if partial and summary.priced==0 then return "Listed value pending" end
+    local title=saved and "Last listed" or "Listed"
+    if partial then title=title.." (known)" end
+    local afterFee=math.floor(summary.gross*(100-A.db.settings.cut)/100)
+    return title.."  "..A.MoneyText(summary.gross).."   |   Est. after fee  "..A.MoneyText(afterFee)
 end
 function A.CraftAuctionLabel(row,name)
     if A.CraftAuctionCount(row)>0 then

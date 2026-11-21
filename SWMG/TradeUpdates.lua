@@ -122,8 +122,20 @@ function M:RefreshDirtyOwned()
     local dirty=self.ownedDirty
     if not dirty then return end
     if dirty.db~=A.db or dirty.scope~=self.scope then self.ownedDirty=nil;return end
-    if not A.ahOpen or InCombatLockdown() or not A.FrameVisible(A.suite) or (A.suite.tab~="My Auctions" and A.suite.tab~="Crafting")
+    if not A.ahOpen or InCombatLockdown() or not A.FrameVisible(A.suite)
         or self:Busy() or self.pending or A.Scanner:Busy() or A.cancelUndercutBatch then return end
+    if A.suite.tab=="Selling" then
+        -- A read-only refresh must not take over the selling buttons or the posting queue.
+        if dirty.sellingChecked then return end
+        local now=GetTime()
+        if now-math.max(self.lastRequest or -1,A.lastAHRequest or -1)<.8 or not C_AuctionHouse.IsThrottledMessageSystemReady() then return end
+        dirty.sellingChecked=true
+        self.lastRequest,A.lastAHRequest=now,now
+        local ok,why=pcall(C_AuctionHouse.QueryOwnedAuctions,{})
+        if not ok then A.RecordTaskError("Selling auction total",why) end
+        return
+    end
+    if A.suite.tab~="My Auctions" and A.suite.tab~="Crafting" then return end
     self.ownedDirty=nil
     self:LoadOwned(false,true)
 end

@@ -265,6 +265,7 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
     elseif event == "SPELLS_CHANGED" then A.Profession:QueueKnownRecipes(true)
     elseif event == "AUCTION_HOUSE_SHOW" then
         A.ahOpen = true
+        A.Market.liveAuctionInventory=nil
         A.Market.ownedDirty={db=A.db,scope=A.Market.scope}
         A.Scanner:InstallHooks()
         A.Market:InstallHooks()

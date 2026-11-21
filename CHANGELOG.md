@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.177-alpha
+
+- Show this character’s active auction value and estimated proceeds after the AH fee at the top of Selling. The total follows remaining quantities, posts, sales, cancellations and expirations.
+
 ## 0.9.176-alpha
 
 - Fix gear posting from Selling. Manual and undercut listings now submit the chosen buyout with the starting bid left empty, including when the server requests a second posting click.

@@ -138,6 +138,63 @@ test('crafting rows show only listed outputs and shared rows clear the badge on 
     end)
 end)
 
+
+local function listed(title,gross,cut)
+    return title..'  '..A.PlainMoney(gross)..'   |   Est. after fee  '..A.PlainMoney(math.floor(gross*(100-cut)/100))
+end
+test('Selling toolbar values active remaining units using the posted ask and selected fee',function()
+    fixture(function(set,reads)
+        A.db.settings.cut=5
+        local gear=auction(11,101,1);gear.buyoutAmount=50000
+        local stack=auction(12,10940,6);stack.buyoutAmount=7200
+        local bid=auction(13,102,1);bid.bidAmount=301
+        local sold=auction(12,10940,4,1);sold.buyoutAmount=1200
+        local expired=auction(14,101,1,0,0);expired.buyoutAmount=99999
+        A.FeatureState().posts[1]={auctionID=12,key=T.key(10940),price=1200}
+        set({gear,stack,bid,sold,expired});P:CaptureAuctions()
+        A.OpenSuite('Selling');A.RefreshSellingDraft()
+        eq(T.plain(A.suite.listedValue:GetText()),listed('Listed',57501,5))
+        stack.quantity=2;stack.buyoutAmount=1200;P:CaptureAuctions()
+        A.db.settings.cut=10;A.RefreshSellingDraft()
+        eq(T.plain(A.suite.listedValue:GetText()),listed('Listed',52701,10))
+        local before=reads();for _=1,100 do A.RefreshSellingDraft()end
+        eq(reads(),before);eq(calls('search'),0);eq(calls('browse'),0)
+        set({},false);P:CaptureAuctions();eq(T.plain(A.ListedAuctionsText()),listed('Listed',52701,10))
+        set({});P:CaptureAuctions();eq(T.plain(A.ListedAuctionsText()),listed('Listed',0,10))
+    end)
+end)
+test('listed value follows repeated posting receipts, cancellations and offline expiry',function()
+    fixture(function(set)
+        A.db.settings.cut=5
+        local row=auction(21,101,1,0,30);row.buyoutAmount=50000
+        set({row});P:CaptureAuctions()
+        local post={row={key=T.key(10940)},price=1200,quantity=5,duration=1}
+        A.RecordPostedAuction(post,22);A.RecordPostedAuction(post,22)
+        eq(T.plain(A.ListedAuctionsText()),listed('Listed',56000,5))
+        M:RemoveCancelledAuction(21);eq(T.plain(A.ListedAuctionsText()),listed('Listed',6000,5))
+        A.RecordPostedAuction(post,nil);eq(T.plain(A.ListedAuctionsText()),listed('Listed (known)',6000,5))
+        A.ahOpen=false;eq(T.plain(A.ListedAuctionsText()),listed('Last listed (known)',6000,5))
+        T.advance(2*3600+1);eq(A.ListedAuctionsText(),'Listed value pending')
+    end)
+end)
+test('older saved listings use exact posting IDs and distinguish unknown stack prices from zero',function()
+    fixture(function(set)
+        A.db.settings.cut=5
+        eq(A.ListedAuctionsText(),'Listed value pending')
+        A.ahOpen=false;eq(A.ListedAuctionsText(),'Visit the AH for listed value')
+        local posts=A.FeatureState().posts
+        posts[1]={auctionID=71,key=T.key(10940),price=1200}
+        posts[2]={auctionID=72,key=T.key(102),price=50000}
+        A.db.inventory[M.scope]={auctions={at=time(),listings={
+            [71]={key=A.Key(T.key(10940)),quantity=3,expires=time()+30},
+            [72]={key=A.Key(T.key(10940)),quantity=10,expires=time()+30}}}}
+        eq(T.plain(A.ListedAuctionsText()),listed('Last listed (known)',3600,5));eq(#T.calls(),0)
+        A.ahOpen=true;T.setupItem(10940,1,7,1)
+        local unknown=auction(91,10940,10);unknown.buyoutAmount=1200
+        set({unknown});P:CaptureAuctions();check(A.ListedAuctionsText():find('unverified',1,true))
+    end)
+end)
+
 test('sold notices update crafting stock even with chat alerts disabled',function()
     fixture(function(set)
         local original=ERR_AUCTION_SOLD_S;ERR_AUCTION_SOLD_S='Your auction of %s sold.'
