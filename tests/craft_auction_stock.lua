@@ -150,6 +150,10 @@ end)
 local function listed(title,gross,cut)
     return title..'  '..A.PlainMoney(gross)..'   |   Est. after fee  '..A.PlainMoney(math.floor(gross*(100-cut)/100))
 end
+local function header(listedText,mailTitle,mail,total,totalTitle)
+    return listedText..'   |   '..mailTitle..'  '..(mail and A.PlainMoney(mail) or '--')
+        ..'   |   '..(totalTitle or 'Total')..'  '..(total and A.PlainMoney(total) or '--')
+end
 test('Selling toolbar values active remaining units using the posted ask and selected fee',function()
     fixture(function(set,reads)
         A.db.settings.cut=5
@@ -181,12 +185,12 @@ test('Auctions shows the same listed value as Selling through cancellations and 
         local before=reads()
         A.OpenSuite('My Auctions')
         local f=A.suite
-        eq(T.plain(f.auctionListedValue:GetText()),listed('Listed',30000,5))
-        A.OpenSuite('Selling');eq(f.listedValue:GetText(),f.auctionListedValue:GetText())
+        eq(T.plain(f.auctionTotals:GetText()),header(listed('Listed',30000,5),'Est. gold on the way',94999,123499))
+        A.OpenSuite('Selling');eq(T.plain(f.listedValue:GetText()),listed('Listed',30000,5))
         A.OpenSuite('My Auctions');M:RemoveCancelledAuction(31);A.RefreshSuite()
-        eq(T.plain(f.auctionListedValue:GetText()),listed('Listed',10000,5))
+        eq(T.plain(f.auctionTotals:GetText()),header(listed('Listed',10000,5),'Est. gold on the way',94999,104499))
         A.ahOpen=false;A.RefreshSuite()
-        eq(T.plain(f.auctionListedValue:GetText()),listed('Last listed',10000,5))
+        eq(T.plain(f.auctionTotals:GetText()),header(listed('Last listed',10000,5),'Last est. gold on the way',94999,104499))
         eq(reads(),before);eq(#T.calls(),0)
     end)
 end)
@@ -238,20 +242,47 @@ test('Auctions counts sold portions once and separates pending mail from unsold 
         local due=auction(13,102,1,1,0);due.buyoutAmount=99999
         set({unit,active,unit,total,bid,due})
         T.event('OWNED_AUCTIONS_UPDATED');A.OpenSuite('My Auctions');local f=A.suite
-        eq(T.plain(f.auctionListedValue:GetText()),listed('Listed',7200,5))
-        eq(T.plain(f.auctionMailValue:GetText()),mailText(liveMail,8930))
+        local function expect(gross,cut,mail,total)
+            eq(T.plain(f.auctionTotals:GetText()),header(listed('Listed',gross,cut),liveMail,mail,total))
+        end
+        expect(7200,5,8930,15770)
         T.event('OWNED_AUCTIONS_UPDATED');A.RefreshSuite()
-        eq(T.plain(f.auctionMailValue:GetText()),mailText(liveMail,8930))
+        expect(7200,5,8930,15770)
         local before=reads()
         for _=1,50 do A.RefreshSuite() end
         eq(reads(),before);eq(#T.calls(),0)
         A.db.settings.cut=10;A.RefreshSuite()
-        eq(T.plain(f.auctionMailValue:GetText()),mailText(liveMail,8460))
-        T.advance(90);A.RefreshDueAuctionMail(f)
-        eq(T.plain(f.auctionMailValue:GetText()),mailText(liveMail,4140))
-        T.advance(30);A.RefreshDueAuctionMail(f)
-        eq(T.plain(f.auctionMailValue:GetText()),mailText(liveMail,0))
+        expect(7200,10,8460,14940)
+        local function advance(seconds)
+            T.advance(seconds);A.eventFrame.scripts.OnUpdate(A.eventFrame,1)
+        end
+        advance(90);expect(7200,10,4140,10620)
+        advance(30);expect(7200,10,0,6480)
+        advance(780);expect(0,10,0,0)
         eq(reads(),before);eq(#T.calls(),0)
+    end)
+end)
+
+test('Auctions total labels incomplete estimates and adds the independently rounded net amounts',function()
+    fixture(function(set)
+        A.db.settings.cut=5
+        local missing='Listed  --   |   Est. after fee  --'
+        A.OpenSuite('My Auctions');local f=A.suite
+        eq(T.plain(f.auctionTotals:GetText()),header(missing,liveMail,nil,nil))
+        local active=auction(1,101,1,0,5);active.buyoutAmount=101
+        local sold=auction(2,102,1,1,10);sold.buyoutAmount=101
+        local unknown=auction(3,103,1,1,15)
+        set({active,sold,unknown});P:CaptureAuctions();A.RefreshSuite()
+        eq(T.plain(f.auctionTotals:GetText()),header(listed('Listed',101,5),liveMail..' (known)',95,190,'Total (known)'))
+        T.advance(5);A.eventFrame.scripts.OnUpdate(A.eventFrame,1)
+        eq(T.plain(f.auctionTotals:GetText()),header(listed('Listed',0,5),liveMail..' (known)',95,95,'Total (known)'))
+        set({auction(4,104,1),sold});P:CaptureAuctions();A.RefreshSuite()
+        eq(T.plain(f.auctionTotals:GetText()),header(missing,liveMail,95,95,'Total (known)'))
+        set({unknown});P:CaptureAuctions();A.RefreshSuite()
+        eq(T.plain(f.auctionTotals:GetText()),header(listed('Listed',0,5),liveMail,nil,nil))
+        set({});P:CaptureAuctions();A.RefreshSuite()
+        eq(T.plain(f.auctionTotals:GetText()),header(listed('Listed',0,5),liveMail,0,0))
+        eq(#T.calls(),0)
     end)
 end)
 

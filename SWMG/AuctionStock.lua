@@ -199,6 +199,7 @@ function A.RememberOwnedUnitPrice(row)
     end
 end
 
+local separator="   |   "
 function A.ListedAuctionsText()
     local summary=auctionSummary()
     if not summary or not summary.source.listings then
@@ -206,12 +207,12 @@ function A.ListedAuctionsText()
     end
     local saved=not A.ahOpen or M.liveAuctionInventory~=A.db.inventory[M.scope]
     local partial=summary.source.partial or summary.unknown>0
-    if summary.unknown>0 and summary.priced==0 then return "Listed value unverified  |  Auctions > Check undercuts" end
-    if partial and summary.priced==0 then return "Listed value pending" end
+    if summary.unknown>0 and summary.priced==0 then return "Listed value unverified  |  Auctions > Check undercuts",nil,true,summary.expires end
+    if partial and summary.priced==0 then return "Listed value pending",nil,true,summary.expires end
     local title=saved and "Last listed" or "Listed"
     if partial then title=title.." (known)" end
     local afterFee=math.floor(summary.gross*(100-A.db.settings.cut)/100)
-    return title.."  "..A.MoneyText(summary.gross).."   |   Est. after fee  "..A.MoneyText(afterFee)
+    return title.."  "..A.MoneyText(summary.gross)..separator.."Est. after fee  "..A.MoneyText(afterFee),afterFee,partial,summary.expires
 end
 -- Redraws reuse the subtotal until a delivery is due or the AH supplies
 -- another complete owned list. A post or a cancellation cannot add a payout.
@@ -240,17 +241,29 @@ function A.PendingAuctionMailText()
         pendingCache={source=pending,at=now,expires=expires,gross=gross,unknown=unknown}
     end
     if pendingCache.unknown then
-        if pendingCache.gross==0 then return title.."  "..A.MoneyText(nil) end
+        if pendingCache.gross==0 then return title.."  "..A.MoneyText(nil),nil,true,pendingCache.expires end
         title=title.." (known)"
     end
-    return title.."  "..A.MoneyText(math.floor(pendingCache.gross*(100-A.db.settings.cut)/100))
+    local afterFee=math.floor(pendingCache.gross*(100-A.db.settings.cut)/100)
+    return title.."  "..A.MoneyText(afterFee),afterFee,pendingCache.unknown,pendingCache.expires
 end
 
-function A.RefreshDueAuctionMail(f)
-    if pendingCache and time()>=pendingCache.expires then
-        A.UpdateText(f.auctionMailValue,A.PendingAuctionMailText())
+function A.RefreshAuctionTotals(f)
+    local listed,listedNet,listedPartial,listedDue=A.ListedAuctionsText()
+    local mail,mailNet,mailPartial,mailDue=A.PendingAuctionMailText()
+    if listedNet==nil then
+        local missing=A.MoneyText(nil)
+        listed="Listed  "..missing..separator.."Est. after fee  "..missing
     end
+    local total=(listedNet or 0)+(mailNet or 0)
+    local title="Total"
+    if listedNet==nil or mailNet==nil or listedPartial or mailPartial then
+        if total>0 then title="Total (known)" else total=nil end
+    end
+    A.UpdateText(f.auctionTotals,listed..separator..mail..separator..title.."  "..A.MoneyText(total))
+    f.auctionTotalsDue=listedDue and mailDue and math.min(listedDue,mailDue) or listedDue or mailDue
 end
+
 
 function A.CraftAuctionLabel(row,name)
     local quantity, stock = A.CraftAuctionCount(row)

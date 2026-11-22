@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.184-alpha
+
+- Align the four Auctions amounts on one line. Total adds the estimated after-fee value of active listings to the gold on the way and updates as listings expire and payouts arrive.
+
 ## 0.9.183-alpha
 
 - Show estimated gold on the way in the Auctions header beside active listed value. It totals pending sold portions after the configured AH fee and drops them as their delivery timers expire.
