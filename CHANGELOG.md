@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.181-alpha
+
+- Order the sold section of Auctions newest first beneath active listings. The order survives refreshes and reloads, including separate sales from the same stack. Sales first seen together use the payout countdown when available and otherwise keep their initial server order.
+
 ## 0.9.180-alpha
 
 - Show the active listed value and estimated after-fee payout above Check undercuts on the Auctions tab.

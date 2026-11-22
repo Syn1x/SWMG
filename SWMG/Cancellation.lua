@@ -54,7 +54,12 @@ function M:CancelOwnedUpdate()
     if v then v.waiting=false end
     if target then
         if target.status==1 then
-            for _,row in ipairs(self.owned)do if row.auctionID==target.auctionID and not row.sold then row.sold,row.check,row.undercut=true,"Sold",false end end
+            for _,row in ipairs(self.owned)do
+                if row.auctionID==target.auctionID and not row.sold then
+                    -- Just confirmed; the next full list assigns its saved sale order.
+                    row.sold,row.check,row.undercut,row.soldOrder=true,"Sold",false,math.huge
+                end
+            end
             self:ForgetAuctionStock(target.auctionID)
             self:FailTrade("That auction sold while cancellation was pending. Remaining cancellations stopped; check your mail.")
         elseif not self:SameOwnedAuction(p.row,target) then

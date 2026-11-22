@@ -128,16 +128,29 @@ function A.TableSortValue(row, field)
     return tonumber(value)
 end
 local function activeAuctionsFirst(rows)
-    local sold, mixed
+    local lastRank,needsSort
     for _,row in ipairs(rows) do
-        if row.sold then sold=true elseif sold then mixed=true;break end
+        if row.sold then
+            local rank=row.soldOrder or 0
+            if lastRank and rank>lastRank then needsSort=true;break end
+            lastRank=rank
+        elseif lastRank then needsSort=true;break end
     end
-    if not mixed then return rows end
-    -- Preserve the selected column order within each group and leave the
-    -- source rows intact for selections and cancellation batches.
-    local grouped={}
-    for _,row in ipairs(rows) do if not row.sold then grouped[#grouped+1]=row end end
-    for _,row in ipairs(rows) do if row.sold then grouped[#grouped+1]=row end end
+    if not needsSort then return rows end
+    -- Leave the source list and active column order intact for cancellation.
+    local grouped,sold,position={},{},{}
+    for index,row in ipairs(rows) do
+        if row.sold then
+            sold[#sold+1]=row
+            position[row]=index
+        else grouped[#grouped+1]=row end
+    end
+    table.sort(sold,function(a,b)
+        local ar,br=a.soldOrder or 0,b.soldOrder or 0
+        if ar~=br then return ar>br end
+        return position[a]<position[b]
+    end)
+    for _,row in ipairs(sold) do grouped[#grouped+1]=row end
     return grouped
 end
 A.SellingGroupHeaders = {alchemy = "Alchemy", itemType = "Item type", postingGroup = "Selling group"}

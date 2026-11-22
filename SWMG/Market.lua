@@ -552,15 +552,15 @@ function M:OwnedEvent()
     local job = self.job
     if not job or job.kind ~= "owned" or not job.waiting or not AH.HasFullOwnedAuctionResults() then return end
     local rows,portions = {},{}
+    local stock=A.db.inventory and A.db.inventory[self.scope]
+    local soldOrder=stock and stock.auctions and stock.auctions.soldOrder
     for i = 1, AH.GetNumOwnedAuctions() do
         local r = AH.GetOwnedAuctionInfo(i)
         if r and (r.status==1 or not self:IsCancelledAuction(r.auctionID)) then
-            local occurrence
-            if r.status==1 then
-                local signature=table.concat({r.auctionID,A.Key(r.itemKey),r.quantity or 0,r.buyoutAmount or 0},"/")
-                portions[signature]=(portions[signature] or 0)+1;occurrence=portions[signature]
-            end
+            local portion,occurrence
+            if r.status==1 then portion,occurrence=A.SoldPortionKey(r,portions) end
             rows[#rows + 1] = {key = copyKey(r.itemKey), auctionID = r.auctionID,soldOccurrence=occurrence,
+            soldOrder=portion and soldOrder and soldOrder[portion],
             name = A.ResolveName(r.itemKey, r.itemLink) or "Loading item name...",
             link = r.itemLink, quantity = r.quantity, total = r.buyoutAmount,
             sold = r.status == 1, bidder = r.bidder, check = r.status == 1 and "Sold" or "Not checked"} end

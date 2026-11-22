@@ -28,7 +28,7 @@ local function save(listings,at,partial)
         P:SaveStock("auctions",counts)
     end
     local stock=A.db.inventory[M.scope]
-    stock.auctions={counts=counts,listings=listings,at=at,partial=partial}
+    stock.auctions={counts=counts,listings=listings,at=at,partial=partial,soldOrder=old and old.soldOrder}
     A.uiRevision=(A.uiRevision or 0)+1
 end
 -- Posting records preserve the exact unit ask, even if Forever returns a
@@ -49,17 +49,32 @@ local function postedUnitPrice(id, key)
     if post and A.Key(post.key) == key then return post.price end
 end
 
+-- One auction ID can have multiple sold portions alongside its active remainder.
+function A.SoldPortionKey(row, occurrences)
+    local signature=table.concat({row.auctionID,A.Key(row.itemKey),row.quantity or 0,row.buyoutAmount or 0},"/")
+    local index=(occurrences[signature] or 0)+1
+    occurrences[signature]=index
+    return signature.."/"..index,index
+end
+
 function P:CaptureAuctions()
     local api=C_AuctionHouse or {}
     if not A.ahOpen or not api.GetNumOwnedAuctions or not api.GetOwnedAuctionInfo
         or api.HasFullOwnedAuctionResults and not api.HasFullOwnedAuctionResults() then return end
     local listings,now,ignored={},time(),cancelled()
     local previous=snapshot()
+    local previousOrder=previous and previous.soldOrder
+    local sales,occurrences,allTimed={},{},true
     for i=1,api.GetNumOwnedAuctions()do
         local r=api.GetOwnedAuctionInfo(i)
         -- An incomplete row is not proof that old auctions disappeared.
         if not r or not r.itemKey or not r.auctionID then return end
-        if not ignored[r.auctionID] and (not r.status or r.status==0) and (r.quantity or 0)>0
+        if r.status==1 then
+            local key=A.SoldPortionKey(r,occurrences)
+            allTimed=allTimed and r.timeLeftSeconds~=nil
+            sales[#sales+1]={key=key,previous=previousOrder and previousOrder[key] or math.huge,
+                remaining=r.timeLeftSeconds or -1,index=i}
+        elseif not ignored[r.auctionID] and (not r.status or r.status==0) and (r.quantity or 0)>0
             and (r.timeLeftSeconds==nil or r.timeLeftSeconds>0) then
             local key = A.Key(r.itemKey)
             local unit
@@ -77,8 +92,18 @@ function P:CaptureAuctions()
                 expires=now+math.min(MAX_AGE,r.timeLeftSeconds or MAX_AGE)}
         end
     end
+    -- Rank oldest to newest. When any payout timer is missing, keep prior
+    -- observations in order and use the available timers within the new batch.
+    table.sort(sales,function(a,b)
+        if (allTimed or a.previous==b.previous) and a.remaining~=b.remaining then return a.remaining<b.remaining end
+        if a.previous~=b.previous then return a.previous<b.previous end
+        return a.index>b.index
+    end)
+    local soldOrder={}
+    for rank,sale in ipairs(sales) do soldOrder[sale.key]=rank end
     save(listings,now)
     M.liveAuctionInventory=A.db.inventory[M.scope]
+    M.liveAuctionInventory.auctions.soldOrder=#sales>0 and soldOrder or nil
     if M.ownedDirty then M.ownedDirty.sellingChecked=true end
 end
 function A.ForgetAuctionStock(id)

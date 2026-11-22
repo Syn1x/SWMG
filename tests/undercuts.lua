@@ -38,6 +38,72 @@ local function commodity(amount,quantity,offers,fn)
     noTrade()
 end
 
+test('Auctions keeps active column sorting and shows newly sold rows first by payout time',function()
+    reset()
+    local oldest=owned(92,101,8,200,1);oldest.timeLeftSeconds=100
+    local newest=owned(11,102,2,100,1);newest.timeLeftSeconds=3200
+    local active1,active2=owned(15,103,3,90),owned(13,104,1,80)
+    withOwned({oldest,active1,newest,active2},function()
+        M:LoadOwned(false);finish()
+        A.OpenSuite('My Auctions')
+        local function order(first,second)
+            A.RefreshSuite()
+            local rows=A.suite.data
+            eq(rows[1].auctionID,first);eq(rows[2].auctionID,second)
+            eq(rows[3].auctionID,11);eq(rows[4].auctionID,92)
+        end
+        local requests=#T.calls();order(15,13)
+        A.FeatureState().sorts['My Auctions']={field='quantity',descending=false};order(13,15)
+        A.FeatureState().sorts['My Auctions'].descending=true;order(15,13)
+        eq(M.owned[1].auctionID,92);eq(#T.calls(),requests)
+    end)
+    noTrade()
+end)
+
+test('untimed sold portions retain observation order across partial updates, reloads and server reordering',function()
+    reset();A.options.saleAlerts=false
+    local older=owned(91,101,1,100,1)
+    local portion=owned(11,102,2,200,1)
+    local active=owned(11,102,3,200)
+    local source={older,active}
+    withOwned(source,function()
+        local function refresh()M:LoadOwned(false);finish();return A.SortTableRows('My Auctions',M.owned)end
+        refresh()
+        table.insert(source,1,portion)
+        local rows=refresh()
+        eq(rows[1].sold,false);eq(rows[2].auctionID,11);eq(rows[3].auctionID,91)
+        local saved=A.db.inventory[M.scope].auctions.soldOrder
+        local full=AH.HasFullOwnedAuctionResults
+        AH.HasFullOwnedAuctionResults=function()return false end
+        T.event('OWNED_AUCTIONS_UPDATED');eq(A.db.inventory[M.scope].auctions.soldOrder,saved)
+        AH.HasFullOwnedAuctionResults=full
+        -- A second identical sale belongs to the same ID; the other auction sold in between.
+        local middle=owned(4,103,1,300,1);source[#source+1]=middle;refresh()
+        source[#source+1]=owned(11,102,2,200,1)
+        rows=refresh();eq(rows[2].soldOccurrence,2);eq(rows[3].auctionID,4);eq(rows[4].soldOccurrence,1)
+        A.db.inventory=A.DecodeSavedData(A.EncodeSavedData(A.db.inventory));M.owned={}
+        source[1],source[2]=source[2],source[1]
+        rows=refresh()
+        eq(rows[2].auctionID,11);eq(rows[2].soldOccurrence,2);eq(rows[3].auctionID,4)
+        eq(rows[4].auctionID,11);eq(rows[4].soldOccurrence,1);eq(rows[5].auctionID,91)
+        for i=#source,1,-1 do source[i]=nil end
+        refresh();eq(A.db.inventory[M.scope].auctions.soldOrder,nil)
+    end)
+    noTrade()
+end)
+
+test('sold-only rows use stable server ties until actual payout countdowns distinguish them',function()
+    reset()
+    local first,second=owned(3,101,1,100,1),owned(44,102,2,100,1)
+    local source={first,second}
+    withOwned(source,function()
+        local function top()M:LoadOwned(false);finish();return A.SortTableRows('My Auctions',M.owned)[1].auctionID end
+        eq(top(),3);source[1],source[2]=second,first;eq(top(),3)
+        second.timeLeftSeconds=3500;first.timeLeftSeconds=200;eq(top(),44)
+    end)
+    noTrade()
+end)
+
 test('commodity owned unit quote is not divided again and matching competitor is tied',function()
     commodity(1200,6,{{unitPrice=1200,quantity=20,numOwnerItems=6,containsOwnerItem=true}},function(row)
         eq(row.price,1200);eq(row.total,1200);eq(row.competitor,1200);eq(row.check,'Tied lowest');check(not row.undercut)
