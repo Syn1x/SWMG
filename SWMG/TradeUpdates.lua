@@ -137,5 +137,5 @@ function M:RefreshDirtyOwned()
     end
     if A.suite.tab~="My Auctions" and A.suite.tab~="Crafting" then return end
     self.ownedDirty=nil
-    self:LoadOwned(false,true)
+    self:LoadOwned(false,true,nil,A.suite.tab=="My Auctions" and dirty.saleSince)
 end

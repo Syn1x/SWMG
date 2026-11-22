@@ -104,6 +104,109 @@ test('sold-only rows use stable server ties until actual payout countdowns disti
     noTrade()
 end)
 
+local function notifySale()
+    local format = ERR_AUCTION_SOLD_S
+    ERR_AUCTION_SOLD_S = 'Your auction of %s sold.'
+    T.event('CHAT_MSG_SYSTEM','Your auction of Potion sold.')
+    ERR_AUCTION_SOLD_S = format
+end
+
+local function queriesFor(id)
+    local count = 0
+    for _, call in ipairs(T.calls()) do
+        if call.name == 'search' and call.args[1].itemID == id then count = count + 1 end
+    end
+    return count
+end
+
+test('a partial sale during Check undercuts keeps other results and rechecks only the remaining stack',function()
+    reset();A.options.saleAlerts=false
+    local source={owned(11,101,1,1000),owned(22,102,5,5000),owned(33,103,1,2000)}
+    for _,row in ipairs(source) do
+        local id=row.itemKey.itemID
+        T.setupItem(id,2,4,10)
+        T.scan.listings(id,{T.itemOffer(99,800,1),T.itemOffer(row.auctionID,row.buyoutAmount,row.quantity,true)},false,true)
+    end
+    withOwned(source,function()
+        A.OpenSuite('My Auctions');M:LoadOwned(true);T.tick();T.event('OWNED_AUCTIONS_UPDATED')
+        T.tick();T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101))
+        local checked=M.owned[1].checked;eq(M.owned[1].check,'Undercut')
+        local seq=M.sequence
+        local remaining=source[2];remaining.quantity,remaining.buyoutAmount=2,2000
+        table.insert(source,1,owned(22,102,3,3000,1))
+        T.scan.listings(102,{T.itemOffer(98,700,1),T.itemOffer(22,2000,2,true)},false,true)
+        notifySale();T.event('OWNED_AUCTIONS_UPDATED');M:RefreshDirtyOwned()
+        eq(M.sequence,seq);finish()
+        eq(M.owned[2].check,'Auction changed');eq(M.owned[3].check,'Undercut')
+        A.SelectItemRow(M.owned[1]);eq(A.suite.selected,M.owned[1])
+        M:RefreshDirtyOwned();finish()
+        eq(M.owned[1].check,'Sold');eq(M.owned[1].checked,nil)
+        eq(M.owned[2].check,'Undercut');eq(M.owned[2].checked,checked)
+        eq(M.owned[2].competitor,800);eq(M.owned[2].itemsAhead,1)
+        eq(A.suite.selected,M.owned[2]);eq(M.owned[3].quantity,2)
+        eq(M.owned[3].check,'Undercut');eq(M.owned[3].competitor,700)
+        eq(M.owned[4].check,'Undercut');check(M.status:find('3 undercut',1,true))
+        eq(queriesFor(101),1);eq(queriesFor(102),2);eq(queriesFor(103),1)
+        -- A second notice for the same sale must not trigger another rival search.
+        notifySale();M:RefreshDirtyOwned();finish();eq(queriesFor(102),2)
+        eq(M.owned[2].checked,checked)
+    end)
+    noTrade()
+end)
+
+test('a full sale during a check skips the sold listing and preserves the other auction and its check age',function()
+    reset();A.options.saleAlerts=false
+    local source={owned(11,101,1,1000),owned(22,102,1,2000)}
+    for i,row in ipairs(source) do
+        T.setupItem(100+i,2,4,10)
+        T.scan.listings(100+i,{T.itemOffer(99,800,1),T.itemOffer(row.auctionID,row.buyoutAmount,1,true)},false,true)
+    end
+    withOwned(source,function()
+        A.OpenSuite('My Auctions');M:LoadOwned(true);T.tick();T.event('OWNED_AUCTIONS_UPDATED')
+        T.tick();T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101))
+        local checked=M.owned[1].checked
+        source[2].status=1;notifySale();finish()
+        A.SelectItemRow(M.owned[2]);eq(A.suite.selected,M.owned[2])
+        M:RefreshDirtyOwned();finish()
+        eq(M.owned[1].check,'Undercut');eq(M.owned[2].check,'Sold')
+        eq(M.owned[2].itemsAhead,nil);eq(A.suite.selected,nil)
+        check(M.status:find('1 undercut',1,true))
+        eq(queriesFor(101),1);eq(queriesFor(102),1)
+        T.advance(121);M:LoadOwned(false,true);finish();eq(M.owned[1].checked,checked)
+        eq(M:ItemsAhead(M.owned[1]),nil);eq(A.QueueUndercuts(),0)
+    end)
+    noTrade()
+end)
+
+test('selling one whole listing rechecks its surviving sibling once and updates its queue position',function()
+    reset();A.options.saleAlerts=false;T.setupItem(101,2,4,10);T.setupItem(102,2,4,10)
+    local source={owned(11,101,1,1000),owned(12,101,1,1000),owned(13,102,1,1200)}
+    T.scan.listings(101,{T.itemOffer(11,1000,1,true),T.itemOffer(99,2000,2),T.itemOffer(12,1000,1,true)},false,true)
+    T.scan.listings(102,{T.itemOffer(13,1200,1,true)},false,true)
+    withOwned(source,function()
+        A.OpenSuite('My Auctions');M:LoadOwned(true);T.tick();T.event('OWNED_AUCTIONS_UPDATED')
+        T.tick();T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101));eq(M.owned[2].itemsAhead,2)
+        source[1].status=1
+        T.scan.listings(101,{T.itemOffer(12,1000,1,true),T.itemOffer(99,2000,2)},false,true)
+        notifySale();finish();M:RefreshDirtyOwned();finish()
+        eq(M.owned[1].check,'Sold');eq(M.owned[2].check,'Tied lowest');eq(M:ItemsAhead(M.owned[2]),0)
+        eq(M.owned[3].check,'No rivals');eq(queriesFor(101),2);eq(queriesFor(102),1)
+    end)
+    noTrade()
+end)
+
+test('a passive sale refresh without an undercut check never starts a rival search',function()
+    reset();A.options.saleAlerts=false;T.setupItem(101,2,4,10)
+    local row=owned(11,101,3,3000)
+    withOwned({row},function()
+        A.OpenSuite('My Auctions');M:LoadOwned(false);finish()
+        row.quantity,row.buyoutAmount=2,2000
+        notifySale();M:RefreshDirtyOwned();finish()
+        eq(M.owned[1].quantity,2);eq(M.owned[1].check,'Not checked');eq(queriesFor(101),0)
+    end)
+    noTrade()
+end)
+
 test('commodity owned unit quote is not divided again and matching competitor is tied',function()
     commodity(1200,6,{{unitPrice=1200,quantity=20,numOwnerItems=6,containsOwnerItem=true}},function(row)
         eq(row.price,1200);eq(row.total,1200);eq(row.competitor,1200);eq(row.check,'Tied lowest');check(not row.undercut)

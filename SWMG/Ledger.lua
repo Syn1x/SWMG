@@ -178,7 +178,14 @@ function A.AuctionSaleAlert(event, arg, item, auctionID)
     if event~="AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" or type(auctionID)~="number"
         or auctionID~=auctionID or auctionID<=0 or auctionID>=1e15 or auctionID~=math.floor(auctionID) then auctionID=nil end
     if name == "" then return end
-    A.Market.ownedDirty={db=A.db,scope=A.Market.scope}
+    local market=A.Market
+    local sequence=market.sequence
+    local since=sequence and sequence.undercuts and sequence.started or time()-120
+    local dirty=market.ownedDirty
+    if dirty and dirty.db==A.db and dirty.scope==market.scope and dirty.saleSince then
+        since=math.min(since,dirty.saleSince)
+    end
+    market.ownedDirty={db=A.db,scope=market.scope,saleSince=since}
     if not A.Option("saleAlerts") then A.saleAlertReceipts,A.saleQuantityState=nil,nil;return end
     local now, receipts = GetTime(), A.saleAlertReceipts or {}
     A.saleAlertReceipts = receipts

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.182-alpha
+
+- Keep completed undercut checks when an auction sells during a check. Fully sold listings drop out of the check, and SWMG automatically rechecks affected items that still have active listings.
+
 ## 0.9.181-alpha
 
 - Order the sold section of Auctions newest first beneath active listings. The order survives refreshes and reloads, including separate sales from the same stack. Sales first seen together use the payout countdown when available and otherwise keep their initial server order.

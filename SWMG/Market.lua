@@ -131,6 +131,7 @@ function M:Stop(reason)
         A.craftCache=nil;A.craftRefreshRevision=(A.craftRefreshRevision or 0)+1
     end
     if self.sequence and self.sequence.undercuts then
+        if self.ownedDirty then self.ownedDirty.saleSince=nil end
         for _,row in ipairs(self.owned) do if row.check=="Waiting" or row.check=="Checking" then row.check="Not checked" end end
     end
     self.job, self.sequence = nil, nil
@@ -534,16 +535,80 @@ function M:ScanList()
         end, true)
     end, function(seq) self:Status("List checked: " .. #list .. " items; " .. seq.failures .. " unavailable.") end)
 end
-function M:LoadOwned(checkPrices,keepRows,completed)
+local function undercutSummary(rows)
+    local counts = {}
+    for _, row in ipairs(rows) do
+        if not row.sold and row.checked then counts[row.check] = (counts[row.check] or 0) + 1 end
+    end
+    if not next(counts) then return end
+    local parts = {(counts.Undercut or 0) .. " undercut"}
+    for _, entry in ipairs({{"Tied lowest","tied lowest"},{"Lowest","lowest"},{"No rivals","no rivals"}}) do
+        if counts[entry[1]] then parts[#parts + 1] = counts[entry[1]] .. " " .. entry[2] end
+    end
+    local unresolved = (counts["Query failed"] or 0) + (counts["Auction changed"] or 0) + (counts["Price unclear"] or 0)
+    if unresolved > 0 then parts[#parts + 1] = unresolved .. " unresolved" end
+    return "Undercut check: " .. table.concat(parts," | ") .. "."
+end
+
+-- A sale may split one native auction ID into a sold portion and an active
+-- remainder. Only active listings with the same terms can share a check.
+local function reconcileOwnedChecks(previous, rows, saleSince)
+    local old, changed, reviewed = {}, {}, {}
+    for _, row in ipairs(previous) do
+        if row.auctionID and not row.sold and not row.cancelled then
+            old[row.auctionID] = row
+            if saleSince and row.checked and row.checked >= saleSince then reviewed[A.Key(row.key)] = true end
+        end
+    end
+    for _, row in ipairs(rows) do
+        if not row.sold and row.auctionID then
+            local prior = old[row.auctionID]
+            local key = A.Key(row.key)
+            if prior and A.Key(prior.key) == key and prior.quantity == row.quantity and prior.total == row.total then
+                if prior.check == "Auction changed" then changed[key] = true end
+                row.checked, row.check, row.price = prior.checked, prior.check, prior.price
+                row.competitor, row.undercut = prior.competitor, prior.undercut
+                row.itemsAhead, row.aheadCheaper, row.aheadTied = prior.itemsAhead, prior.aheadCheaper, prior.aheadTied
+            else
+                changed[key] = true
+                if prior then changed[A.Key(prior.key)] = true end
+            end
+            old[row.auctionID] = nil
+        end
+    end
+    for _, row in pairs(old) do changed[A.Key(row.key)] = true end
+    local recheck = {}
+    for _, row in ipairs(rows) do
+        if not row.sold and (row.total or 0) > 0 and (row.quantity or 0) > 0 then
+            local key = A.Key(row.key)
+            if changed[key] and reviewed[key] then recheck[#recheck + 1] = row end
+        end
+    end
+    return recheck
+end
+
+function M:LoadOwned(checkPrices,keepRows,completed,saleSince)
     if not self:Ready() then return end
     self.ownedDirty=nil
     if not keepRows then self.owned = {} end
     self:Begin("owned", function(rows,reason)
         if not rows then if completed then completed(nil,reason) end;return end
+        local recheck = keepRows and reconcileOwnedChecks(self.owned, rows, saleSince)
         self.owned = rows
-        self:Status(#rows .. " owned auctions loaded.")
+        local f = A.suite
+        if keepRows and f and f.tab == "My Auctions" and f.selected then
+            local selected = f.selected
+            f.selected = nil
+            for _, row in ipairs(rows) do
+                if A.SameRow(selected, row) then f.selected = row; break end
+            end
+        end
+        self:Status(saleSince and undercutSummary(rows) or #rows .. " owned auctions loaded.")
         if completed then completed(rows) end
-        if checkPrices then self:CheckUndercuts() end
+        if checkPrices then self:CheckUndercuts()
+        elseif recheck and #recheck > 0 and A.FrameVisible(f) and f.tab == "My Auctions" then
+            self:CheckUndercuts(recheck, saleSince)
+        end
     end)
     self:Queue("QueryOwnedAuctions", {})
     self:Status("Loading your auctions...")
@@ -594,10 +659,10 @@ function M:OwnedUnitPrice(row, result)
     if unit and not stack then return amount end
     if stack and not unit then return amount / quantity end
 end
-function M:CheckUndercuts()
+function M:CheckUndercuts(candidates, started)
     if not self:Ready() then return end
     local groups, entries = {}, {}
-    for _, row in ipairs(self.owned) do
+    for _, row in ipairs(candidates or self.owned) do
         row.competitor, row.checked, row.undercut = nil, nil, nil
         row.itemsAhead,row.aheadCheaper,row.aheadTied=nil,nil,nil
         row.price = self:OwnedUnitPrice(row)
@@ -609,7 +674,7 @@ function M:CheckUndercuts()
         end
     end
     if #entries == 0 then self:Status("No active buyout auctions to check."); return end
-    self:StartSequence({entries = entries, undercuts=true}, function(k, seq)
+    self:StartSequence({entries = entries, undercuts=true, started=started or time()}, function(k, seq)
         for _,row in ipairs(groups[A.Key(k)]) do row.check="Checking" end
         self:Search(k, function(result)
             if self.sequence ~= seq then return end
@@ -633,15 +698,7 @@ function M:CheckUndercuts()
             self:AdvanceSequence(seq)
         end, true, false, true)
     end, function()
-        local counts={}
-        for _,group in pairs(groups) do for _,row in ipairs(group) do counts[row.check]=(counts[row.check] or 0)+1 end end
-        local parts={(counts.Undercut or 0).." undercut"}
-        for _,entry in ipairs({{"Tied lowest","tied lowest"},{"Lowest","lowest"},{"No rivals","no rivals"}}) do
-            if counts[entry[1]] then parts[#parts+1]=counts[entry[1]].." "..entry[2] end
-        end
-        local unresolved=(counts["Query failed"] or 0)+(counts["Auction changed"] or 0)+(counts["Price unclear"] or 0)
-        if unresolved>0 then parts[#parts+1]=unresolved.." unresolved" end
-        self:Status("Undercut check: "..table.concat(parts," | ")..".")
+        self:Status(undercutSummary(self.owned) or "No active buyout auctions to check.")
     end)
 end
 function M:ReadBags(quiet)
