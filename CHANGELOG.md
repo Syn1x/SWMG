@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.185-alpha
+
+- Keep the chosen auction duration across Ctrl- and Shift-selected items and when the saved selling queue advances. Changing the duration midway applies it to the remaining posts.
+
 ## 0.9.184-alpha
 
 - Align the four Auctions amounts on one line. Total adds the estimated after-fee value of active listings to the gold on the way and updates as listings expire and payouts arrive.

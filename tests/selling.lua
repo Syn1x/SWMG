@@ -685,6 +685,64 @@ test('Selling range selection stays unchanged during pending trades and market s
     end)
 end)
 
+test('a Ctrl-selected batch posts every item at the chosen duration despite old profiles and drafts',function()
+    withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102),[3]=bagItem(10940,20)}},function(f)
+        for _,row in ipairs(f.data) do check(A.SaveSellProfile(row,1,4990,0,2)) end
+        local rows=chooseRows(f)
+        -- Visit another item before choosing 2h so it also has an old draft.
+        A.SelectItemRow(rows[2]);A.SelectItemRow(rows[1])
+        quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
+        f.duration.scripts.OnClick();T.choose('2 hours')
+        for i,row in ipairs(rows) do
+            eq(f.selected.itemID,row.itemID);eq(f.duration:GetText(),'Duration: 2h')
+            f.undercutPost.scripts.OnClick()
+            eq(last(row.commodity and 'postCommodity' or 'postItem').args[2],1)
+            T.event('AUCTION_HOUSE_AUCTION_CREATED',1110+i)
+        end
+        eq(calls('postItem'),2);eq(calls('postCommodity'),1)
+    end)
+end)
+
+test('a duration chosen in the saved queue carries forward only during that posting run',function()
+    withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102),[3]=bagItem(10940,20)}},function(f)
+        local rows={f.data[1],f.data[2],f.data[3]}
+        for _,row in ipairs(rows) do
+            check(A.SaveSellProfile(row,1,4990,0,2));check(A.QueueSellItem(row));checkedEmpty(row)
+        end
+        check(A.SelectQueuedSale(A.SellingQueue()[1].id))
+        f.duration.scripts.OnClick();T.choose('2 hours')
+        for i=1,2 do
+            eq(f.selected.itemID,rows[i].itemID);eq(f.durationIndex,1)
+            f.post.scripts.OnClick()
+            eq(last(rows[i].commodity and 'postCommodity' or 'postItem').args[2],1)
+            T.event('AUCTION_HOUSE_AUCTION_CREATED',1130+i)
+        end
+        eq(f.selected.itemID,rows[3].itemID);eq(f.duration:GetText(),'Duration: 2h')
+        check(A.SelectQueuedSale(A.SellingQueue()[3].id))
+        eq(f.duration:GetText(),'Duration: 8h');check(not M.pending)
+    end)
+end)
+
+test('a Shift-selected range carries the first duration through price checking and can change midway',function()
+    withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102),[3]=bagItem(10940,20)}},function(f)
+        local rows={f.data[1],f.data[2],f.data[3]}
+        for _,row in ipairs(rows) do check(A.SaveSellProfile(row,1,4990,0,2)) end
+        -- Start at the last row. Check prices selects the first row in table order.
+        clickSellingRow(f,3);f.duration.scripts.OnClick();T.choose('2 hours')
+        clickSellingRow(f,1,true);quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
+        for i,row in ipairs(rows) do
+            eq(f.selected.itemID,row.itemID)
+            if i==2 then f.duration.scripts.OnClick();T.choose('24 hours') end
+            local expected=i==1 and 1 or 3
+            eq(f.duration:GetText(),i==1 and 'Duration: 2h' or 'Duration: 24h')
+            f.post.scripts.OnClick()
+            eq(last(row.commodity and 'postCommodity' or 'postItem').args[2],expected)
+            T.event('AUCTION_HOUSE_AUCTION_CREATED',1120+i)
+        end
+        eq(calls('postItem'),2);eq(calls('postCommodity'),1)
+    end)
+end)
+
 test('Shift-selected items preserve drafts and use the same checked-price and posting progression',function()
     withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102),[3]=bagItem(10940,20)}},function(f)
         clickSellingRow(f,1);clickSellingRow(f,3,true);selectionRange(f,1,3)

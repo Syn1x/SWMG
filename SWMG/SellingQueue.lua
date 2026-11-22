@@ -58,7 +58,7 @@ function A.SellingQueueRows(filter)
     end
     return rows, summary
 end
-function A.SelectQueuedSale(id)
+function A.SelectQueuedSale(id, duration)
     if not M:Ready() then return false end
     A.OpenSuite("Selling")
     if not A.suite or A.suite.tab ~= "Selling" then return false end
@@ -69,21 +69,25 @@ function A.SelectQueuedSale(id)
     end
     if not chosen then M:Status("Refresh bags and resolve the queue status before selecting this entry."); return false end
     A.sellSelection=nil
+    if duration then A.SellSelection().duration=duration end
     A.sellQueueCurrent, A.sellQueueID = chosen.bagRow, id
     A.SelectItemRow(chosen.bagRow)
     A.SetSellQuantity(chosen.quantity,false)
     return true
 end
-function A.NextSellItem()
+function A.AdvanceSellQueue(duration)
     if not M:Ready() then return end
     M:ReadBags()
     for _, row in ipairs(A.SellingQueueRows()) do
         if row.status == "Ready" or row.status == "Needs price" or row.status == "Refresh price" or row.status == "Below minimum" then
-            return A.SelectQueuedSale(row.entry.id)
+            return A.SelectQueuedSale(row.entry.id, duration)
         end
     end
     A.sellQueueCurrent, A.sellQueueID = nil, nil
     M:Status("No selectable queued items. Open Saved queue to review unavailable or completed entries.")
+end
+function A.NextSellItem()
+    return A.AdvanceSellQueue()
 end
 function A.RemoveQueuedSale(id)
     if M.pending then return false end
@@ -127,7 +131,7 @@ function A.SaveSellSelectionDraft()
     local f=A.suite;local e=f and f.tab=="Selling" and A.SellSelectionEntry(f.selected)
     if not e then return end
     e.draft={quantity=not f.sellAutoQuantity and f.sellQty:GetText() or nil,
-        price=f.sellPrice:GetCopper(),floor=f.sellFloor:GetCopper(),duration=f.durationIndex}
+        price=f.sellPrice:GetCopper(),floor=f.sellFloor:GetCopper()}
 end
 function A.SellSelectionQuote(row)
     if not A.SellSelectionEntry(row) then return end
@@ -141,8 +145,7 @@ function A.ApplySellSelection(row)
     if not e then return end
     if e.draft then
         if e.draft.quantity then A.SetSellQuantity(math.min(tonumber(e.draft.quantity) or 1,row.commodity and row.quantity or 1),false) end
-        f.sellPrice:SetCopper(e.draft.price);f.sellFloor:SetCopper(e.draft.floor);f.durationIndex=e.draft.duration
-        f.duration:SetText("Duration: "..({2,8,24})[f.durationIndex].."h")
+        f.sellPrice:SetCopper(e.draft.price);f.sellFloor:SetCopper(e.draft.floor)
     end
     M.sellResult=A.SellSelectionQuote(row)
 end
@@ -155,6 +158,7 @@ function A.SellingRowClick(row,additive,range)
         A.sellSelection=nil;A.SellSelection().anchor=id;A.SelectItemRow(row);return
     end
     local s=A.SellSelection();local previous=s.marked
+    if #s.entries==0 then s.duration=f.durationIndex end
     local rows=f.data or M.bags
     local function add(r)
         local token=selectionID(r)

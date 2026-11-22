@@ -35,7 +35,8 @@ function A.ApplySellProfile(row)
     A.SetSellQuantity(row.commodity and row.quantity or 1,true)
     f.sellPrice:SetCopper(profile.price)
     if f.sellFloor then f.sellFloor:SetCopper(profile.floor or 0) end
-    f.durationIndex = profile.duration or 2
+    local batch = (row == A.sellQueueCurrent or A.SellSelectionEntry(row)) and A.SellSelection()
+    f.durationIndex = batch and batch.duration or profile.duration or 2
     f.duration:SetText("Duration: " .. ({2, 8, 24})[f.durationIndex] .. "h")
     -- Selecting a bag item never sends a price query, including old profiles
     -- with autoCompetitors enabled. Check competitors is an explicit action.
