@@ -1,7 +1,10 @@
 local _, A = ...
 local M = A.Market
+function A.DefaultPostDuration()
+    return A.ViewChoice("duration",1) -- The auction API uses index 1 for two hours.
+end
 function A.SellProfile(key)
-    return A.FeatureState().profiles[A.Key(key)] or (A.Profession and A.Profession:GroupProfile(key)) or {floor = 0, duration = A.ViewChoice("duration",2)}
+    return A.FeatureState().profiles[A.Key(key)] or (A.Profession and A.Profession:GroupProfile(key)) or {floor = 0, duration = A.DefaultPostDuration()}
 end
 function A.SaveSellProfile(row, quantity, price, floor, duration)
     if not row or not row.key or not quantity or quantity < 1 or quantity > 100000 or quantity ~= math.floor(quantity)
@@ -36,7 +39,7 @@ function A.ApplySellProfile(row)
     f.sellPrice:SetCopper(profile.price)
     if f.sellFloor then f.sellFloor:SetCopper(profile.floor or 0) end
     local batch = (row == A.sellQueueCurrent or A.SellSelectionEntry(row)) and A.SellSelection()
-    f.durationIndex = batch and batch.duration or profile.duration or 2
+    f.durationIndex = batch and batch.duration or profile.duration or A.DefaultPostDuration()
     f.duration:SetText("Duration: " .. ({2, 8, 24})[f.durationIndex] .. "h")
     -- Selecting a bag item never sends a price query, including old profiles
     -- with autoCompetitors enabled. Check competitors is an explicit action.

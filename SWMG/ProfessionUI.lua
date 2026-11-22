@@ -259,7 +259,7 @@ function P:ConfigureView()
         configure(v, {{"Group name", row and row.groupName or ""}, {"Minimum unit price (g s c)", cointext(g.minimum)},
             {"Normal unit price (g s c)", cointext(g.normal or 100)}, {"Maximum unit price (g s c)", cointext(g.maximum or 10000)},
             {"Active auction unit cap", g.cap or 20}, {"Keep in bags (units)", g.keep or 0},
-            {"Stop after expirations (90d; 0 off)", g.expirations or 0}, {"Duration: 1=2h, 2=8h, 3=24h", g.duration or 2}})
+            {"Stop after expirations (90d; 0 off)", g.expirations or 0}, {"Duration: 1=2h, 2=8h, 3=24h", g.duration or A.DefaultPostDuration()}})
     elseif page == "Transfers" then configure(v, {{"Mail recipient (Name-Realm)", row and not row.current and row.recipient or s.mailRecipient or ""}})
     elseif page == "Services" then configure(v, {{"Service charge (g s c)", "0c"}, {"Tip received (g s c)", "0c"},
         {"Customer supplied mats? yes / no", "yes"}, {"Own material cost (g s c)", ""}})

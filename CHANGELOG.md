@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.186-alpha
+
+- Default new auction listings and selling groups to 2 hours. Existing character, item and group duration choices still apply.
+
 ## 0.9.185-alpha
 
 - Keep the chosen auction duration across Ctrl- and Shift-selected items and when the saved selling queue advances. Changing the duration midway applies it to the remaining posts.

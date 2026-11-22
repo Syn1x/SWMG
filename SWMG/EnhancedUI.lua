@@ -330,7 +330,7 @@ function A.RestoreViewChoices(f,tab)
     elseif tab=="Shopping" then
         f.listName:SetText(M.listName);f.restock:SetText(state.restock and "Quantity: restock target" or "Quantity: buy amount")
     elseif tab=="Selling" then
-        f.durationIndex=A.ViewChoice("duration",2);f.duration:SetText("Duration: "..({2,8,24})[f.durationIndex].."h")
+        f.durationIndex=A.DefaultPostDuration();f.duration:SetText("Duration: "..({2,8,24})[f.durationIndex].."h")
     elseif tab=="Deals" then
         local name=A.ViewChoice("savedSearch")
         if not name or not A.LoadSavedSearch(f,name) then

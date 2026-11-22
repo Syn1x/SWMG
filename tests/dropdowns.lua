@@ -47,7 +47,8 @@ test('scan and posting dropdowns change settings only and preserve busy transact
     reset();A.OpenSuite('Settings');local f=A.suite
     f.scanMode.scripts.OnClick();check(not A.scanMode);choose('Scan: Exhaustive');eq(A.scanMode,'detailed');check(not A.Scanner:Busy())
     f.scanMode.scripts.OnClick();choose('Scan: Market');check(not A.scanMode);check(not f.scanMode.faMenuAbove)
-    A.OpenSuite('Selling');f.durationIndex=2;f.duration.scripts.OnClick();eq(f.durationIndex,2)
+    A.OpenSuite('Selling');eq(f.durationIndex,1);eq(f.duration:GetText(),'Duration: 2h')
+    f.duration.scripts.OnClick();check(option('2 hours').entry.selected)
     choose('24 hours');eq(f.durationIndex,3);eq(f.duration:GetText(),'Duration: 24h');check(f.duration.faMenuAbove)
     f.duration.scripts.OnClick();local row=option('2 hours');M.pending={};row.scripts.OnClick(row);eq(f.durationIndex,3);check(not A.actionMenu);M.pending=nil
     f.duration.scripts.OnClick();row=option('2 hours');M.job={};row.scripts.OnClick(row);eq(f.durationIndex,3);M.job=nil

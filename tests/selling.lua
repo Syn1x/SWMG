@@ -524,6 +524,7 @@ test('multi-selection posts in checked table order and advances only on successf
             end
             f.undercutPost.scripts.OnClick();C_AuctionHouse.PostItem=original
             eq(M.pending.price,4990);eq(M.pending.row.itemID,row.itemID);eq(#A.SellSelection().entries,#rows-i+1)
+            eq(last(row.commodity and 'postCommodity' or 'postItem').args[2],1,'Default batch post must use 2h')
             f.undercutPost.scripts.OnClick();eq(calls('postItem')+calls('postCommodity'),before+1)
             T.event('AUCTION_HOUSE_AUCTION_CREATED',950+i)
             eq(#A.SellSelection().entries,#rows-i);eq(calls('postItem')+calls('postCommodity'),before+1)
@@ -688,6 +689,7 @@ end)
 test('a Ctrl-selected batch posts every item at the chosen duration despite old profiles and drafts',function()
     withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102),[3]=bagItem(10940,20)}},function(f)
         for _,row in ipairs(f.data) do check(A.SaveSellProfile(row,1,4990,0,2)) end
+        f.duration.scripts.OnClick();T.choose('8 hours')
         local rows=chooseRows(f)
         -- Visit another item before choosing 2h so it also has an old draft.
         A.SelectItemRow(rows[2]);A.SelectItemRow(rows[1])
