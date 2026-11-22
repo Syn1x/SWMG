@@ -738,6 +738,8 @@ function A.BuildSuite()
     end)
     A.RegisterSuiteBuilder(f,"My Auctions",function()
     local p = f.panels["My Auctions"]
+    f.auctionListedValue=label(p,"",23,-101,1032,20)
+    f.auctionListedValue:SetWordWrap(false)
     button(p, "Check undercuts", 20, -127, 155, function() f.selected, f.offset = nil, 0; M:LoadOwned(true) end)
     f.cancelUndercuts=button(p,"Cancel all undercut",185,-127,190,A.CancelNextUndercut)
     A.HelpTip(f.cancelUndercuts,"Cancel checked undercuts","Cancel the first freshly checked undercut immediately, then click Cancel next for each remaining auction. Tied, sold, protected and unchecked auctions are excluded. Stop ends the batch; confirmed cancellations forfeit their deposits.")
@@ -935,6 +937,7 @@ function A.RefreshSuite()
         empty = A.ahOpen and "No auctionable bag items found.\nCollected or returned items appear automatically when your bags update."
             or "Open the auction house to sell items.\nYour bag items will appear here; select one to set its price."
     elseif f.tab == "My Auctions" then
+        A.UpdateText(f.auctionListedValue,A.ListedAuctionsText())
         data, headers = M.owned, {"Your auction", "Qty", "Your unit", "Rival / unit", "Result", "Items ahead"}
         empty = "Use Refresh list above to load your listings, or Check undercuts to compare competitors."
     elseif f.tab == "Deals" or f.tab == "Crafting" or f.tab == "Ledger" then

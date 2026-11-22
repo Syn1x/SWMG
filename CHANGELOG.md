@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.180-alpha
+
+- Show the active listed value and estimated after-fee payout above Check undercuts on the Auctions tab.
+
 ## 0.9.179-alpha
 
 - Show the number of units this character has listed next to the auction coin in Professions → Crafting. A plus sign marks a partial count.

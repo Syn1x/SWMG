@@ -171,6 +171,25 @@ test('Selling toolbar values active remaining units using the posted ask and sel
         set({});P:CaptureAuctions();eq(T.plain(A.ListedAuctionsText()),listed('Listed',0,10))
     end)
 end)
+test('Auctions shows the same listed value as Selling through cancellations and offline viewing',function()
+    fixture(function(set,reads)
+        A.db.settings.cut=5
+        local first=auction(31,101,1);first.buyoutAmount=20000
+        local second=auction(32,102,1);second.buyoutAmount=10000
+        local sold=auction(33,101,1,1);sold.buyoutAmount=99999
+        set({first,second,sold});P:CaptureAuctions()
+        local before=reads()
+        A.OpenSuite('My Auctions')
+        local f=A.suite
+        eq(T.plain(f.auctionListedValue:GetText()),listed('Listed',30000,5))
+        A.OpenSuite('Selling');eq(f.listedValue:GetText(),f.auctionListedValue:GetText())
+        A.OpenSuite('My Auctions');M:RemoveCancelledAuction(31);A.RefreshSuite()
+        eq(T.plain(f.auctionListedValue:GetText()),listed('Listed',10000,5))
+        A.ahOpen=false;A.RefreshSuite()
+        eq(T.plain(f.auctionListedValue:GetText()),listed('Last listed',10000,5))
+        eq(reads(),before);eq(#T.calls(),0)
+    end)
+end)
 test('listed value follows repeated posting receipts, cancellations and offline expiry',function()
     fixture(function(set)
         A.db.settings.cut=5
