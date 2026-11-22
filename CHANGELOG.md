@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.183-alpha
+
+- Show estimated gold on the way in the Auctions header beside active listed value. It totals pending sold portions after the configured AH fee and drops them as their delivery timers expire.
+
 ## 0.9.182-alpha
 
 - Keep completed undercut checks when an auction sells during a check. Fully sold listings drop out of the check, and SWMG automatically rechecks affected items that still have active listings.

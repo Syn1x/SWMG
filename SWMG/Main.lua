@@ -355,6 +355,7 @@ frame:SetScript("OnUpdate", function(_, delta)
             local tab=A.suite.tab
             if A.UIRefreshNeeded(A.suite,busy or tab=="Diagnostics" or tab=="Profession" and professionLive) then A.RefreshSuite() end
             if tab=="Selling" then A.RefreshSellingDraft()
+            elseif tab=="My Auctions" then A.RefreshDueAuctionMail(A.suite)
             elseif tab=="Home" then A.RefreshHomeTimers() end
         end
         if A.FrameVisible(A.professionHost) and A.UIRefreshNeeded(A.professionPanel,busy or professionLive) then A.RefreshProfessions() end

@@ -222,6 +222,77 @@ test('older saved listings use exact posting IDs and distinguish unknown stack p
     end)
 end)
 
+local function mailText(title,amount)
+    return title..'  '..(amount and A.PlainMoney(amount) or '--')
+end
+local liveMail, savedMail = 'Est. gold on the way', 'Last est. gold on the way'
+
+test('Auctions counts sold portions once and separates pending mail from unsold value',function()
+    fixture(function(set,reads)
+        A.db.settings.cut=5
+        A.RecordTrade({kind='post',row={key=T.key(10940),name='Dust'},price=1200,quantity=13,deposit=100,duration=1},11)
+        local active=auction(11,10940,6,0,900);active.buyoutAmount=1200
+        local unit=auction(11,10940,2,1,90);unit.buyoutAmount=1200
+        local total=auction(11,10940,3,1,120);total.buyoutAmount=3600
+        local bid=auction(12,101,1,1,120);bid.bidAmount=1000;bid.buyoutAmount=5000;bid.bidder='Buyer'
+        local due=auction(13,102,1,1,0);due.buyoutAmount=99999
+        set({unit,active,unit,total,bid,due})
+        T.event('OWNED_AUCTIONS_UPDATED');A.OpenSuite('My Auctions');local f=A.suite
+        eq(T.plain(f.auctionListedValue:GetText()),listed('Listed',7200,5))
+        eq(T.plain(f.auctionMailValue:GetText()),mailText(liveMail,8930))
+        T.event('OWNED_AUCTIONS_UPDATED');A.RefreshSuite()
+        eq(T.plain(f.auctionMailValue:GetText()),mailText(liveMail,8930))
+        local before=reads()
+        for _=1,50 do A.RefreshSuite() end
+        eq(reads(),before);eq(#T.calls(),0)
+        A.db.settings.cut=10;A.RefreshSuite()
+        eq(T.plain(f.auctionMailValue:GetText()),mailText(liveMail,8460))
+        T.advance(90);A.RefreshDueAuctionMail(f)
+        eq(T.plain(f.auctionMailValue:GetText()),mailText(liveMail,4140))
+        T.advance(30);A.RefreshDueAuctionMail(f)
+        eq(T.plain(f.auctionMailValue:GetText()),mailText(liveMail,0))
+        eq(reads(),before);eq(#T.calls(),0)
+    end)
+end)
+
+test('mail estimates survive partial refreshes posts cancellations and reload without identifying another character',function()
+    fixture(function(set)
+        local sold=auction(11,101,5,1,120);sold.buyoutAmount=10000
+        local bid=auction(12,102,1,1,120);bid.buyoutAmount=0;bid.bidAmount=500
+        set({sold,bid});P:CaptureAuctions()
+        local function expect(title,amount)eq(T.plain(A.PendingAuctionMailText()),mailText(title,amount))end
+        expect(liveMail,9975)
+        set({},false);P:CaptureAuctions();expect(liveMail,9975)
+        set({{quantity=1}});P:CaptureAuctions();expect(liveMail,9975)
+        A.RecordPostedAuction({row={key=T.key(101)},price=1000,quantity=1,duration=1},99)
+        M:RemoveCancelledAuction(99);expect(liveMail,9975)
+        A.ahOpen=false;A.db.inventory=A.DecodeSavedData(A.EncodeSavedData(A.db.inventory))
+        expect(savedMail,9975)
+        local scope=M.scope;M.scope='different character';expect(liveMail,nil);M.scope=scope
+        T.advance(120);expect(savedMail,0)
+        A.ahOpen=true;set({});P:CaptureAuctions();expect(liveMail,0)
+        eq(#T.calls(),0)
+    end)
+end)
+
+test('missing or untimed pending sale prices distinguish a known subtotal from zero and old saves from empty lists',function()
+    fixture(function(set)
+        A.db.inventory[M.scope]={auctions={counts={},at=time()}}
+        eq(T.plain(A.PendingAuctionMailText()),mailText(liveMail,nil))
+        local timed=auction(11,101,1,1,15);timed.buyoutAmount=10000
+        local unknown=auction(12,102,1,1,20)
+        set({unknown,timed});P:CaptureAuctions()
+        eq(T.plain(A.PendingAuctionMailText()),mailText(liveMail..' (known)',9500))
+        T.advance(15);eq(T.plain(A.PendingAuctionMailText()),mailText(liveMail,nil))
+        T.advance(5);eq(T.plain(A.PendingAuctionMailText()),mailText(liveMail,0))
+        local untimed=auction(13,103,1,1);untimed.buyoutAmount=20000
+        set({untimed});P:CaptureAuctions();eq(T.plain(A.PendingAuctionMailText()),mailText(liveMail,19000))
+        A.ahOpen=false;T.advance(3600);eq(T.plain(A.PendingAuctionMailText()),mailText(savedMail,nil))
+        A.ahOpen=true;set({});P:CaptureAuctions();eq(T.plain(A.PendingAuctionMailText()),mailText(liveMail,0))
+        eq(#T.calls(),0)
+    end)
+end)
+
 test('sold notices update crafting stock even with chat alerts disabled',function()
     fixture(function(set)
         local original=ERR_AUCTION_SOLD_S;ERR_AUCTION_SOLD_S='Your auction of %s sold.'

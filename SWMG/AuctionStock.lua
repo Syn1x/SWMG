@@ -28,7 +28,8 @@ local function save(listings,at,partial)
         P:SaveStock("auctions",counts)
     end
     local stock=A.db.inventory[M.scope]
-    stock.auctions={counts=counts,listings=listings,at=at,partial=partial,soldOrder=old and old.soldOrder}
+    stock.auctions={counts=counts,listings=listings,at=at,partial=partial,soldOrder=old and old.soldOrder,
+        pendingMail=old and old.pendingMail}
     A.uiRevision=(A.uiRevision or 0)+1
 end
 -- Posting records preserve the exact unit ask, even if Forever returns a
@@ -57,6 +58,18 @@ function A.SoldPortionKey(row, occurrences)
     return signature.."/"..index,index
 end
 
+-- Sold rows normally report the amount for the sold portion. Some Forever
+-- commodity rows expose a unit buyout instead. Only expand a matching post.
+local function soldAmount(row)
+    local amount=row.buyoutAmount
+    if (row.bidAmount or 0)>0 and (row.bidder or not amount or amount<=0) then return row.bidAmount end
+    if not amount or amount<=0 then return end
+    if (row.quantity or 0)>1 and postedUnitPrice(row.auctionID,A.Key(row.itemKey))==amount then
+        return amount*row.quantity
+    end
+    return amount
+end
+
 function P:CaptureAuctions()
     local api=C_AuctionHouse or {}
     if not A.ahOpen or not api.GetNumOwnedAuctions or not api.GetOwnedAuctionInfo
@@ -65,12 +78,22 @@ function P:CaptureAuctions()
     local previous=snapshot()
     local previousOrder=previous and previous.soldOrder
     local sales,occurrences,allTimed={},{},true
+    local pendingMail={at=now,buckets={}}
     for i=1,api.GetNumOwnedAuctions()do
         local r=api.GetOwnedAuctionInfo(i)
         -- An incomplete row is not proof that old auctions disappeared.
         if not r or not r.itemKey or not r.auctionID then return end
         if r.status==1 then
             local key=A.SoldPortionKey(r,occurrences)
+            if not r.timeLeftSeconds or r.timeLeftSeconds>0 then
+                -- Equal delivery times share a bucket. Retain only this owned
+                -- snapshot, independent of auction IDs and the sales ledger.
+                local due=r.timeLeftSeconds and now+r.timeLeftSeconds or 0
+                local bucket=pendingMail.buckets[due] or {gross=0}
+                local amount=soldAmount(r)
+                if amount then bucket.gross=bucket.gross+amount else bucket.unknown=true end
+                pendingMail.buckets[due]=bucket
+            end
             allTimed=allTimed and r.timeLeftSeconds~=nil
             sales[#sales+1]={key=key,previous=previousOrder and previousOrder[key] or math.huge,
                 remaining=r.timeLeftSeconds or -1,index=i}
@@ -104,6 +127,7 @@ function P:CaptureAuctions()
     save(listings,now)
     M.liveAuctionInventory=A.db.inventory[M.scope]
     M.liveAuctionInventory.auctions.soldOrder=#sales>0 and soldOrder or nil
+    M.liveAuctionInventory.auctions.pendingMail=pendingMail
     if M.ownedDirty then M.ownedDirty.sellingChecked=true end
 end
 function A.ForgetAuctionStock(id)
@@ -189,6 +213,45 @@ function A.ListedAuctionsText()
     local afterFee=math.floor(summary.gross*(100-A.db.settings.cut)/100)
     return title.."  "..A.MoneyText(summary.gross).."   |   Est. after fee  "..A.MoneyText(afterFee)
 end
+-- Redraws reuse the subtotal until a delivery is due or the AH supplies
+-- another complete owned list. A post or a cancellation cannot add a payout.
+local pendingCache
+function A.PendingAuctionMailText()
+    local s,now=snapshot(),time()
+    local pending=s and s.pendingMail
+    if not pending or now<pending.at or now-pending.at>=MAX_AGE then
+        pendingCache=nil
+        return "Est. gold on the way  "..A.MoneyText(nil)
+    end
+    local live=A.ahOpen and M.liveAuctionInventory==A.db.inventory[M.scope]
+    local title=live and "Est. gold on the way" or "Last est. gold on the way"
+    if not pendingCache or pendingCache.source~=pending or now>=pendingCache.expires or now<pendingCache.at then
+        local gross,unknown,expires=0,false,pending.at+MAX_AGE
+        for due,bucket in pairs(pending.buckets) do
+            if due==0 and now>=pending.at+3600 then
+                -- An untimed sale can no longer be confirmed from this snapshot.
+                unknown=true
+            elseif due==0 or due>now then
+                gross=gross+bucket.gross
+                unknown=unknown or bucket.unknown
+                expires=math.min(expires,due==0 and pending.at+3600 or due)
+            end
+        end
+        pendingCache={source=pending,at=now,expires=expires,gross=gross,unknown=unknown}
+    end
+    if pendingCache.unknown then
+        if pendingCache.gross==0 then return title.."  "..A.MoneyText(nil) end
+        title=title.." (known)"
+    end
+    return title.."  "..A.MoneyText(math.floor(pendingCache.gross*(100-A.db.settings.cut)/100))
+end
+
+function A.RefreshDueAuctionMail(f)
+    if pendingCache and time()>=pendingCache.expires then
+        A.UpdateText(f.auctionMailValue,A.PendingAuctionMailText())
+    end
+end
+
 function A.CraftAuctionLabel(row,name)
     local quantity, stock = A.CraftAuctionCount(row)
     if quantity == 0 then return name end
