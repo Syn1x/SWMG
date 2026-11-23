@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.187-alpha
+
+- Show the estimated AH cut and fee percentage beside net sale value in Crafting, Learn recipes and Merchant's Favor recipe details. Multi-craft material estimates also show the batch's total AH cut beside its profit.
+
 ## 0.9.186-alpha
 
 - Default new auction listings and selling groups to 2 hours. Existing character, item and group duration choices still apply.

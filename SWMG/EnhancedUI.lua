@@ -23,6 +23,11 @@ local function coins(field)
     return n and n == n and n >= 0 and n < 1e8 and math.floor(n * 10000 + .5) or nil
 end
 local function money(value) return value and A.Money(value) or "--" end
+function A.CraftSaleText(quote)
+    local net = A.ValueText("Net sale: " .. money(quote.proceeds), "value", quote.proceeds)
+    if quote.saleFee == nil then return net end
+    return net .. " | " .. A.ValueText("AH cut (" .. quote.cutRate .. "%): " .. money(quote.saleFee), "cost", quote.saleFee)
+end
 local function axis(value)
     if value >= 10000 then return string.format("%.2fg", value / 10000) end
     if value >= 100 then return string.format("%.1fs", value / 100) end
@@ -138,8 +143,8 @@ function A.RefreshItemPane(row)
         if #lines == 1 then lines[2] = "No competing buyout found." end
         pane.context:SetText(table.concat(lines, "\n"))
     elseif row.recipe then
-        pane.summary:SetText(A.ValueText("Materials: " .. money(row.cost), "cost", row.cost) .. " | "
-            .. A.ValueText("Net sale: " .. money(row.proceeds), "value", row.proceeds)
+        pane.summary:SetText(A.ValueText("Materials: " .. money(row.cost), "cost", row.cost) .. "\n"
+            .. A.CraftSaleText(row)
             .. "\n" .. A.ProfitText((row.profit and row.profit < 0 and "Loss / craft: " or "Profit / craft: ") .. money(row.profit and math.abs(row.profit)), row.profit) .. " | "
             .. A.ProfitText("ROI: " .. (row.roi and string.format("%.1f%%", row.roi) or "--"), row.roi))
         local access = row.craftAccess
@@ -425,7 +430,10 @@ function A.RefreshCraftMaterialControls(f,busy)
                 or A.ValueText("Remaining: "..A.Money(cost),"cost",cost)))
             ..(extra>0 and " | "..extra.." extra in whole stacks" or "")
         if plan~=A.craftMaterialOrder then text=text.."\n~ = saved estimate. Check prices before buying." end
-        if batch and batch.profit then text=text.."\n"..A.ProfitText((batch.profit<0 and "Est. batch Loss " or "Est. batch Profit ")..money(math.abs(batch.profit)),batch.profit)end
+        if batch and batch.profit then
+            text=text.."\n"..A.ProfitText((batch.profit<0 and "Est. batch Loss " or "Est. batch Profit ")..money(math.abs(batch.profit)),batch.profit)
+            if plan.crafts>1 then text=text.." | AH cut "..A.MoneyText(batch.saleFee,"cost") end
+        end
         if plan.spent>0 then text=text.."\nSpent "..A.Money(plan.spent).."; collect purchases from mail." end
         if plan==A.craftMaterialOrder and M.status then
             -- Keep quote failures, timeouts and the next purchase action next

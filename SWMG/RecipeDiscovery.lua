@@ -167,7 +167,7 @@ function A.RefreshLearningPane(row,pane)
     end
     pane.title:SetText(A.ItemLabel(row))
     pane.summary:SetText(A.ProfitText("Est. profit / craft: "..A.Money(row.profit),row.profit)
-        .."\nMaterials: "..A.MoneyText(row.cost,"cost").." | Net sale: "..A.MoneyText(row.proceeds)
+        .." | Materials: "..A.MoneyText(row.cost,"cost").."\n"..A.CraftSaleText(row)
         .."\n"..(row.learnAboveSkill and A.WarningText("Requires skill "..row.learnRequiredSkill.." (yours: "..P:DiscoverySkill(row.recipe.profession)..")")
             or "Craft skill: "..P:CraftDESkill(row.craftAccess)).." | "..A.PriceAge(row.priceAt))
     local item=A.ReadItem(nil,row.learnItemID)

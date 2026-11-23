@@ -423,7 +423,10 @@ function A.CraftQuote(recipe, crafts, materialsOnly, preparedItem)
     quote.loading, quote.bound = not item, item and item.bindType == 1
     quote.price = not outputUnclear and output.price and A.ConservativePrice(recipe.itemID, output.price,true) or nil
     if quote.price and not quote.incomplete and not quote.loading and not quote.bound then
-        quote.proceeds = math.floor(quote.price * quote.quantity * (1 - A.db.settings.cut / 100))
+        local gross = quote.price * quote.quantity
+        quote.cutRate = A.db.settings.cut
+        quote.proceeds = math.floor(gross * (100 - quote.cutRate) / 100)
+        quote.saleFee = math.floor(gross) - quote.proceeds
         quote.profit = quote.proceeds - quote.cost
         quote.roi = quote.cost > 0 and quote.profit / quote.cost * 100 or nil
     end

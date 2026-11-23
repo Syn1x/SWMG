@@ -91,8 +91,8 @@ function A.RefreshFavorPane(row,pane)
     pane.title:SetText(A.ItemLabel(row))
     local outcome=row.profit and A.ProfitText((row.profit<0 and "Loss / craft: " or "Profit / craft: ")..A.Money(math.abs(row.profit)),row.profit)
         or A.WarningText(row.bound and "Not auctionable (binds on pickup)" or row.recipe.service and "Service: no AH sale estimate" or "Profit unknown: prices / item data missing")
-    pane.summary:SetText(outcome.."\nMaterials: "..A.MoneyText(row.cost,"cost").." | Net sale: "..A.MoneyText(row.proceeds)
-        .."\n"..A.ValueText(row.favorCost.." Merchant's Favor","cost",true))
+    pane.summary:SetText(outcome.."\n"..A.CraftSaleText(row)
+        .."\nMaterials: "..A.MoneyText(row.cost,"cost").." | "..A.ValueText(row.favorCost.." Merchant's Favor","cost",true))
     local parts={A.ValueText(P:FavorVendorText(meta),"value",true),"",
         "Requires "..row.favorProfession.." "..row.favorSkill.." | "..A.ValueText("Yours: "..row.favorRank,row.favorReady and "positive" or "warning",true),
         "Reputation: "..meta[5],
