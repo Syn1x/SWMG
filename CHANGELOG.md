@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.189-alpha
+
+- Fixed More > Accounting failing to open after a reload because the Overview used an invalid vertical text alignment.
+
 ## 0.9.188-alpha
 
 - Redesigned Accounting's Overview with a scrollable gold activity feed, a player-gold history chart, and Sales, Expenses and Profit summaries. Compare total and average daily amounts, top sale and purchase receipts, and the items that earned or cost the most.

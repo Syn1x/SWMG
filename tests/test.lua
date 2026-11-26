@@ -70,6 +70,10 @@ local function widget()
     end})
 end
 function methods:CreateFontString() return widget() end
+function methods:SetJustifyV(value)
+    assert(value == 'TOP' or value == 'MIDDLE' or value == 'BOTTOM', 'Invalid SetJustifyV alignment: ' .. tostring(value))
+    self.justifyV = value
+end
 function methods:GetScript(name) return self.scripts[name] end
 function methods:CreateTexture() return widget() end
 function methods:SetThumbTexture(texture) self.thumb=self:CreateTexture();self.thumb:SetTexture(texture)end

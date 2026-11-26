@@ -131,7 +131,7 @@ end
 local function label(parent, x, y, width, role)
     local font = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     font:SetPoint("TOPLEFT", x, -y); font:SetSize(width, 19)
-    font:SetJustifyH("LEFT"); font:SetJustifyV("CENTER"); font:SetWordWrap(false)
+    font:SetJustifyH("LEFT"); font:SetJustifyV("MIDDLE"); font:SetWordWrap(false)
     A.Style(font, "Font")
     if role then A.TextRole(font, role) end
     return font
