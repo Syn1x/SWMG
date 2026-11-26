@@ -142,7 +142,7 @@ function A.RefreshHome()
         v.chartEmpty:SetShown(valued==0)
         v.chartEmpty:SetText(outcomes==0 and "No settled outcomes recorded yet."
             or "Profit unavailable: costs or deposits are missing.\nSales after AH fees: "..A.MoneyText(model.netSales)
-                .."\nEnter actual sale costs in Ledger.")
+                .."\nSelect a sale in Accounting > Transactions to enter its cost.")
         v.low:SetText(valued>0 and A.ProfitText(axis(low),low) or "");v.high:SetText(valued>0 and A.ProfitText(axis(high),high) or "")
         v.chartDates:SetText(model and date("%b %d",model.from) or "")
         v.chartEnd:SetText(model and date("%b %d",time()) or "")

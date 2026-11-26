@@ -130,11 +130,13 @@ function A.RefreshWorkflowControls(busy)
     end
     if f.tab == "Performance" then
         f.performanceRange:SetText(A.RangeLabel(f.performanceDays or 30))
+        if f.performanceSummaryRows==f.data then return end
+        f.performanceSummaryRows=f.data
         local units, proceeds, profit, unknown = 0, 0, 0, 0
         for _, r in ipairs(f.data) do units, proceeds, profit, unknown = units + r.quantity, proceeds + r.price, profit + r.profit, unknown + r.unknown end
         f.performanceSummary:SetText((f.performanceDays or 30) .. " days | " .. units .. " units sold | Net proceeds " .. money(proceeds)
             .. "\nKnown realized profit " .. money(profit,"profit") .. " | " .. A.WarningText(unknown .. " outcomes with incomplete costs",unknown)
-            .. "\nEnter missing sale costs in Ledger.")
+            .. (unknown>0 and "\nSelect a sale in Transactions to enter its cost." or ""))
     end
 end
 function A.BuildWorkflowUI(f)
@@ -285,14 +287,13 @@ function A.BuildProfitLossUI(f)
     v.start = label(p, "", 105, -521, 280, 20)
     v.finish = label(p, "", 765, -521, 280, 20); v.finish:SetJustifyH("RIGHT")
     v.coverage = label(p, "", 25, -553, 1030, 40)
-    button(p, A.ActionText.recalculate, 350, -610, 150, function() A.profitLossCache, A.accountCache = nil, nil; A.RefreshProfitLossUI() end)
-    label(p, "Saved records only; no scan needed. Import settled sales at your mailbox.", 525, -606, 530, 44)
+    label(p, "Open your mailbox to import settled sales.", 350, -606, 640, 44)
 end
 function A.RefreshProfitLossUI()
     local v = A.suite and A.suite.profitLoss; if not v then return end
     v.range:SetText(A.RangeLabel(v.days))
-    local account = v.accountSelection and A.AccountReport(v.days,v.accountSelection)
-    local result = v.accountSelection and account and account.totals or not v.accountSelection and A.ProfitLoss(v.days)
+    local account=A.AccountingReport()
+    local result=account and account.totals
     v.scope:SetText(A.AccountScopeText(v.accountSelection))
     if not result then
         v.result=nil
@@ -313,7 +314,7 @@ function A.RefreshProfitLossUI()
         pnlColor(card.value, values[i]); card.note:SetText(notes[i])
     end
     v.status:SetText(result.outcomes == 0 and "No settled outcomes in this range yet. Purchases and unsold DE materials do not establish realized profit."
-        or result.unknown > 0 and (result.unknown .. " outcomes have missing costs or deposits. P/L is a known subtotal; enter missing sale costs in Ledger.")
+        or result.unknown > 0 and (result.unknown .. " outcomes have missing costs or deposits. P/L is a known subtotal; enter missing sale costs in Transactions.")
         or (result.sales .. " settled sales | " .. result.units .. " units sold | " .. result.even .. " break-even outcomes. P/L includes known fees and lost deposits."))
     v.status:SetTextColor(A.ValueRGB(result.unknown > 0 and "warning" or "muted"))
     v.trading:SetText("Sales after fees: " .. money(result.saleNet) .. " | Purchased: " .. money(result.purchases,"cost")
@@ -340,7 +341,7 @@ function A.RefreshProfitLossUI()
     v.zero:ClearAllPoints(); v.zero:SetPoint("BOTTOMLEFT", 0, y(0))
     for i, axis in ipairs(v.axis) do axis:SetText(A.MoneyText(low + (high - low) * (i - 1) / 2,"profit")) end
     local haveData = cashMode and result.cashEvents > 0 or not cashMode and result.valued > 0
-    v.empty:SetText(haveData and "" or (cashMode and "No recorded cash activity in this range." or "No outcomes with known profit or loss in this range.\nImport settled mail and fill missing sale costs in Ledger."))
+    v.empty:SetText(haveData and "" or (cashMode and "No recorded cash activity in this range." or "No outcomes with known profit or loss in this range.\nOpen your mailbox to import sales. Select a sale in Transactions to enter its cost."))
     if not haveData then return end
     local previousX, previousY = 0, y(0)
     for i, bucket in ipairs(result.buckets) do

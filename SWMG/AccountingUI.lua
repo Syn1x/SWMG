@@ -1,6 +1,6 @@
 local _, A = ...
 local M=A.Market
-A.AccountingPages={Ledger="Transactions",GoldOverview="Overview",ProfitLoss="Profit details",Performance="Sales",Accounts="Characters"}
+A.AccountingPages={Ledger="Transactions",GoldOverview="Overview",ProfitLoss="Profit details",Performance="Sales",SaleHistory="Sales",Accounts="Characters"}
 function A.AccountingFilters()
     local days=A.FeatureState().pnlDays
     days=(days==1 or days==7 or days==30 or days==90) and days or 30
@@ -20,7 +20,9 @@ function A.SetAccountingFilters(scope,days)
     if days then A.SaveViewChoice("accountingDays",days)end
     local f=A.suite
     if f then
-        f.selected,f.offset=nil,0;A.SyncAccountingView(f.tab);A.RefreshSuite()
+        f.selected,f.restoreSelection,f.restorePlace,f.offset=nil,nil,nil,0
+        if f.tab=="Accounts" then f.accountsUI.offset,f.accountsUI.selected=0,nil end
+        A.SyncAccountingView(f.tab);A.RefreshSuite()
     end
 end
 function A.AccountingReport()
@@ -63,10 +65,40 @@ function A.AddAccountingEntry(report,scope,e)
     r.profit=r.profit+(profit or 0);if complete==false then r.unknown=r.unknown+1 end
     r.status=A.CharacterLabel(scope).." | "..(r.unknown>0 and r.unknown.." unknown costs" or "Recorded costs known")
 end
+local transactionTypes={
+    {text="All transactions",value="all"},
+    {text="Purchases",value="purchase",kinds={Purchase=true}},
+    {text="Sales",value="sale",kinds={Sale=true}},
+    {text="Auction listings",value="listing",kinds={Posting=true,Cancellation=true,Expiration=true}},
+    {text="Crafting & DE",value="craft",kinds={["Craft output"]=true,Disenchant=true,["DE output"]=true}},
+    {text="Services",value="service",kinds={Service=true}},
+    {text="Transfers",value="transfer",kinds={["Transfer in"]=true,["Transfer out"]=true}},
+}
+local function transactionType()
+    local selected=A.FeatureState().filters.ledgerType
+    for _,option in ipairs(transactionTypes) do
+        if option.value==selected then return option end
+    end
+    return transactionTypes[1]
+end
 function A.AccountingLedgerRows()
-    local r=A.AccountingReport()
-    if not r then return {},true end
-    return r.ledgerRows or {},false
+    local report=A.AccountingReport()
+    if not report then return {},true end
+    local query=(A.FeatureState().filters.ledger or ""):lower()
+    local category=transactionType()
+    local source=report.ledgerRows or {}
+    if query=="" and not category.kinds then return source,false,report.totals.cash end
+    local cached=report.filteredLedger
+    if cached and cached.query==query and cached.category==category then return cached.rows,false,cached.cash end
+    local rows,cash={},0
+    for _,row in ipairs(source) do
+        if (not category.kinds or category.kinds[row.entry.kind]) and (query=="" or row.name:lower():find(query,1,true)) then
+            rows[#rows+1]=row
+            cash=cash+(row.entry.cash or 0)
+        end
+    end
+    report.filteredLedger={query=query,category=category,rows=rows,cash=cash}
+    return rows,false,cash
 end
 function A.SaleHistoryRows()
     local r=A.AccountingReport()
@@ -81,30 +113,37 @@ local function button(p,text,x,w,fn)
     local b=CreateFrame("Button",nil,p,"UIPanelButtonTemplate");b:SetPoint("TOPLEFT",x,-76);b:SetSize(w,25)
     b:SetText(text);b:SetScript("OnClick",fn);A.Style(b,"Button");A.MarkDropdown(b);return b
 end
+local reports={
+    {text="Overview",value="GoldOverview"},{text="Transactions",value="Ledger"},{text="Sales",value="SaleHistory"},
+    {text="Profit details",value="ProfitLoss"},{text="Characters",value="Accounts"},
+}
+local salesViews={{text="Individual sales",value="SaleHistory"},{text="By item",value="Performance"}}
 function A.RefreshAccountingNavigation()
-    local f=A.suite;local sales=f.tab=="SaleHistory";local title=sales and "Auction sales" or A.AccountingPages[f.tab];if not title then return end
+    local f=A.suite
+    local title=A.AccountingPages[f.tab]
+    if not title then return end
+    local sales=f.tab=="SaleHistory" or f.tab=="Performance"
     local p=f.panels[f.tab];local v=p.accounting
     if not v then
         v={};p.accounting=v
         v.mode=button(p,title,20,175,function()
-            A.ChoiceMenu(p,v.mode,{{text="Overview",value="GoldOverview"},{text="Profit details",value="ProfitLoss"},{text="Transactions",value="Ledger"},
-                {text="Sales",value="Performance"},{text="Characters",value="Accounts"}},f.tab,
-                function(tab)A.OpenSuite(tab)end,"ForeverAccountingMenu")
+            local current=sales and "SaleHistory" or f.tab
+            A.ChoiceMenu(p,v.mode,reports,current,function(tab)
+                if tab~=current then A.OpenSuite(tab) end
+            end,"ForeverAccountingMenu")
         end)
         v.scope=button(p,"",205,290,function()
             local scope=A.AccountingFilters();scope=scope~="character" and scope or nil
             local choices=A.AccountScopeChoices(scope)
-            if f.tab=="GoldOverview" then
-                local seen={}
-                local characters=A.AccountCharacters("all")
-                for _,character in ipairs(characters) do
-                    if character.scope==M.scope or character.scope==scope then seen[character.identity]=true end
-                end
-                for _,character in ipairs(characters) do
-                    if not seen[character.identity] then
-                        choices[#choices+1]={text=character.name,value=character.scope}
-                        seen[character.identity]=true
-                    end
+            local seen={}
+            local characters=A.AccountCharacters("all")
+            for _,character in ipairs(characters) do
+                if character.scope==M.scope or character.scope==scope then seen[character.identity]=true end
+            end
+            for _,character in ipairs(characters) do
+                if not seen[character.identity] then
+                    choices[#choices+1]={text=character.name,value=character.scope}
+                    seen[character.identity]=true
                 end
             end
             A.ChoiceMenu(p,v.scope,choices,scope,function(value)A.SetAccountingFilters(value or "character")end,"ForeverAccountingMenu")
@@ -113,16 +152,26 @@ function A.RefreshAccountingNavigation()
             local _,days=A.AccountingFilters()
             A.ChoiceMenu(p,v.range,A.RangeChoices(true),days,function(value)A.SetAccountingFilters(nil,value)end,"ForeverAccountingMenu")
         end)
+        if sales then
+            v.salesView=button(p,f.tab=="SaleHistory" and "Individual sales" or "By item",685,175,function()
+                A.ChoiceMenu(p,v.salesView,salesViews,f.tab,function(tab)if tab~=f.tab then A.OpenSuite(tab) end end,"ForeverAccountingMenu")
+            end)
+        elseif f.tab=="Ledger" then
+            v.type=button(p,"",685,175,function()
+                A.ChoiceMenu(p,v.type,transactionTypes,transactionType().value,function(value)
+                    A.FeatureState().filters.ledgerType=value
+                    f.selected,f.restoreSelection,f.restorePlace,f.offset=nil,nil,nil,0
+                    A.RefreshSuite()
+                end,"ForeverAccountingMenu")
+            end)
+        end
     end
     local scope,days=A.AccountingFilters()
-    v.mode:SetText(title);v.mode:SetShown(not sales)
+    v.mode:SetText(title);v.mode:Show()
+    if v.type then v.type:SetText(transactionType().text) end
     v.scope:SetText(A.AccountScopeText(scope~="character" and scope or nil));v.range:SetText(A.RangeLabel(days))
     for _,b in pairs(v)do b:SetEnabled(not M.pending)end
-    if sales and not p.salesChart then
-        v.scope:ClearAllPoints();v.scope:SetPoint("TOPLEFT",20,-76)
-        v.range:ClearAllPoints();v.range:SetPoint("TOPLEFT",325,-76)
-        A.BuildSaleProfitChart(p)
-    end
+    if f.tab=="SaleHistory" and not p.salesChart then A.BuildSaleProfitChart(p) end
     if f.tab=="ProfitLoss" then f.profitLoss.scope:Hide();f.profitLoss.range:Hide()
     elseif f.tab=="Accounts" then f.accountsUI.scope:Hide();f.accountsUI.range:Hide()
     elseif f.tab=="Performance" then f.performanceRange:Hide()end

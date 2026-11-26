@@ -47,7 +47,7 @@ test('Home market browsing uses Shopping and snapshots remain reachable under Hi
     check(not f.tabs.Scan);f.home.cards[2].scripts.OnClick();eq(f.tab,'Shopping')
     A.OpenSuite('History');A.ShowScanLog();local v=f.itemView
     check(#v.logData>0);v.logRows[1].scripts.OnClick(v.logRows[1]);v.loadScan.scripts.OnClick()
-    eq(f.tab,'Scan');eq(A.WorkflowParents[f.tab],'History');eq(f.moreTabs:GetText(),'History +')
+    eq(f.tab,'Scan');eq(A.WorkflowParents[f.tab],'History');eq(f.moreTabs:GetText(),'More')
     check(not f.tabs.Scan);drain();check(A.snapshot.explicitArchive);eq(#T.calls(),0)
 end)
 reset()

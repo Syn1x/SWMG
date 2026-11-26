@@ -15,9 +15,13 @@ test('essential AH tabs retain every secondary destination through More without 
     reset();A.OpenSuite('Home');local f=A.suite;local count=0
     for name,tab in pairs(f.tabs)do if tab:IsShown()then count=count+1;check(not f.secondaryTabs[name])end end
     eq(count,5);check(not f.tabs.Scan);check(f.moreTabs:IsShown());check(not f.tabs.Disenchant:IsShown())
-    for _,name in ipairs({'History','Deals','Ledger'})do
+    check(not f.tabs.History:IsShown());f.moreTabs.scripts.OnClick()
+    local visible=0
+    for _,row in ipairs(A.actionMenu.rows) do if row:IsShown() then visible=visible+1 end end
+    eq(visible,2);A.CloseActionMenu()
+    for _,name in ipairs({'Deals','Ledger'})do
         A.OpenSuite('Home');check(not f.tabs[name]:IsShown());f.moreTabs.scripts.OnClick();choose(name=='Ledger' and 'Accounting' or name)
-        eq(f.tab,name=='History' and 'SaleHistory' or name=='Ledger' and 'GoldOverview' or name);check(not A.actionMenu);eq(f.moreTabs:GetText(),name=='Ledger' and 'Accounting' or name..' +')
+        eq(f.tab,name=='Ledger' and 'GoldOverview' or name);check(not A.actionMenu);eq(f.moreTabs:GetText(),name=='Ledger' and 'Accounting' or name..' +')
     end
     eq(#T.calls(),0)
 end)

@@ -405,8 +405,8 @@ function A.BuildSuite()
     f.tabs, f.panels = {}, {}
     local tabX = 18
     local widths = {50, 78, 66, 74, 92, 78, 66, 55, 100, 58, 76}
-    f.secondaryTabs={History=true,Deals=true,Ledger=true}
-    f.nestedTabs={Disenchant=true,Materials=true,Settings=true}
+    f.secondaryTabs={Deals=true,Ledger=true}
+    f.nestedTabs={Disenchant=true,Materials=true,Settings=true,History=true}
     for i, name in ipairs({"Home", "Shopping", "Selling", "My Auctions", "Disenchant", "Materials", "History", "Deals", "Crafting", "Ledger", "Settings"}) do
         local tabName = name
         -- Keep the existing internal key for saved routes and craft callbacks.
@@ -423,12 +423,11 @@ function A.BuildSuite()
         f.panels[name]:Hide()
     end
     f.moreTabs = A.CreateSectionTab(f,"More",tabX,function()
-        local items={}
         local active=A.WorkflowParents[f.tab] or f.tab
-        for _,name in ipairs({"History","Deals","Ledger"}) do
-            local target=name
-            items[#items+1]={text=name=="Ledger" and "Accounting" or name,selected=active==name and (name~="History" or f.tab=="SaleHistory"),action=function() selectTab(target=="History" and "SaleHistory" or target=="Ledger" and A.LastAccountingPage() or target=="Deals" and A.LastDealsPage() or target) end}
-        end
+        local items={
+            {text="Deals",selected=active=="Deals",action=function() selectTab(A.LastDealsPage()) end},
+            {text="Accounting",selected=active=="Ledger",action=function() selectTab(A.LastAccountingPage()) end},
+        }
         A.ToggleActionMenu(f,f.moreTabs,items,"ForeverAuctionMoreMenu")
     end,76)
     f.moreTabs:Show()
@@ -471,7 +470,7 @@ function A.BuildSuite()
     f.refreshList:SetScript("OnClick",A.RefreshCurrentList)
     A.HelpTip(f.refreshList,"Refresh list",function()
         local context,reason=A.ListRefreshContext()
-        if context and context.kind=="sales" then return context.description.." Reapply the selected sort and return to the top. Available away from the auction house." end
+        if context and context.kind=="accounting" then return context.description.." Reapply the selected sort and return to the top. Available away from the auction house." end
         return (context and context.description or "Refresh filtered items and their related materials, including offscreen rows.")
             .." When finished, reapply this page's selected sort and return to the top. Prices are shared across pages. Requires an open auction house."
             ..(not context and ("\n\n"..reason) or "")
@@ -900,7 +899,7 @@ function A.RefreshSuite()
         return
     end
     local inline=f.inlineStatus
-    f.status:SetShown(not A.AccountingPages[f.tab] and f.tab~="SaleHistory" and f.tab ~= "Disenchant" and f.tab ~= "Crafting" and f.tab~="Selling"
+    f.status:SetShown(not A.AccountingPages[f.tab] and f.tab ~= "Disenchant" and f.tab ~= "Crafting" and f.tab~="Selling"
         and (f.tab~="Scan" or inline and inline.tab=="Scan" and not A.Scanner:Busy()))
     A.UpdateText(f.status,A.TradeProgressText(f.tab,f.tab == "Scan" and (inline and inline.tab=="Scan" and inline.text or A.status or "Saved market prices") or M.status or ""))
     if f.tab == "Disenchant" then A.RefreshProfessionNavigation(f.deNavigation,"Disenchant"); A.Refresh(); return end

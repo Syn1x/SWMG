@@ -236,9 +236,10 @@ function A.FeatureTabData(tab)
         if A.FavorRecipeView() then return rows,{"Recipe to learn","Skill","Favor cost","Mat. cost","Est. profit"},empty end
         return rows, {discovery and "Recipe to learn" or "Recipe / crafter", "Yield", "Mat. cost", "Est. profit", discovery and "Recipe cost" or "Return"}, empty
     elseif tab == "Ledger" then
-        local rows, query = {}, (state.filters.ledger or ""):lower()
-        for _, row in ipairs(A.AccountingLedgerRows()) do if query == "" or row.name:lower():find(query, 1, true) then rows[#rows + 1] = row end end
-        return rows, {"Transaction", "Qty", "Cash change", "Profit / loss", "Recorded"}, "Visit your mailbox to import sales. Unknown purchase costs stay unknown."
+        local rows,pending,cash=A.AccountingLedgerRows()
+        f.ledgerCash=cash
+        local empty=pending and "Loading recorded transactions..." or "No transactions match these filters."
+        return rows, {"Transaction", "Qty", "Cash change", "Profit / loss", "Recorded"}, empty
     end
 end
 function A.RefreshFeatureControls(busy)
@@ -313,10 +314,17 @@ function A.RefreshFeatureControls(busy)
 
     end
     if f.tab == "Ledger" then
-        f.ledgerSaveCost:SetEnabled(not busy and selected and f.selected.entry ~= nil and f.selected.entry.kind == "Sale")
-        local report=A.AccountingReport();local totals=report and report.totals or {cash=0,profit=0,sales=0,unknown=0}
-        f.ledgerSummary:SetText("Recorded cash flow: " .. A.MoneyText(totals.cash,"profit") .. " | Known realized profit: " .. A.MoneyText(totals.profit,"profit")
-            .. "\n" .. totals.sales .. " sales | " .. A.WarningText(totals.unknown .. " outcomes with unknown cost/deposit",totals.unknown) .. "\nEnter a sale's total cost basis to complete it.")
+        local sale=selected and f.selected.entry and f.selected.entry.kind=="Sale" or false
+        f.ledgerCostLabel:SetShown(sale);f.ledgerCost:SetShown(sale);f.ledgerSaveCost:SetShown(sale)
+        f.ledgerSaveCost:SetEnabled(sale and not busy)
+        local purchases=A.FeatureState().filters.ledgerType=="purchase"
+        local total=purchases and "Spent  " or "Cash change  "
+        if f.ledgerCash then
+            total=total..A.MoneyText(purchases and -f.ledgerCash or f.ledgerCash,purchases and "cost" or "profit")
+            f.ledgerSummary:SetText(#f.data..(#f.data==1 and " transaction  |  " or " transactions  |  ")..total)
+        else
+            f.ledgerSummary:SetText("")
+        end
     end
 end
 function A.LoadSavedSearch(f,name)
@@ -329,6 +337,7 @@ function A.RestoreViewChoices(f,tab)
     if f.choiceStates[tab]==state then return end
     f.choiceStates[tab]=state
     if tab=="Crafting" then f.craftQuery:SetText(state.filters.crafting or "")
+    elseif tab=="Ledger" then f.ledgerQuery:SetText(state.filters.ledger or "")
     elseif tab=="Workbench" then
         f.workbenchMode=A.ViewChoice("workbenchMode","bags")
         f.workbenchModeButton:SetText(f.workbenchMode=="results" and "Recorded results" or "Bag gear")
@@ -746,10 +755,14 @@ function A.BuildEnhancedUI(f, columns)
     local p = f.panels.Ledger
     f.ledgerQuery = input(p, A.FeatureState().filters.ledger or "", 20, -127, 365)
     A.SearchHint(f.ledgerQuery,"Item or transaction")
-    local function filterLedger() A.FeatureState().filters.ledger = f.ledgerQuery:GetText(); f.selected, f.offset = nil, 0; A.RefreshSuite() end
+    local function filterLedger()
+        A.FeatureState().filters.ledger=f.ledgerQuery:GetText()
+        f.selected,f.restoreSelection,f.restorePlace,f.offset=nil,nil,nil,0
+        A.RefreshSuite()
+    end
     f.ledgerQuery:SetScript("OnEnterPressed", function(self) self:ClearFocus(); filterLedger() end)
     button(p, "Filter entries", 395, -127, 140, filterLedger)
-    label(p, "Total cost basis", 20, -535, 220); f.ledgerCost = A.CreateGoldCoinInput(p,25,-557,nil)
+    f.ledgerCostLabel=label(p, "Total cost basis", 20, -535, 220); f.ledgerCost = A.CreateGoldCoinInput(p,25,-557,nil)
     f.ledgerSaveCost = button(p, "Set cost basis", 265, -557, 145, function()
         if f.selected and A.SetLedgerCost(f.selected.entry, coins(f.ledgerCost)) then A.RefreshSuite() else M:Status("Select a sale and enter its total acquisition cost.") end
     end)

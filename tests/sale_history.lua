@@ -13,16 +13,19 @@ local function sale(n,at)
     return A.AddLedger({kind='Sale',key=T.key(101),name='Potion',quantity=2,proceeds=n,fee=10,refund=50,cash=n+50,at=at})
 end
 local function open()
-    A.OpenSuite('Home');A.suite.moreTabs.scripts.OnClick();T.choose('History');drain();return A.suite
+    A.OpenSuite('Home');local f=A.suite
+    f.moreTabs.scripts.OnClick();T.choose('Accounting')
+    if f.tab~='SaleHistory' then f.panels[f.tab].accounting.mode.scripts.OnClick();T.choose('Sales') end
+    drain();return f
 end
 
-test('History opens auction sales and preserves the market history and scan log route',function()
+test('Accounting opens sale receipts and preserves the market history and scan log route',function()
     reset();sale(200);local scans=A.db.scanArchive;local history=A.db.history
     local f=open();eq(f.tab,'SaleHistory');eq(#f.data,1);check(not f.status:IsShown())
-    check(not f.panels.SaleHistory.accounting.mode:IsShown());check(f.panels.SaleHistory.accounting.scope)
+    check(f.panels.SaleHistory.accounting.mode:IsShown());check(f.panels.SaleHistory.accounting.scope)
     A.OpenSuite('Settings');f.scanMode.scripts.OnClick();T.choose('Market history / Scan log');drain()
     eq(f.tab,'History');A.ShowScanLog();eq(f.itemView.mode,'log')
-    A.HideItemHistory(true);f.moreTabs.scripts.OnClick();T.choose('History');eq(f.tab,'SaleHistory')
+    A.HideItemHistory(true);f.moreTabs.scripts.OnClick();T.choose('Accounting');eq(f.tab,'SaleHistory')
     eq(A.db.scanArchive,scans);eq(A.db.history,history);eq(#T.calls(),0)
 end)
 
@@ -80,6 +83,7 @@ test('current character history follows a stable player GUID across realm labels
     eq(ids[current],recent);eq(ids[previous],old)
     eq(f.panels.SaleHistory.salesChart.week.buckets[7].proceeds,800)
     eq(#A.AccountCharacters('market'),1);eq(#A.AccountCharacters('all'),6)
+    A.OpenSuite('ProfitLoss');drain();eq(f.profitLoss.result.saleNet,800)
     eq(#T.calls(),0);M.scope=primary
 end)
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.190-alpha
+
+- Moved auction sale history into More > Accounting > Sales. Switch between individual receipts with the seven-day chart and totals by item.
+- Added transaction type filters and a spending subtotal for matching purchases. Cost entry appears when a sale is selected.
+- Accounting reports share character and date filters, including recorded alts, and refresh from local records. Profit details now follows the same character history as Overview.
+
 ## 0.9.189-alpha
 
 - Fixed More > Accounting failing to open after a reload because the Overview used an invalid vertical text alignment.
