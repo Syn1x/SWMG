@@ -30,16 +30,16 @@ local function label(parent, text, x, y, width, height)
     return A.Style(f, "Font")
 end
 local function button(parent, text, x, y, width, fn)
-    local f = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    local f = A.CreateActionButton(parent)
     A.AnchorTableControl(f,parent,x,compact(y)); f:SetSize(width, 25); f:SetText(text); f:SetScript("OnClick", fn)
-    return A.Style(f, "Button")
+    return f
 end
 local function input(parent, x, y, width, text)
-    local f = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+    local f = A.CreateTextField(parent)
     A.AnchorTableControl(f,parent,x,compact(y)); f:SetSize(width, 25); f:SetAutoFocus(false); f:SetMaxLetters(100)
     f:SetText(text or ""); f:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     f:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    return A.Style(f, "EditBox")
+    return f
 end
 function A.CreateCoinInput(parent, x, y, value)
     local frame = CreateFrame("Frame", nil, parent)
@@ -455,14 +455,14 @@ function A.BuildSuite()
     f.settingsButton.icon:SetPoint("CENTER");f.settingsButton.icon:SetSize(16,16)
     A.HelpTip(f.settingsButton,"Settings","Open addon preferences, sale alerts and market scan options.")
     A.LayoutSuiteActions()
-    f.updateMarket = CreateFrame("Button",nil,f,"UIPanelButtonTemplate")
+    f.updateMarket = A.CreateActionButton(f)
     f.updateMarket:SetPoint("TOPRIGHT",-22,-14);f.updateMarket:SetSize(120,25);f.updateMarket:SetText("Update market")
-    local updateLevel=f:GetFrameLevel();f.updateMarket:SetFrameLevel((type(updateLevel)=="number" and updateLevel or 0)+20);A.Style(f.updateMarket,"Button")
+    local updateLevel=f:GetFrameLevel();f.updateMarket:SetFrameLevel((type(updateLevel)=="number" and updateLevel or 0)+20)
     f.updateMarket:SetScript("OnClick",A.UpdateEntireMarket)
     A.HelpTip(f.updateMarket,"Update market","Refresh the entire auction market while staying on this page. Progress appears in the shared bar above. Choose the scan mode in Settings (gear button). Available at the auction house when no other auction task is running.")
-    f.refreshList=CreateFrame("Button",nil,f,"UIPanelButtonTemplate")
+    f.refreshList=A.CreateActionButton(f)
     f.refreshList:SetPoint("TOPRIGHT",-150,-14);f.refreshList:SetSize(120,25);f.refreshList:SetText("Refresh list")
-    f.refreshList:SetFrameLevel((type(updateLevel)=="number" and updateLevel or 0)+20);A.Style(f.refreshList,"Button")
+    f.refreshList:SetFrameLevel((type(updateLevel)=="number" and updateLevel or 0)+20)
     -- Keep scan controls together at every canvas scale, with room for dock controls.
     f.stop:ClearAllPoints();f.stop:SetPoint("RIGHT",f.refreshList,"LEFT",-8,0)
     f.stop:SetFrameLevel((type(updateLevel)=="number" and updateLevel or 0)+20)
@@ -1129,9 +1129,9 @@ local function historyLabel(parent, text, x, y, width, height)
     A.Style(fs, "Font"); return fs
 end
 local function historyButton(parent, text, x, y, width, fn)
-    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    local b = A.CreateActionButton(parent)
     b:SetPoint("TOPLEFT", x, y); b:SetSize(width, 25); b:SetText(text); b:SetScript("OnClick", fn)
-    return A.Style(b, "Button")
+    return b
 end
 local function showHistoryBody(mode)
     local f, v = A.suite, A.suite.itemView

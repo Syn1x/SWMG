@@ -8,11 +8,11 @@ local function label(p,t,x,y,w,h,color)
     f:SetJustifyH("LEFT");f:SetJustifyV("TOP");f:SetText(t);A.Style(f,"Font");if color then f:SetTextColor(unpack(color))end;return f
 end
 local function button(p,t,x,y,w,fn)
-    local b=CreateFrame("Button",nil,p,"UIPanelButtonTemplate");b:SetPoint("TOPLEFT",x,y);b:SetSize(w,26);b:SetText(t);b:SetScript("OnClick",fn);return A.Style(b,"Button")
+    local b=A.CreateActionButton(p);b:SetPoint("TOPLEFT",x,y);b:SetSize(w,26);b:SetText(t);b:SetScript("OnClick",fn);return b
 end
 local function input(p,t,x,y,w)
-    local e=CreateFrame("EditBox",nil,p,"InputBoxTemplate");e:SetPoint("TOPLEFT",x,y);e:SetSize(w,26);e:SetAutoFocus(false);e:SetMaxLetters(250);e:SetText(t)
-    e:SetScript("OnEscapePressed",function(s)s:ClearFocus()end);e:SetScript("OnEnterPressed",function(s)s:ClearFocus()end);return A.Style(e,"EditBox")
+    local e=A.CreateTextField(p);e:SetPoint("TOPLEFT",x,y);e:SetSize(w,26);e:SetAutoFocus(false);e:SetMaxLetters(250);e:SetText(t)
+    e:SetScript("OnEscapePressed",function(s)s:ClearFocus()end);e:SetScript("OnEnterPressed",function(s)s:ClearFocus()end);return e
 end
 local function open(tab)return function()A.OpenSuite(tab)end end
 local function signed(n)return A.ProfitText((n>0 and "+"or "")..A.Money(n),n)end
@@ -102,7 +102,7 @@ function A.BuildAccountUI(f)
     e.caption=label(p,"Prepare an account report, then choose Export CSV.",24,-174,1032,25,gold)
     local bg=p:CreateTexture(nil,"BACKGROUND");bg:SetPoint("TOPLEFT",24,-217);bg:SetSize(1032,337);bg:SetColorTexture(0,0,0,.3)
     local sc=CreateFrame("ScrollFrame",nil,p,"UIPanelScrollFrameTemplate");sc:SetPoint("TOPLEFT",30,-223);sc:SetSize(996,325);e.scroll=sc
-    e.code=CreateFrame("EditBox",nil,sc);e.code:SetMultiLine(true);e.code:SetAutoFocus(false);e.code:SetFontObject("ChatFontNormal");e.code:SetWidth(975);e.code:SetHeight(325)
+    e.code=CreateFrame("EditBox",nil,sc);e.code:SetMultiLine(true);e.code:SetAutoFocus(false);e.code:SetFontObject("ChatFontNormal");A.Style(e.code,"Font");e.code:SetWidth(975);e.code:SetHeight(325)
     e.code:SetScript("OnEscapePressed",function(s)s:ClearFocus()end)
     e.code:SetScript("OnCursorChanged",function(_,_,y,_,h)local top=sc:GetVerticalScroll()or 0;if -y<top then sc:SetVerticalScroll(-y)elseif -y+h>top+325 then sc:SetVerticalScroll(-y+h-325)end end)
     sc:SetScrollChild(e.code)

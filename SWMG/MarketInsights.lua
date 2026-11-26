@@ -250,7 +250,7 @@ end
 local function build(pane)
     local v=CreateFrame("Frame",nil,pane);v:SetPoint("TOPLEFT",0,-78);v:SetSize(395,255);pane.insights=v
     v.priceTitle=label(v,"Saved price history",0,0,280,20)
-    v.range=CreateFrame("Button",nil,v,"UIPanelButtonTemplate");v.range:SetPoint("TOPLEFT",290,0);v.range:SetSize(100,20);A.Style(v.range,"Button");A.MarkDropdown(v.range)
+    v.range=A.CreateActionButton(v);v.range:SetPoint("TOPLEFT",290,0);v.range:SetSize(100,20);A.MarkDropdown(v.range)
     v.range.faMenuAlignRight=true
     v.range:SetScript("OnClick",function()
         A.ChoiceMenu(v,v.range,{{text="7 days",value=7},{text="30 days",value=30},{text="90 days",value=90}},A.ViewChoice("marketDays",30),function(days)

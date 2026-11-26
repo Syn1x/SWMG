@@ -890,7 +890,7 @@ test("a high crafting cost alone no longer opens a posting warning",function()
     eq(calls("postCommodity"),1);check(not f.review:IsShown())
 end)
 
-test("price-gap warning covers raised selling controls and keeps its skin color opaque",function()
+test("price-gap warning stays opaque and uses the SWMG surface with any AH skin",function()
     local f,row=selling(true)
     checkSellingOffers(row,{{unitPrice=250,quantity=1},{unitPrice=5000,quantity=20}})
     local level,skin=f:GetFrameLevel(),A.skin
@@ -901,7 +901,7 @@ test("price-gap warning covers raised selling controls and keeps its skin color 
         face.SetColorTexture=function(_,...)color={...}end
         A.skin={GetPanelColor=function()return .12,.15,.18,.2 end}
         A.RefreshSurface()
-        eq(color[1],.12);eq(color[2],.15);eq(color[3],.18);eq(color[4],1)
+        eq(color[1],.08);eq(color[2],.08);eq(color[3],.08);eq(color[4],1)
         A.skin=skin
         for _,raised in ipairs({650,950})do
             f:SetFrameLevel(raised);f.sellPrice:SetCopper(250);f.post.scripts.OnClick()

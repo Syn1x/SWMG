@@ -100,8 +100,8 @@ local function label(parent,text,x,y,w,h)
     return A.Style(f,"Font")
 end
 local function button(parent,text,x,y,w,click)
-    local f=CreateFrame("Button",nil,parent,"UIPanelButtonTemplate");f:SetPoint("TOPLEFT",x,y);f:SetSize(w,25)
-    f:SetText(text);f:SetScript("OnClick",click);return A.Style(f,"Button")
+    local f=A.CreateActionButton(parent);f:SetPoint("TOPLEFT",x,y);f:SetSize(w,25)
+    f:SetText(text);f:SetScript("OnClick",click);return f
 end
 function A.RefreshLearningControls(f,busy)
     local active=A.RecipeDiscovery()
@@ -116,8 +116,8 @@ function A.RefreshLearningControls(f,busy)
         -- Keep the entire skill row above the summary as the list grows.
         v:SetSize(1080,48);v:SetPoint("BOTTOMLEFT",f.panels.Crafting,"BOTTOMLEFT",0,69)
         label(v,"Profession skill",20,0,160)
-        v.skill=CreateFrame("EditBox",nil,v,"InputBoxTemplate");v.skill:SetPoint("TOPLEFT",26,-22);v.skill:SetSize(130,25)
-        v.skill:SetAutoFocus(false);v.skill:SetMaxLetters(4);A.Style(v.skill,"EditBox")
+        v.skill=A.CreateTextField(v);v.skill:SetPoint("TOPLEFT",26,-22);v.skill:SetSize(130,25)
+        v.skill:SetAutoFocus(false);v.skill:SetMaxLetters(4)
         v.apply=button(v,"Apply skill",175,-22,125,function()
             local ok,why=P:SetDiscoverySkill(tonumber(v.skill:GetText()));if not ok then M:Status(why)else A.RefreshSuite()end
         end)

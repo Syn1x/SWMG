@@ -20,11 +20,11 @@ local function label(p,text,x,y,w)
     local f=p:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall");f:SetPoint("TOPLEFT",x,y);f:SetSize(w,24);f:SetText(text);f:SetJustifyH("LEFT");return A.Style(f,"Font")
 end
 local function input(p,x,y,w,text)
-    local f=CreateFrame("EditBox",nil,p,"InputBoxTemplate");f:SetPoint("TOPLEFT",x,y);f:SetSize(w,25);f:SetAutoFocus(false);f:SetText(text or "")
-    f:SetScript("OnEscapePressed",function(self)self:ClearFocus()end);return A.Style(f,"EditBox")
+    local f=A.CreateTextField(p);f:SetPoint("TOPLEFT",x,y);f:SetSize(w,25);f:SetAutoFocus(false);f:SetText(text or "")
+    f:SetScript("OnEscapePressed",function(self)self:ClearFocus()end);return f
 end
 local function button(p,text,x,y,w,fn)
-    local f=CreateFrame("Button",nil,p,"UIPanelButtonTemplate");f:SetPoint("TOPLEFT",x,y);f:SetSize(w,25);f:SetText(text);f:SetScript("OnClick",fn);return A.Style(f,"Button")
+    local f=A.CreateActionButton(p);f:SetPoint("TOPLEFT",x,y);f:SetSize(w,25);f:SetText(text);f:SetScript("OnClick",fn);return f
 end
 function A.CloseRecipeSettings()
     local f=A.suite

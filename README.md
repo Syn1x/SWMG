@@ -22,7 +22,7 @@ Shadow Wizard Money Gang is an auction house and professions addon built for WoW
 3. Check that the manifest is at `Interface/AddOns/SWMG/SWMG.toc`, with no extra enclosing folder.
 4. Enable **Shadow Wizard Money Gang** in the character-selection AddOns list.
 
-This build targets WoW Forever interface **16001**. It does not claim compatibility with Retail or other Classic clients. OneForAll is not required. EllesmereUI and Auctionator integration is optional.
+This build targets WoW Forever interface **16001**. It does not claim compatibility with Retail or other Classic clients. OneForAll is not required. SWMG's docked and popped-out windows use the same built-in dark theme. The launcher tab can match EllesmereUI and join Auctionator's shared auction-house tab row.
 
 ## Get started
 

@@ -138,9 +138,9 @@ local function label(parent, x, y, width, role)
 end
 
 local function button(parent, text, x, y, width, click)
-    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    local b = A.CreateActionButton(parent)
     b:SetPoint("TOPLEFT", x, -y); b:SetSize(width, 23)
-    b:SetText(text); b:SetScript("OnClick", click); A.Style(b, "Button")
+    b:SetText(text); b:SetScript("OnClick", click)
     return b
 end
 

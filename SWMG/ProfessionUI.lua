@@ -18,9 +18,9 @@ local function label(parent, text, x, y, w, h)
     return A.Style(f, "Font")
 end
 local function button(parent, text, x, y, w, fn)
-    local f = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    local f = A.CreateActionButton(parent)
     f:SetPoint("TOPLEFT", x, y); f:SetSize(w, 26); f:SetText(text); f:SetScript("OnClick", fn)
-    return A.Style(f, "Button")
+    return f
 end
 -- Shared navigation for crafting, enchanting and the profession tools.
 -- Disenchant retains its internal route so scans, quotes and saved filters keep working.
@@ -64,11 +64,11 @@ function A.RefreshProfessionNavigation(v, page)
     end
 end
 local function input(parent, text, x, y, w)
-    local f = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+    local f = A.CreateTextField(parent)
     f:SetPoint("TOPLEFT", x, y); f:SetSize(w, 24); f:SetAutoFocus(false); f:SetMaxLetters(180); f:SetText(text or "")
     f:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     f:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    return A.Style(f, "EditBox")
+    return f
 end
 function P:ParseMoney(text)
     text = (text or ""):lower():gsub("%s", "")

@@ -15,13 +15,16 @@ function A.MaterialBuyText(plan, showQuantity)
     end
     return text
 end
-A.skinWidgets = setmetatable({}, {__mode = "k"})
+local surface = .08
+local locale = GetLocale and GetLocale()
+-- Use the client's localized typeface where the Latin font lacks glyphs.
+local localizedFont = {koKR=true, zhCN=true, zhTW=true, ruRU=true}
+local fontPath = localizedFont[locale] and STANDARD_TEXT_FONT or "Fonts\\ARIALN.TTF"
 local textRoles = {
     title={16,.93,.87,.73}, heading={13,.83,.78,.66},
     muted={13,.74,.77,.79}, number={13,.91,.92,.92},
 }
--- Inline colors survive font styling by the AH skin. Keep item labels on their
--- own rarity palette; these roles describe numeric values and supporting text.
+-- Item names use rarity colors. These roles describe values and supporting text.
 local valueColors = {
     positive="71d9a1", negative="ef8585", cost="e2bb76", value="7fc8df",
     warning="e5b56f", muted="9aa5b1",
@@ -57,33 +60,51 @@ end
 local function styleFont(frame)
     local role=textRoles[frame.faTextRole]
     local size=math.max(12,(frame.faFontSize or (role and role[1]) or 14)-1)
-    if A.skin then A.skin.Font(frame,nil,nil,nil,size)
-    else
-        local path,_,flags=frame:GetFont()
-        frame:SetFont(path or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF",size,flags or "")
-    end
-    if role then frame:SetTextColor(role[2],role[3],role[4]) end
+    frame:SetFont(fontPath,size,"")
+    frame:SetShadowOffset(0,0)
+    if role then frame:SetTextColor(role[2],role[3],role[4])
+    else frame:SetTextColor(.93,.93,.93) end
     if frame.faTextAlign then frame:SetJustifyH(frame.faTextAlign) end
 end
-local function applyStyle(frame, kind)
-    local skin = A.skin
-    if kind == "Font" then styleFont(frame)
-    elseif skin and skin[kind] then skin[kind](frame) end
-    if kind == "EditBox" then
+function A.Style(frame,kind)
+    styleFont(frame)
+    if kind=="EditBox" then
         frame:SetJustifyH("CENTER")
-        frame:SetTextInsets(4, 4, 0, 0)
-    end
-    if kind == "Button" then
-        if skin and skin.StateButtonLabel then skin.StateButtonLabel(frame) end
-        local font=frame:GetFontString()
-        if font then font.faFontSize=13;styleFont(font);font:SetWordWrap(false) end
+        frame:SetTextInsets(4,4,0,0)
     end
     if frame.faCoinUnit then frame:SetTextColor(A.CoinRGB(frame.faCoinUnit)) end
-end
-function A.Style(frame, kind)
-    A.skinWidgets[frame] = kind
-    applyStyle(frame, kind)
     return frame
+end
+
+-- Two plain textures follow any control size without a backdrop frame or update loop.
+local function controlFace(frame,fillShade)
+    local border=frame:CreateTexture(nil,"BACKGROUND",nil,-2)
+    border:SetAllPoints(frame);border:SetColorTexture(.18,.18,.18,1)
+    local fill=frame:CreateTexture(nil,"BACKGROUND",nil,-1)
+    fill:SetPoint("TOPLEFT",frame,"TOPLEFT",1,-1);fill:SetPoint("BOTTOMRIGHT",frame,"BOTTOMRIGHT",-1,1)
+    fill:SetColorTexture(fillShade,fillShade,fillShade,1)
+end
+local function enableLabel(button) button:GetFontString():SetTextColor(.93,.93,.93) end
+local function disableLabel(button) button:GetFontString():SetTextColor(.50,.50,.50) end
+function A.CreateActionButton(parent)
+    local button=CreateFrame("Button",nil,parent)
+    controlFace(button,.085)
+    local label=button:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+    label:SetPoint("LEFT",button,"LEFT",3,0);label:SetPoint("RIGHT",button,"RIGHT",-3,0)
+    label:SetJustifyH("CENTER");label:SetJustifyV("MIDDLE");label:SetWordWrap(false)
+    label.faFontSize=13;styleFont(label);button:SetFontString(label)
+    local hover=button:CreateTexture(nil,"HIGHLIGHT")
+    hover:SetAllPoints(button);hover:SetColorTexture(1,1,1,.08);button:SetHighlightTexture(hover,"BLEND")
+    local pressed=button:CreateTexture(nil,"ARTWORK")
+    pressed:SetAllPoints(button);pressed:SetColorTexture(.35,.60,.52,.20);button:SetPushedTexture(pressed)
+    button:SetScript("OnEnable",enableLabel);button:SetScript("OnDisable",disableLabel)
+    return button
+end
+function A.CreateTextField(parent)
+    local field=CreateFrame("EditBox",nil,parent,"InputBoxScriptTemplate")
+    controlFace(field,.045)
+    field:SetAutoFocus(false)
+    return A.Style(field,"EditBox")
 end
 function A.CoinStyle(frame,unit,kind)
     frame.faCoinUnit=unit;return A.Style(frame,kind or "Font")
@@ -204,7 +225,7 @@ end
 function A.MarkDropdown(button,above)
     if button.faDropdown then return button end
     local arrow=button:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-    arrow:SetPoint("RIGHT",-7,0);arrow:SetSize(10,16);arrow:SetText("v");arrow:SetTextColor(.74,.77,.79)
+    A.Style(arrow,"Font");arrow:SetPoint("RIGHT",-7,0);arrow:SetSize(10,16);arrow:SetText("v");arrow:SetTextColor(.74,.77,.79)
     button.faDropdown,button.faMenuAbove=arrow,above
     local text=button:GetFontString();text:ClearAllPoints();text:SetPoint("LEFT",8,0);text:SetPoint("RIGHT",-22,0)
     text:SetWordWrap(false)
@@ -239,24 +260,21 @@ function A.RegisterSkin()
     A.skinRegistered = true
     EllesmereUI.RegisterSkin("ForeverAuction", function(skin)
         A.skin = skin
-        for frame, kind in pairs(A.skinWidgets) do applyStyle(frame, kind) end
-        A.RefreshSurface()
-        if skin.OnLooksChanged then skin.OnLooksChanged(A.RefreshSurface) end
-        if A.auctionButton and skin.SetTabSelection then skin.SetTabSelection(A.auctionButton, A.suite and A.suite:IsShown() and not A.suiteDetached) end
+        -- Only the launcher belongs to the surrounding auction-house tab row.
+        if A.auctionButton then
+            if skin.Tab then skin.Tab(A.auctionButton) end
+            if skin.SetTabSelection then skin.SetTabSelection(A.auctionButton,A.suite and A.suite:IsShown() and not A.suiteDetached) end
+        end
     end)
 end
--- One borderless, opaque surface fills the AH body. Skinning the content
--- itself as a Panel adds a second border and a translucent nested window.
+-- Use the same opaque surface for docked content, pop-outs and price warnings.
 function A.RefreshSurface()
-    local r, g, b = .068, .056, .052
-    if A.skin and A.skin.GetPanelColor then
-        local sr, sg, sb = A.skin.GetPanelColor()
-        if type(sr) == "number" then r, g, b = sr, sg, sb end
-    end
-    if A.surface then A.surface:SetColorTexture(r, g, b, 1) end
+    if A.surface then A.surface:SetColorTexture(surface,surface,surface,1) end
     local review = A.suite and A.suite.review
-    if review and review.surface then review.surface:SetColorTexture(r, g, b, 1) end
-    for _, host in pairs({A.auctionFloat, A.professionHost}) do if host and host.faWindowID then host:SetBackdropColor(r, g, b, 1) end end
+    if review and review.surface then review.surface:SetColorTexture(surface,surface,surface,1) end
+    for _, host in pairs({A.auctionFloat, A.professionHost}) do
+        if host and host.faWindowID then host:SetBackdropColor(surface,surface,surface,1) end
+    end
 end
 function A.LayoutAuctionTab()
     local tab = A.auctionButton
@@ -604,7 +622,7 @@ function A.AttachAuctionButton()
         tab:SetScript("OnClick", function() A.OpenSuite() end)
         tab:Show()
     end
-    A.Style(A.auctionButton, "Tab")
+    if A.skin and A.skin.Tab then A.skin.Tab(A.auctionButton) end
     if not lib then
         A.LayoutAuctionTab()
         AuctionHouseFrame:HookScript("OnShow", A.LayoutAuctionTab)

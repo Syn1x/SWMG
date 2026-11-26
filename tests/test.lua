@@ -79,10 +79,11 @@ function methods:CreateTexture() return widget() end
 function methods:SetThumbTexture(texture) self.thumb=self:CreateTexture();self.thumb:SetTexture(texture)end
 function methods:GetThumbTexture() return self.thumb end
 function methods:CreateLine() return widget() end
+function methods:SetFont(path,size,flags) self.fontPath,self.fontSize,self.fontFlags=path,size,flags;return true end
 function methods:GetFontString() self.font = self.font or widget(); return self.font end
 function methods:SetFontString(font) self.font = font end
 CreateFrame = function(_, _, parent, template)
-    local w = widget(); w.parent = parent; w.TitleText = widget(); w.CloseButton = widget()
+    local w = widget(); w.parent = parent; w.template = template; w.TitleText = widget(); w.CloseButton = widget()
     -- The real AH template inherits parentArray="Tabs". Omitting this hid
     -- a self-anchor bug in the standalone (Auctionator disabled) path.
     if template == 'AuctionHouseFrameDisplayModeTabTemplate' then
@@ -721,15 +722,40 @@ test('standalone SWMG tab stays separate and aligns with the right edge and nati
     eq(#AuctionHouseFrame.Tabs, 3); eq(#A.auctionTabHost.Tabs, 1)
     A.auctionButton.scripts.OnClick(); check(A.suite:IsShown())
 end)
-test('Ellesmere public facade skins only registered addon widgets', function()
-    reset(); local skinned = {}
-    EllesmereUI = {RegisterSkin = function(name, apply)
-        eq(name, 'ForeverAuction')
-        apply(setmetatable({SetTabSelection = noop}, {__index = function(_, kind)
-            return function(frame) check(frame ~= AuctionHouseFrame); skinned[kind] = (skinned[kind] or 0) + 1 end
-        end}))
+test('suite controls keep their own theme before and after an AH skin loads', function()
+    reset();A.AttachAuctionButton()
+    local parent=widget()
+    local function controls()
+        local button=A.CreateActionButton(parent);local field=A.CreateTextField(parent)
+        eq(button.template,nil);eq(field.template,'InputBoxScriptTemplate')
+        local label=button:GetFontString()
+        eq(label.fontPath,'Fonts\\ARIALN.TTF');eq(label.fontSize,12)
+        eq(field.fontPath,label.fontPath);eq(field.fontSize,13)
+        local shade
+        label.SetTextColor=function(_,r)shade=r end
+        button.scripts.OnDisable(button);eq(shade,.50)
+        button.scripts.OnEnable(button);eq(shade,.93)
+        return button
+    end
+    local first=controls();local styled,selected=0,0
+    A.OpenSuite('Selling')
+    local f=A.suite
+    eq(f.post:GetFontString().fontPath,first:GetFontString().fontPath)
+    eq(f.sellQty.fontPath,first:GetFontString().fontPath)
+    local previous,previousSkin,previousRegistered=EllesmereUI,A.skin,A.skinRegistered
+    EllesmereUI={RegisterSkin=function(name,apply)
+        eq(name,'ForeverAuction')
+        apply(setmetatable({
+            Tab=function(tab)eq(tab,A.auctionButton);styled=styled+1 end,
+            SetTabSelection=function(tab)eq(tab,A.auctionButton);selected=selected+1 end,
+        },{__index=function(_,key)error('Unexpected external styling: '..key)end}))
     end}
-    A.RegisterSkin(); check(skinned.Button > 0); check(skinned.EditBox > 0); check(skinned.Tab > 0)
+    A.skinRegistered=nil;A.RegisterSkin()
+    eq(styled,1);eq(selected,1);controls()
+    A.OpenSuite('My Auctions')
+    eq(f.refreshList:GetFontString().fontPath,first:GetFontString().fontPath)
+    eq(first:GetFontString().fontPath,'Fonts\\ARIALN.TTF')
+    EllesmereUI,A.skin,A.skinRegistered=previous,previousSkin,previousRegistered
 end)
 test('item names retry uncached data and replace stored numeric placeholders', function()
     reset(); setupItem(232, 1, 7, 1); items[232].uncached = true

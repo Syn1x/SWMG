@@ -2,19 +2,20 @@ local _, A = ...
 local M=A.Market
 for child,parent in pairs({SellQueue="Selling",Profiles="Settings",Quality="Settings"}) do A.WorkflowParents[child]=parent end
 local gold={.93,.76,.39};local muted={.74,.77,.79};local green={.45,.88,.64}
-local function label(p,t,x,y,w,h,color)
+local function label(p,t,x,y,w,h,color,size)
     local f=p:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+    f.faFontSize=size
     A.AnchorTableControl(f,p,x,y);f:SetSize(w,h or 22);f:SetJustifyH("LEFT");f:SetJustifyV("TOP");f:SetText(t)
     A.Style(f,"Font");if color then f:SetTextColor(unpack(color)) end;return f
 end
 local function button(p,t,x,y,w,fn)
-    local b=CreateFrame("Button",nil,p,"UIPanelButtonTemplate");A.AnchorTableControl(b,p,x,y);b:SetSize(w,26);b:SetText(t);b:SetScript("OnClick",fn)
-    return A.Style(b,"Button")
+    local b=A.CreateActionButton(p);A.AnchorTableControl(b,p,x,y);b:SetSize(w,26);b:SetText(t);b:SetScript("OnClick",fn)
+    return b
 end
 local function input(p,t,x,y,w,max)
-    local e=CreateFrame("EditBox",nil,p,"InputBoxTemplate");A.AnchorTableControl(e,p,x,y);e:SetSize(w,26);e:SetAutoFocus(false);e:SetMaxLetters(max or 40);e:SetText(t or "")
+    local e=A.CreateTextField(p);A.AnchorTableControl(e,p,x,y);e:SetSize(w,26);e:SetAutoFocus(false);e:SetMaxLetters(max or 40);e:SetText(t or "")
     e:SetScript("OnEscapePressed",function(self) self:ClearFocus() end);e:SetScript("OnEnterPressed",function(self)self:ClearFocus()end)
-    return A.Style(e,"EditBox")
+    return e
 end
 local function surface(p,x,y,w,h)
     local f=CreateFrame("Button",nil,p);A.AnchorTableControl(f,p,x,y);f:SetSize(w,h)
@@ -30,9 +31,6 @@ local function axis(n)
     if magnitude>=100 then return string.format("%.1fs",n/100) end
     return tostring(n).."c"
 end
-local function large(font,size)
-    font.faFontSize=size; font:SetFontObject("GameFontNormalLarge"); A.Style(font,"Font")
-end
 function A.SyncSettingsFields()
     local f=A.window;if not f then return end
     local n=A.db.settings.minProfit
@@ -44,12 +42,11 @@ end
 function A.BuildHomeUI(f)
     A.RegisterSuiteBuilder(f,"Home",function()
     local p=f.panels.Home;local v={};f.home=v
-    large(label(p,"Your auction day",24,-66,680,28,gold),22)
+    label(p,"Your auction day",24,-66,680,28,gold,22)
     v.cards={}
     for i,c in ipairs({{"Today's realized profit","ProfitLoss"},{"Market variants","Shopping"},{"Selling queue","SellQueue"},{"Profitable recipes","Crafting"}}) do
         local card=surface(p,24+(i-1)*262,-151,246,88)
-        card.title=label(card,c[1],14,-10,222,20,muted);card.value=label(card,"Preparing...",14,-33,222,25,gold);card.note=label(card,"",14,-62,222,20,muted)
-        large(card.value,22)
+        card.title=label(card,c[1],14,-10,222,20,muted);card.value=label(card,"Preparing...",14,-33,222,25,gold,22);card.note=label(card,"",14,-62,222,20,muted)
         local target=c[2]
         A.HelpTip(card,c[1],"Open "..(target=="ProfitLoss" and "the profit / loss report" or target=="Crafting" and "crafting profits" or target=="SellQueue" and "your selling queue" or "the saved market")..".")
         card:SetScript("OnClick",function()if target=="ProfitLoss"then A.EnsureSuitePage(target);A.RestoreViewChoices(f,target);f.profitLoss.accountSelection=nil end;A.OpenSuite(target)end);v.cards[i]=card
@@ -253,7 +250,7 @@ function A.BuildProfilesUI(f)
     label(p,"Paste an FA1 profile code below, then preview it before applying.",24,-202,1020,24,muted)
     local background=p:CreateTexture(nil,"BACKGROUND");background:SetPoint("TOPLEFT",24,-231);background:SetSize(1032,202);background:SetColorTexture(0,0,0,.3)
     local scroll=CreateFrame("ScrollFrame",nil,p,"UIPanelScrollFrameTemplate");scroll:SetPoint("TOPLEFT",30,-237);scroll:SetSize(996,190)
-    local edit=CreateFrame("EditBox",nil,scroll);edit:SetMultiLine(true);edit:SetAutoFocus(false);edit:SetFontObject("ChatFontNormal");edit:SetWidth(975);edit:SetHeight(190);edit:SetMaxLetters(266240)
+    local edit=CreateFrame("EditBox",nil,scroll);edit:SetMultiLine(true);edit:SetAutoFocus(false);edit:SetFontObject("ChatFontNormal");A.Style(edit,"Font");edit:SetWidth(975);edit:SetHeight(190);edit:SetMaxLetters(266240)
     edit:SetScript("OnEscapePressed",function(self)self:ClearFocus()end)
     edit:SetScript("OnCursorChanged",function(self,_,y,_,h)
         local top=scroll:GetVerticalScroll() or 0

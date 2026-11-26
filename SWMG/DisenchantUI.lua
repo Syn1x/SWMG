@@ -11,12 +11,12 @@ local function label(parent, text, x, y, width, template)
     return A.Style(f, "Font")
 end
 local function button(parent, text, x, y, width, callback)
-    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    local b = A.CreateActionButton(parent)
     b:SetSize(width, 24)
     b:SetPoint("TOPLEFT", x, compact(y))
     b:SetText(text)
     b:SetScript("OnClick", callback)
-    return A.Style(b, "Button")
+    return b
 end
 
 function A.ClearSelection()
@@ -199,11 +199,11 @@ function A.BuildUI()
         end,"ForeverDESortMenu")
     end)
     A.MarkDropdown(f.sort)
-    f.filter = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+    f.filter = A.CreateTextField(f)
     f.filter:SetSize(310, 24); f.filter:SetPoint("TOPLEFT", 25, -100); f.filter:SetAutoFocus(false)
     A.deSearch = A.FeatureState().filters.de or A.deSearch or ""
     A.sortField = A.FeatureState().filters.deSort or A.sortField
-    f.filter:SetText(A.deSearch); A.Style(f.filter, "EditBox")
+    f.filter:SetText(A.deSearch)
     A.SearchHint(f.filter,"Gear name or ID")
     local function filter() f.filter:ClearFocus(); A.deSearch = f.filter:GetText(); A.FeatureState().filters.de = A.deSearch; A.ApplySettings() end
     f.filter:SetScript("OnEnterPressed", filter)
@@ -213,10 +213,10 @@ function A.BuildUI()
     f.profitInputs = {}
     local g, s, c = A.CopperToCoins(A.db.settings.minProfit)
     for i, coin in ipairs({{"g", g}, {"s", s}, {"c", c}}) do
-        local box = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+        local box = A.CreateTextField(f)
         local x = 29 + (i - 1) * 63
         box:SetPoint("TOPLEFT", x, -152); box:SetSize(43, 24); box:SetAutoFocus(false); box:SetMaxLetters(i == 1 and 9 or 2)
-        box:SetText(tostring(coin[2])); A.Style(box, "EditBox")
+        box:SetText(tostring(coin[2]))
         A.CoinStyle(label(f,coin[1],x+45,-157,16),coin[1]);A.CoinStyle(box,coin[1],"EditBox")
         box:SetScript("OnEnterPressed", function(self) self:ClearFocus(); A.ApplySettings() end)
         box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
@@ -231,11 +231,10 @@ function A.BuildUI()
     for i, def in ipairs(definitions) do
         local x = 222 + (i - 1) * 198
         f.inputLabels[i]=A.TextRole(label(f, def[2], x, -132, 195),"heading")
-        local input = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+        local input = A.CreateTextField(f)
         input:SetSize(165, 24)
         input:SetPoint("TOPLEFT", x + 5, -152)
         input:SetAutoFocus(false)
-        A.Style(input, "EditBox")
         input:SetMaxLetters(12)
         input:SetText(tostring(A.db.settings[def[1]] / def[3]))
         input.key, input.factor = def[1], def[3]

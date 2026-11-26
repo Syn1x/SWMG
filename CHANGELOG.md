@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.192
+
+- SWMG now uses its own flat charcoal buttons, input fields, panel backgrounds and typography in both docked and popped-out windows. The auction-house launcher tab still blends into the host UI and respects Auctionator's shared row.
+
 ## 0.9.191
 
 - Fixed SWMG pushing Auctionator's Shopping, Selling, Cancelling and Auctionator tabs past the edge of the auction house. The shared tab row now follows the auction window when opening, resizing, docking or popping out SWMG.

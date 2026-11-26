@@ -110,8 +110,8 @@ function A.AccountingSalesRows()
     return r and r.salesRows or {},not r
 end
 local function button(p,text,x,w,fn)
-    local b=CreateFrame("Button",nil,p,"UIPanelButtonTemplate");b:SetPoint("TOPLEFT",x,-76);b:SetSize(w,25)
-    b:SetText(text);b:SetScript("OnClick",fn);A.Style(b,"Button");A.MarkDropdown(b);return b
+    local b=A.CreateActionButton(p);b:SetPoint("TOPLEFT",x,-76);b:SetSize(w,25)
+    b:SetText(text);b:SetScript("OnClick",fn);A.MarkDropdown(b);return b
 end
 local reports={
     {text="Overview",value="GoldOverview"},{text="Transactions",value="Ledger"},{text="Sales",value="SaleHistory"},

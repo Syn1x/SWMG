@@ -6,15 +6,15 @@ local function label(p, text, x, y, w, h)
     return A.Style(f, "Font")
 end
 local function button(p, text, x, y, w, fn)
-    local f = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+    local f = A.CreateActionButton(p)
     A.AnchorTableControl(f,p,x,y); f:SetSize(w, 25); f:SetText(text); f:SetScript("OnClick", fn)
-    return A.Style(f, "Button")
+    return f
 end
 local function input(p, text, x, y, w)
-    local f = CreateFrame("EditBox", nil, p, "InputBoxTemplate")
+    local f = A.CreateTextField(p)
     A.AnchorTableControl(f,p,x,y); f:SetSize(w, 25); f:SetAutoFocus(false); f:SetText(text)
     f:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    return A.Style(f, "EditBox")
+    return f
 end
 local function money(n,role) return A.MoneyText(n,role,"Unknown") end
 local function outputsText(outputs, maximum)
@@ -260,7 +260,7 @@ function A.BuildProfitLossUI(f)
         local card = CreateFrame("Frame", nil, p); card:SetPoint("TOPLEFT", 25 + (i - 1) * 262, -108); card:SetSize(244, 83)
         local background = card:CreateTexture(nil, "BACKGROUND"); background:SetAllPoints(card); background:SetColorTexture(1, 1, 1, .045)
         label(card, title, 11, -9, 222, 20)
-        card.value = label(card, "", 11, -34, 222, 25); card.value:SetFontObject("GameFontNormalLarge"); card.value:SetWordWrap(false)
+        card.value = label(card, "", 11, -34, 222, 25); card.value.faFontSize=17; A.Style(card.value,"Font"); card.value:SetWordWrap(false)
         card.note = label(card, "", 11, -63, 222, 17)
         v.cards[i] = card
     end

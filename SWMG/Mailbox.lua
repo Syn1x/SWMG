@@ -305,15 +305,14 @@ function A.AttachMailbox()
         f:SetPoint("TOPLEFT", MailFrame, "BOTTOMLEFT", 0, -32)
         f:SetPoint("TOPRIGHT", MailFrame, "BOTTOMRIGHT", 0, -32); f:SetHeight(156)
         f:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1})
-        f:SetBackdropColor(.068, .056, .052, 1); f:SetBackdropBorderColor(.22, .22, .22, 1)
-        A.Style(f, "Panel")
+        f:SetBackdropColor(.08,.08,.08,1);f:SetBackdropBorderColor(.22,.22,.22,1)
         f.title = A.TextRole(label(f, "SWMG mailbox", 10, -8, 320, 18),"title")
         f.buttons = {}
         local choices = {{"Proceeds", "sales"}, {"Purchases", "purchases"}, {"Returns", "returns"}, {"Collect all", "all"}, {"Refresh inbox", "refresh"}, {"Stop", "stop"}}
         for i, choice in ipairs(choices) do
             local mode = choice[2]
-            local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-            b:SetText(choice[1]); b:SetHeight(25); f.buttons[mode] = b; A.Style(b, "Button")
+            local b = A.CreateActionButton(f)
+            b:SetText(choice[1]); b:SetHeight(25); f.buttons[mode] = b
             b:SetScript("OnClick", function()
                 if mode == "stop" then M:Stop("Stopped by you.")
                 elseif mode == "refresh" then M:RefreshInbox()
