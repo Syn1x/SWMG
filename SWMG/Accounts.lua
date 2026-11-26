@@ -13,7 +13,7 @@ function A.AccountCharacters(selection)
     for scope,s in pairs(A.db.features or {})do
         local matches = selection==scope or selection=="all" or selection=="market" and A.SameMarketScope(scope)
         if (s.interface==interface or scope==M.scope) and (matches or identity and identity==accountingIdentity(scope)) then
-            rows[#rows+1]={scope=scope,state=s,name=A.CharacterLabel(scope),market=A.MarketGroup(scope) or scope}
+            rows[#rows+1]={scope=scope,identity=accountingIdentity(scope) or scope,state=s,name=A.CharacterLabel(scope),market=A.MarketGroup(scope) or scope}
         end
     end
     table.sort(rows,function(a,b)if a.name~=b.name then return a.name<b.name end;return a.scope<b.scope end)
@@ -61,6 +61,10 @@ function A.AccountReport(days,selection)
     end
 end
 local reportSorts = {
+    {"goldActivity", function(a,b)
+        if a.at~=b.at then return a.at>b.at end
+        return a.scope<b.scope
+    end},
     {"ledgerRows", function(a, b) return a.seen > b.seen end},
     {"salesRows", function(a, b)
         if a.profit ~= b.profit then return a.profit > b.profit end
@@ -102,6 +106,7 @@ function A.AccountWork(budget)
         local spec = reportSorts[job.sortIndex]
         if not spec then
             job.result.salesGroups = nil
+            job.result.activityByDay,job.result.itemTradeTotals=nil,nil
             A.accountCache, A.accountJob = job.result, nil
             return
         end

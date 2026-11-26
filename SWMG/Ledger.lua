@@ -475,7 +475,7 @@ function A.NewProfitReport(days, stamp)
     local count = days == 1 and 24 or days
     for i = 1, count do
         result.buckets[i] = {from = result.from + (i - 1) * result.step, to = result.from + i * result.step,
-            profit = 0, gains = 0, losses = 0, cash = 0, unknown = 0, outcomes = 0, valued = 0}
+            profit = 0, gains = 0, losses = 0, cash = 0, purchases = 0, unknown = 0, outcomes = 0, valued = 0}
     end
     return result
 end
@@ -512,7 +512,10 @@ function A.AccumulateProfit(result, entry)
                 result.sales, result.units = result.sales + 1, result.units + (entry.quantity or 0)
                 result.saleNet, result.saleFees = result.saleNet + (entry.proceeds or 0), result.saleFees + (entry.fee or 0)
                 result.refunds, result.soldCost = result.refunds + (entry.refund or 0), result.soldCost + (entry.cost or 0)
-            elseif kind == "Purchase" then result.purchases = result.purchases + math.max(0, -(entry.cash or 0))
+            elseif kind == "Purchase" then
+                local spent = math.max(0, -(entry.cash or 0))
+                result.purchases = result.purchases + spent
+                bucket.purchases = bucket.purchases + spent
             elseif kind == "Posting" then result.deposits = result.deposits + (entry.deposit or math.max(0, -(entry.cash or 0)))
             elseif kind == "Cancellation" then result.cancelFees = result.cancelFees + math.max(0, -(entry.cash or 0)) end
             if kind == "Cancellation" or kind == "Expiration" then result.lostDeposits = result.lostDeposits + (entry.lostDeposit or 0) end
@@ -549,7 +552,7 @@ function A.PruneFeatureHistory(cutoff)
         local repost = state.repostQueue or {}
         for i = #repost, 1, -1 do if repost[i].completedAt and repost[i].completedAt < cutoff then table.remove(repost, i) end end
         for key, depth in pairs(state.depth or {}) do if depth.at < cutoff then state.depth[key] = nil end end
-        for _, field in ipairs({"ledger", "mailSeen", "posts", "serviceLog", "gatherSessions"}) do
+        for _, field in ipairs({"ledger", "mailSeen", "posts", "serviceLog", "gatherSessions", "walletHistory"}) do
             local kept = {}
             for _, entry in ipairs(state[field] or {}) do if (entry.at or 0) >= cutoff then kept[#kept + 1] = entry end end
             state[field] = kept

@@ -203,3 +203,61 @@ test("account report final sorting yields and discards obsolete mid-sort results
     end
 end)
 reset()
+
+test('gold overview groups recorded quantities and money and keeps top items separate from the largest receipt',function()
+    reset()
+    local function add(kind,name,id,amount,quantity)
+        A.AddLedger({kind=kind,name=name,key=T.key(id),quantity=quantity,
+            cash=kind=='Sale' and amount+200 or -amount,proceeds=kind=='Sale' and amount or nil})
+    end
+    add('Sale','Dust',101,500,4);add('Sale','Dust',101,300,2);add('Sale','Silk',102,600,1)
+    add('Purchase','Cloth',103,400,10);add('Purchase','Cloth',103,500,5);add('Purchase','Vial',104,700,1)
+    A.AddLedger({kind='Cancellation',quantity=3,cash=-9});A.AddLedger({kind='Posting',quantity=5,cash=-100,deposit=100})
+    switch(alt,'Alt');add('Purchase','Vial',104,50,2);switch(primary,'Main')
+    local r=report(7,'all')
+    eq(#r.goldActivity,2);eq(r.bestItem.bought.name,'Cloth');eq(r.bestItem.bought.amount,900)
+    eq(r.biggestTrade.bought.name,'Vial');eq(r.biggestTrade.bought.amount,700)
+    eq(r.bestItem.sold.amount,800);eq(r.biggestTrade.sold.amount,600)
+    eq(r.totals.saleNet,1400);eq(r.totals.purchases,1650);eq(r.totals.buckets[7].purchases,1650)
+    for _,row in ipairs(r.goldActivity) do
+        if row.scope==primary then eq(row.bought,16);eq(row.sold,7);eq(row.cancelled,3);eq(row.spent,1600) end
+    end
+    local before=#T.calls()
+    A.OpenSuite('GoldOverview');A.SetAccountingFilters('character',7);drain();A.RefreshSuite()
+    local v=A.suite.goldOverview
+    check(not A.suite.tablePanel:IsShown());eq(v.report.totals.purchases,1600);eq(#v.report.goldActivity,1)
+    check(T.plain(v.expenses[1]:GetText()):find(A.PlainMoney(1600),1,true))
+    check(T.plain(v.profit[1]:GetText()):find(A.PlainMoney(-200),1,true))
+    check(T.plain(v.profit[2]:GetText()):find(A.PlainMoney(-200/7),1,true))
+    check(T.plain(v.profit[3]:GetText()):find('Unknown',1,true) or v.report.totals.valued>0)
+    v.modeButton.scripts.OnClick();T.choose('Spending');eq(v.marks[7].data.amount,1600)
+    A.suite.panels.GoldOverview.accounting.scope.scripts.OnClick();T.choose('Alt');drain();A.RefreshSuite()
+    eq(v.report.totals.purchases,50);eq(v.marks[7].data.amount,50);eq(#T.calls(),before)
+    A.suite.panels.GoldOverview.accounting.mode.scripts.OnClick();T.choose('Profit details');eq(A.suite.tab,'ProfitLoss')
+end)
+
+test('player gold starts with observations, bounds same-slot saves, and never counts realm aliases twice',function()
+    reset()
+    local oldMoney=GetMoney
+    local ok,err=pcall(function()
+        local amount=0;GetMoney=function()return amount end
+        local start=time()
+        local r=report(7,primary);eq(A.WalletChart(r,start).balance,nil)
+        A.RecordWallet();eq(A.features.walletHistory[1].gold,0)
+        T.advance(901);start=time();amount=200;A.RecordWallet()
+        for i=1,15 do T.advance(1);amount=300+i;A.RecordWallet() end
+        check(#A.features.walletHistory<=5)
+        local before=A.walletRevision;A.RecordWallet();eq(A.walletRevision,before)
+        switch(alt,'Alt');T.advance(1);amount=1000;A.RecordWallet()
+        r=report(7,'all');local wallet=A.WalletChart(r,time());eq(wallet.balance,1315);eq(wallet.tracked,2)
+        eq(wallet.points[1].at,time())
+        local oldRealm='1/OldRealm/Alliance/Player-123-AB'
+        local newRealm='1/NewRealm/Alliance/Player-123-AB'
+        switch(oldRealm,'Changed');amount=600;A.RecordWallet()
+        T.advance(5);switch(newRealm,'Changed');amount=750;A.RecordWallet()
+        r=report(1,newRealm);wallet=A.WalletChart(r,time());eq(wallet.tracked,1);eq(wallet.characters,1);eq(wallet.balance,750)
+        T.advance(91*86400);A.PruneFeatureHistory(time()-A.HISTORY_SECONDS);eq(#A.features.walletHistory,0)
+        eq(A.WalletChart(report(90,newRealm),time()).balance,nil)
+    end)
+    GetMoney=oldMoney;switch(primary,'Main');assert(ok,err)
+end)

@@ -102,6 +102,7 @@ function A.LocalViewPreparing()
     if tab=="Disenchant" then return A.dePreviewJob~=nil or A.deJob~=nil end
     if tab=="Shopping" then return A.Market.savedBrowse~=nil or A.Market.savedPriceJob~=nil end
     if tab=="History" then return A.historyOverviewJob~=nil end
+    if tab=="GoldOverview" then return A.accountJob~=nil end
     if tab=="Profession" then
         local page=A.professionPanel and A.professionPanel.page
         return page=="First Aid" and P.firstAidJob~=nil or page=="Craft -> DE" and P.craftDEJob~=nil
@@ -205,7 +206,7 @@ local function background()
     if crafting then queue("CraftCatalogueWork",A.craftCatalogueJob,1) end
     if deals then queue("DealWork",A.dealJob,suiteVisible and A.suite.tab=="Deals" and 1 or 2) end
     if home then queue("HomeWork",A.homeJob,suiteVisible and A.suite.tab=="Home" and 1 or 2) end
-    if A.accountJob then queue("AccountWork",A.accountJob,suiteVisible and (A.suite.tab=="Accounting" or A.suite.tab=="History") and 1 or 2) end
+    if A.accountJob then queue("AccountWork",A.accountJob,suiteVisible and (A.AccountingPages[A.suite.tab] or A.suite.tab=="SaleHistory") and 1 or 2) end
     if retention then queue("HistoryRetentionWork",A.retentionJob,2) end
     if storage then queue("StorageWork",A.storageJob,2) end
     if A.tabPreload then queue("TabPreloadWork",A.tabPreload,2) end

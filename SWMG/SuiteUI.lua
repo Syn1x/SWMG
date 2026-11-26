@@ -181,7 +181,7 @@ local function selectTab(tab)
     if tab == "SellQueue" and A.ahOpen and not M:Busy() and not A.Scanner:Busy() then M:ReadBags() end
     if tab == "Quality" then A.SyncQualityUI() end
     if tab == "Repost" and not M:Busy() and not A.Scanner:Busy() then M.status = nil end
-    f.tablePanel:SetShown(tab ~= "Disenchant" and tab ~= "Settings" and tab ~= "Diagnostics" and tab ~= "ProfitLoss" and tab ~= "Profession")
+    f.tablePanel:SetShown(tab ~= "Disenchant" and tab ~= "Settings" and tab ~= "Diagnostics" and tab ~= "ProfitLoss" and tab ~= "GoldOverview" and tab ~= "Profession")
     if tab == "Selling" and A.ahOpen and not M:Busy() and not A.Scanner:Busy() then M:ReadBags() end
     if tab == "History" then f.historyRows,f.historyPreparing = M:HistoryRows() end
     if (tab == "Crafting" or tab=="VendorFlips") and not M:Busy() and not A.Scanner:Busy() then M.status = nil end
@@ -321,7 +321,7 @@ function A.RegisterSuiteBuilder(f, page, build)
     local builders = f.pageBuilders[page] or {}; f.pageBuilders[page] = builders
     builders[#builders + 1] = build
 end
-local customPages = {Home=true,Disenchant=true,Settings=true,Diagnostics=true,ProfitLoss=true,Profession=true,
+local customPages = {Home=true,Disenchant=true,Settings=true,Diagnostics=true,ProfitLoss=true,GoldOverview=true,Profession=true,
     SellQueue=true,Profiles=true,Quality=true,Accounts=true,AccountExport=true,AccountTransfers=true,Repost=true}
 function A.IsSuiteTablePage(page) return page~=nil and not customPages[page] end
 function A.EnsureSuitePage(page)
@@ -810,6 +810,7 @@ function A.BuildSuite()
     A.BuildProfessionLinks(f)
     A.BuildHomeUI(f)
     A.BuildAccountUI(f)
+    A.RegisterSuiteBuilder(f,"GoldOverview",function() A.BuildGoldOverview(f) end)
     f:SetScript("OnHide", function()
         A.CloseActionMenu()
         if A.movingSuite then return end
@@ -869,6 +870,10 @@ function A.RefreshSuite()
     if f.tab == "Profession" and not (f.itemView and f.itemView:IsShown()) then
         f.status:Hide(); f.tablePanel:Hide()
         A.RefreshProfessions(); return
+    end
+    if f.tab == "GoldOverview" then
+        f.status:Hide(); f.tablePanel:Hide()
+        A.RefreshGoldOverview(); return
     end
     if f.tab == "ProfitLoss" then
         f.status:Hide(); f.tablePanel:Hide()
@@ -1141,7 +1146,7 @@ function A.HideItemHistory(noRefresh)
     if not f or not f.itemView or not f.itemView:IsShown() then return end
     f.itemView:Hide()
     for name, panel in pairs(f.panels) do panel:SetShown(name == f.tab) end
-    if A.window then A.window:SetShown(f.tab == "Disenchant") end; f.tablePanel:SetShown(f.tab ~= "Disenchant" and f.tab ~= "Settings" and f.tab ~= "Diagnostics" and f.tab ~= "ProfitLoss" and f.tab ~= "Profession")
+    if A.window then A.window:SetShown(f.tab == "Disenchant") end; f.tablePanel:SetShown(f.tab ~= "Disenchant" and f.tab ~= "Settings" and f.tab ~= "Diagnostics" and f.tab ~= "ProfitLoss" and f.tab ~= "GoldOverview" and f.tab ~= "Profession")
     if not noRefresh then A.RefreshSuite() end
 end
 local function priced(p) return type(p.price) == "number" and p.price > 0 and p.price < math.huge end

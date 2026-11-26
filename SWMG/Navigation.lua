@@ -26,7 +26,7 @@ function A.LastProfessionPage()
     if A.FrameVisible(A.professionHost) and A.professionPanel then return A.professionPanel.page end
     return s.lastProfession
 end
-function A.LastAccountingPage()return state().lastAccounting or "ProfitLoss"end
+function A.LastAccountingPage()return state().lastAccounting or "GoldOverview"end
 function A.LastDealsPage()return state().lastDeals or "Deals"end
 function A.PrepareSuiteMemory()
     local f=A.suite;local owner=A.FeatureState()

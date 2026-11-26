@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.188-alpha
+
+- Redesigned Accounting's Overview with a scrollable gold activity feed, a player-gold history chart, and Sales, Expenses and Profit summaries. Compare total and average daily amounts, top sale and purchase receipts, and the items that earned or cost the most.
+- Switch the chart to Spending to see recorded purchases by hour or day. Existing receipts populate the trading summaries immediately. Wallet balances are sampled from login onward and retained for up to 90 days. Profit details still provides the fee, deposit and cash-flow breakdown.
+
 ## 0.9.187-alpha
 
 - Show the estimated AH cut and fee percentage beside net sale value in Crafting, Learn recipes and Merchant's Favor recipe details. Multi-craft material estimates also show the batch's total AH cut beside its profit.

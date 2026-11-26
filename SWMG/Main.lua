@@ -151,7 +151,7 @@ A.eventFrame = frame
 if C_AuctionHouse and type(C_AuctionHouse.ReplicateItems) == "function" then
     A.Scanner.bulkEventRegistered = pcall(frame.RegisterEvent, frame, "REPLICATE_ITEM_LIST_UPDATE")
 end
-for _, event in ipairs({"ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LOGOUT", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
+for _, event in ipairs({"ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LOGOUT", "PLAYER_MONEY", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
     "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED",
     "ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED",
     "COMMODITY_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED", "PLAYER_REGEN_DISABLED",
@@ -181,6 +181,10 @@ local tradeReceipts={COMMODITY_PURCHASE_SUCCEEDED=true,AUCTION_HOUSE_AUCTION_CRE
     AUCTION_CANCELED=true,AUCTION_HOUSE_PURCHASE_COMPLETED=true,ITEM_PURCHASED=true,CHAT_MSG_SYSTEM=true}
 frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
     if A.persistenceBlocked then return end
+    if event == "PLAYER_MONEY" then
+        if A.walletLoggedIn then A.RecordWallet() end
+        return
+    end
     if event == "GLOBAL_MOUSE_DOWN" then A.WindowMouseDown(); return end
     if event == "AUCTION_HOUSE_SHOW_NOTIFICATION" or event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then
         if A.db then
@@ -237,6 +241,8 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
     elseif event == "PLAYER_LOGIN" then
         A.Market:Init()
         A.InitFeatures()
+        A.walletLoggedIn=true
+        A.RecordWallet()
         A.Profession:State()
         A.UseLatestMarketScan()
         A.RefreshCraftingSkills()
@@ -245,6 +251,7 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
         A.InstallTooltips()
         A.RegisterSkin()
     elseif event == "PLAYER_LOGOUT" then
+        if A.walletLoggedIn then A.RecordWallet(); A.walletLoggedIn=nil end
         A.SaveWindowGeometry(A.auctionFloat); A.SaveWindowGeometry(A.professionHost)
         A.Scanner:Stop("Logout / reload"); A.CaptureInventory(false, true); A.PrunePriceHistory(true)
         A.PersistSavedData()

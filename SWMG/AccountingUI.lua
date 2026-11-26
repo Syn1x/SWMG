@@ -1,6 +1,6 @@
 local _, A = ...
 local M=A.Market
-A.AccountingPages={Ledger="Transactions",ProfitLoss="Overview",Performance="Sales",Accounts="Characters"}
+A.AccountingPages={Ledger="Transactions",GoldOverview="Overview",ProfitLoss="Profit details",Performance="Sales",Accounts="Characters"}
 function A.AccountingFilters()
     local days=A.FeatureState().pnlDays
     days=(days==1 or days==7 or days==30 or days==90) and days or 30
@@ -34,6 +34,7 @@ end
 function A.AddAccountingEntry(report,scope,e)
     if e.at<report.totals.from or e.at>report.totals.to then return end
     report.ledgerRows=report.ledgerRows or {};report.salesGroups=report.salesGroups or {};report.salesRows=report.salesRows or {}
+    A.AccumulateGoldActivity(report,scope,e)
     local profit,complete=A.RealizedResult(e)
     report.ledgerRows[#report.ledgerRows+1]={key=e.key or A.BasicKey(0),name=e.kind..": "..(e.name or "Unknown item"),
         quantity=e.quantity,price=e.cash,profit=profit,seen=e.at,entry=e,link=e.link,accountScope=scope,status=e.source}
@@ -86,13 +87,27 @@ function A.RefreshAccountingNavigation()
     if not v then
         v={};p.accounting=v
         v.mode=button(p,title,20,175,function()
-            A.ChoiceMenu(p,v.mode,{{text="Overview",value="ProfitLoss"},{text="Transactions",value="Ledger"},
+            A.ChoiceMenu(p,v.mode,{{text="Overview",value="GoldOverview"},{text="Profit details",value="ProfitLoss"},{text="Transactions",value="Ledger"},
                 {text="Sales",value="Performance"},{text="Characters",value="Accounts"}},f.tab,
                 function(tab)A.OpenSuite(tab)end,"ForeverAccountingMenu")
         end)
         v.scope=button(p,"",205,290,function()
             local scope=A.AccountingFilters();scope=scope~="character" and scope or nil
-            A.ChoiceMenu(p,v.scope,A.AccountScopeChoices(scope),scope,function(value)A.SetAccountingFilters(value or "character")end,"ForeverAccountingMenu")
+            local choices=A.AccountScopeChoices(scope)
+            if f.tab=="GoldOverview" then
+                local seen={}
+                local characters=A.AccountCharacters("all")
+                for _,character in ipairs(characters) do
+                    if character.scope==M.scope or character.scope==scope then seen[character.identity]=true end
+                end
+                for _,character in ipairs(characters) do
+                    if not seen[character.identity] then
+                        choices[#choices+1]={text=character.name,value=character.scope}
+                        seen[character.identity]=true
+                    end
+                end
+            end
+            A.ChoiceMenu(p,v.scope,choices,scope,function(value)A.SetAccountingFilters(value or "character")end,"ForeverAccountingMenu")
         end)
         v.range=button(p,"",510,160,function()
             local _,days=A.AccountingFilters()

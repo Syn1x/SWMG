@@ -98,6 +98,8 @@ function A.ResizeWindowLists(canvas)
             end
         elseif canvas.tab=="Disenchant" and A.LayoutDEList then
             if A.LayoutDEList() and A.FrameVisible(canvas)then A.Refresh()end
+        elseif canvas.tab=="GoldOverview" and canvas.goldOverview then
+            A.LayoutGoldActivity(canvas.goldOverview)
         elseif A.GrowingPage(canvas) then
             if A.LayoutGrowingList(A.GrowingPage(canvas),canvas) and A.FrameVisible(canvas)then A.RefreshSuite()end
         elseif A.IsSuiteTablePage and A.IsSuiteTablePage(canvas.tab) and canvas.rows and A.LayoutSuiteTable then
