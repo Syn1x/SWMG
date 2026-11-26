@@ -157,6 +157,41 @@ test('shared Auctionator tab owns a proxy so native tab selection never hides th
     check(A.SetSuiteDetached(false)); check(f:IsShown()); check(A.suiteHost:IsShown()); eq(f.tab, 'History')
     A.NativeBuy(); check(not f:IsShown()); check(not A.suiteHost:IsShown())
 end)
+test('shared AH tabs keep their library anchors through opening, skin layout, pop-out and docking', function()
+    for _,swmgFirst in ipairs({true,false}) do
+        reset(true)
+        local lib=LibStub:GetLibrary('LibAHTab-1-0')
+        local native=AuctionHouseFrame.Tabs
+        local root=CreateFrame('Frame',nil,AuctionHouseFrame)
+        root:SetPoint('TOPLEFT',native[#native],'TOPRIGHT')
+        local last=root
+        local function append(tab)
+            tab:SetPoint('TOPLEFT',last,last==root and 'TOPLEFT' or 'TOPRIGHT',3,0)
+            last=tab
+        end
+        if not swmgFirst then append(CreateFrame('Button',nil,root)) end
+        local before=last
+        local create=lib.CreateTab
+        function lib:CreateTab(...)
+            create(self,...)
+            self.button=geometry(self.button,70,32)
+            append(self.button)
+        end
+        open('Home')
+        local after=CreateFrame('Button',nil,root);append(after)
+        local function checkRow()
+            eq(root.point[2],native[#native])
+            eq(lib.button.point[1],'TOPLEFT');eq(lib.button.point[2],before)
+            eq(lib.button.point[4],3);eq(lib.button:GetHeight(),32)
+            eq(after.point[2],lib.button);eq(#native,3)
+        end
+        checkRow()
+        native[1]:SetPoint('BOTTOMLEFT',AuctionHouseFrame,'BOTTOMLEFT',20,-28)
+        native[1]:SetHeight(36);AuctionHouseFrame:Hide();AuctionHouseFrame:Show();checkRow()
+        check(A.SetSuiteDetached(true));A.auctionFloat:SetSize(1350,900);A.RelayoutWindows();checkRow()
+        check(A.SetSuiteDetached(false));checkRow()
+    end
+end)
 test('detaching and docking do not cancel an in-progress market query', function()
     reset(true); open('Shopping'); M:Browse('dust'); local job, requests = M.job, #T.calls(); check(job)
     check(A.SetSuiteDetached(true)); eq(M.job, job); check(A.SetSuiteDetached(false)); eq(M.job, job); eq(#T.calls(), requests)

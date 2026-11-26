@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.191
+
+- Fixed SWMG pushing Auctionator's Shopping, Selling, Cancelling and Auctionator tabs past the edge of the auction house. The shared tab row now follows the auction window when opening, resizing, docking or popping out SWMG.
+
 ## 0.9.190
 
 First Release build for WoW Forever 1.60.1, promoted from 0.9.190-alpha.

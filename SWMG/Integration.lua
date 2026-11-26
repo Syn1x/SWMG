@@ -260,7 +260,9 @@ function A.RefreshSurface()
 end
 function A.LayoutAuctionTab()
     local tab = A.auctionButton
-    if not tab or not AuctionHouseFrame then return end
+    -- LibAHTab positions each button relative to its predecessor. Moving our
+    -- shared button also moves every addon's tab that follows it.
+    if A.tabLibrary or not tab or not AuctionHouseFrame then return end
     -- Match the native row's bottom inset, using a single corner anchor
     -- so no combination of anchors can stretch the tab.
     local native = AuctionHouseFrame.Tabs and AuctionHouseFrame.Tabs[1]
@@ -603,8 +605,10 @@ function A.AttachAuctionButton()
         tab:Show()
     end
     A.Style(A.auctionButton, "Tab")
-    A.LayoutAuctionTab()
-    AuctionHouseFrame:HookScript("OnShow", A.LayoutAuctionTab)
+    if not lib then
+        A.LayoutAuctionTab()
+        AuctionHouseFrame:HookScript("OnShow", A.LayoutAuctionTab)
+    end
     hooksecurefunc(AuctionHouseFrame, "SetDisplayMode", function(_, mode)
         if not A.suiteDetached and not A.activatingSuite and not A.movingSuite and mode ~= A.auctionMode then
             A.suite:Hide()
