@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.190
+
+First Release build for WoW Forever 1.60.1, promoted from 0.9.190-alpha.
+
+- Open More > Accounting for gold activity, spending, individual sale receipts and totals by item.
+- Filter Transactions by Purchases to see how much you spent on the items in your search.
+- Use your saved auction and profession data across the release, including offline prices, scan history and character recipes.
+
 ## 0.9.190-alpha
 
 - Moved auction sale history into More > Accounting > Sales. Switch between individual receipts with the seven-day chart and totals by item.
