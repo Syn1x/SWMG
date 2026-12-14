@@ -287,6 +287,7 @@ end
 function M:ValidatePost(row, quantity, price, duration)
     if not row or not integer(price, 1, 1e12) or not integer(quantity, 1, 100000)
         or not integer(duration, 1, 3) then return nil, "Enter a positive unit price and whole quantity." end
+    if quantity~=1 and A.SellOneOnly() then return nil, "One only is on. Set quantity to 1 or untick One only." end
     if A.IsProtected and A.IsProtected(row.key) then return nil, "This item is marked Keep / protected. Unprotect it in the DE workbench before posting with SWMG." end
     if A.SellProfile and price < (A.SellProfile(row.key).floor or 0) then return nil, "This price is below your saved minimum for this item." end
     if A.Profession then local ok, reason = A.Profession:ValidateGroup(row, quantity, price); if not ok then return nil, reason end end
@@ -348,7 +349,73 @@ function A.SaveSellingUndercut(amount)
     return true
 end
 local invalidUndercut = "Undercut needs whole gold, silver and copper. Silver and copper must be 0-99."
+-- Some price buckets say they contain our items without reporting how many.
+-- Use the client's already loaded active auctions only for those buckets.
+local function ownedAtLowest(result)
+    if not AH.HasFullOwnedAuctionResults or not AH.HasFullOwnedAuctionResults() then return end
+    local owned,complete=M:OwnedIndex()
+    if not complete then return end
+    local token,count=A.Key(result.key),0
+    for id,r in pairs(owned) do
+        if (not r.status or r.status==0) and not M:IsCancelledAuction(id)
+            and (r.timeLeftSeconds==nil or r.timeLeftSeconds>0) and r.itemKey and A.Key(r.itemKey)==token
+            and (r.quantity or 0)>0 and (r.buyoutAmount==result.minimum or r.buyoutAmount==result.minimum*r.quantity) then
+            local price=M:OwnedUnitPrice({auctionID=id,key=r.itemKey,total=r.buyoutAmount,quantity=r.quantity},result)
+            if not price then return end
+            if price==result.minimum then count=count+r.quantity end
+        end
+    end
+    return count
+end
+
+function M:RememberSellingDepth(result)
+    A.RememberDepth(result)
+    local lowest=result.minimum
+    if not lowest then return end
+    -- A split result can have several rows at the same price. A grouped
+    -- result can represent both us and competitors in a single row.
+    local total,rivals,ours,unclear=0,0,false,false
+    for _,r in ipairs(result.rows) do
+        if r.price~=lowest then break end
+        local qty=r.listedQuantity or r.quantity
+        total=total+qty
+        local mine=integer(r.ownerQuantity,1,qty) and r.ownerQuantity or nil
+        if r.own or mine then
+            ours=true
+            if mine and mine<qty then rivals=rivals+qty-mine
+            elseif r.multipleOwners then rivals=rivals+1
+            elseif not mine and qty>1 and not r.singleOwner and r.ownerItem then unclear=true end
+        else
+            rivals=rivals+qty
+        end
+    end
+    if not ours then return end
+    if unclear and rivals==0 then
+        local owned=ownedAtLowest(result)
+        if owned and owned>0 and owned<=total then rivals=total-owned
+        else result.unknownSplit=true end
+    end
+    if rivals==0 then
+        result.matchOwn=true
+        return
+    end
+    result.tiedLowest=true
+    result.competitor=lowest
+    -- Mixed groups can prove a rival exists without exposing a buyable
+    -- auction ID. Include the tier in the gap warning only, never in Shopping.
+    local book=A.FeatureState().depth[A.Key(result.key)]
+    if book and book.levels[1] and book.levels[1].price>lowest then
+        local levels={{price=lowest,quantity=rivals}}
+        for _,level in ipairs(book.levels) do levels[#levels+1]=level end
+        result.gapDepth={base=book,levels=levels,at=book.at}
+    end
+end
+
 local function undercutFromResult(result, amount)
+    if result.matchOwn then
+        if result.minimum>=1 and result.minimum<=1e12 then return math.floor(result.minimum) end
+        return nil,"Your listing has no valid unit price."
+    end
     local lowest = result.competitor
     if not lowest then return nil, "No other seller has a buyout. Enter your own price." end
     -- Some item-stack unit asks contain fractions of a copper. Posting only
@@ -418,7 +485,10 @@ function A.FreshSellingDepth(row)
     if not row or not row.key then return end
     local book = A.FeatureState().depth[A.Key(row.key)]
     local age = book and time() - book.at
-    if age and age >= 0 and age <= 30 then return book end
+    if age and age >= 0 and age <= 30 then
+        local gap=M.sellResult and M.sellResult.gapDepth
+        return gap and gap.base==book and gap or book
+    end
 end
 
 local function lowPriceGap(book, price)
@@ -478,8 +548,11 @@ function A.UndercutAndPost()
     -- its current listings on the click, without a second network round trip.
     local count, full, missing = A.SearchResultState(result.key, result.commodity)
     local latest = full and not missing and M:ReadListingBook(result.key, result.commodity, result.name, count)
-    if not latest or latest.competitor ~= result.competitor then return A.CheckSellUndercut() end
-    A.RememberDepth(latest)
+    if latest then M:RememberSellingDepth(latest) end
+    -- A new seller can tie us without changing the displayed minimum.
+    if not latest or latest.minimum~=result.minimum or latest.matchOwn~=result.matchOwn
+        or undercutFromResult(latest,f.sellUndercut:GetCopper())~=price then return A.CheckSellUndercut() end
+    M.sellResult=latest
     local floor, quantity = f.sellFloor:GetCopper(), tonumber(f.sellQty:GetText())
     if not floor then M:Status("Minimum price needs whole gold, silver and copper; silver/copper must be 0-99."); return end
     if price < floor then M:Status("Undercutting would go below your minimum. No posting sent."); return end

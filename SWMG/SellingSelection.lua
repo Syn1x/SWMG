@@ -135,7 +135,7 @@ function A.CaptureSelectedPost(p)
     local e=p and A.SellSelectionEntry(p.row)
     if not e then return end
     p.sellSelection,p.sellSelectionEntry=A.SellSelection(),e
-    p.selectionTarget=e.remaining or (p.row.commodity and p.quantity or p.row.quantity)
+    p.selectionTarget=A.SellOneOnly() and 1 or e.remaining or (p.row.commodity and p.quantity or p.row.quantity)
 end
 function A.FinishSelectedPost(p)
     local s,e=p.sellSelection,p.sellSelectionEntry

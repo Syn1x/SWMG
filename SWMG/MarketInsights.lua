@@ -18,12 +18,13 @@ end
 function A.MarketInsights(key,days)
     days=(days==7 or days==90) and days or 30
     if not key or key.itemID<=0 then return nil,true end
-    local history,loading=A.FocusHistory(key)
-    if loading then return nil,true end
+    local priceKey,resolving=A.ChartHistoryKey(key)
+    local history,loading=A.FocusHistory(priceKey)
+    if loading or resolving then return nil,true end
     local state=A.FeatureState()
     local cache=A.insightCache
     if not cache or cache.state~=state then cache={state=state,items={},order={}};A.insightCache=cache end
-    local k=A.Key(key);local id=k.."/"..days
+    local k,priceToken=A.Key(key),A.Key(priceKey);local id=k.."/"..days.."/"..priceToken
     local saved=cache.items[id]
     if saved and valid(saved) then return saved.result,false end
     local j=A.insightJob
@@ -32,7 +33,8 @@ function A.MarketInsights(key,days)
         j={id=id,keyString=k,key=key,days=days,index=index,state=state,scope=M.scope,minute=math.floor(time()/60),
             archiveRevision=A.archiveRevision,historyRevision=A.historyRevision,ledgerRevision=A.ledgerRevision,ledger=state.ledger,book=state.depth[k],
             cutoff=time()-days*86400,interface=select(4,GetBuildInfo()),phase="refs",cursor=1,byRecord={},rows={},
-            priceRows={unit={},starting={}},liveSources=index.liveSources,liveSource=1,
+            priceRows={unit={},starting={}},priceToken=priceToken,pricedDays={unit={},starting={}},
+            dayCounts={unit=0,starting=0},liveSources=index.liveSources,liveSource=1,
             refs=history and history.points or {},result={days=days,samples=0,sum=0,sold=0,sales=0,expired=0,cancelled=0}}
         A.insightJob=j
     end
@@ -44,6 +46,13 @@ local function priceObservation(j,p)
     if not positive(p.price) or p.quantity==0 then p.price=nil end
     local basis=p.basis=="starting" and "starting" or "unit"
     local rows=j.priceRows[basis];p.order=#rows+1;rows[#rows+1]=p
+    if p.price then
+        local day=math.floor(p.at/86400)
+        if not j.pricedDays[basis][day] then
+            j.pricedDays[basis][day]=true
+            j.dayCounts[basis]=j.dayCounts[basis]+1
+        end
+    end
     local last=j.lastPriceObservation
     if p.price and (not last or p.at>last.at or p.at==last.at and basis=="unit") then
         j.lastPriceObservation=p;j.result.priceBasis=basis
@@ -105,7 +114,7 @@ function A.MarketInsightsWork(budget,force)
         elseif j.phase=="live" then
             local source=j.liveSources[j.liveSource]
             if source then
-                local h=source.history[j.keyString];local p=h and h.points and h.points[j.cursor]
+                local h=source.history[j.priceToken];local p=h and h.points and h.points[j.cursor]
                 if p then
                     if not p.dailyRolled then priceObservation(j,{at=p.at,price=p.price,quantity=p.quantity,basis=p.basis or "unit"}) end
                     j.cursor=j.cursor+1
@@ -141,6 +150,10 @@ function A.MarketInsightsWork(budget,force)
         elseif j.phase=="sampleSort" then
             if not A.PreloadSort(j,work,before) then return end
             j.result.points=j.rows
+            -- Prefer the longer trend. On equal coverage keep the newest basis.
+            if j.dayCounts.starting~=j.dayCounts.unit then
+                j.result.priceBasis=j.dayCounts.starting>j.dayCounts.unit and "starting" or "unit"
+            end
             j.rows=j.priceRows[j.result.priceBasis or "unit"]
             j.priceRows=nil;j.result.pricePoints={};j.phase="priceSort"
         elseif j.phase=="priceSort" then

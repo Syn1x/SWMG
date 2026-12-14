@@ -149,7 +149,7 @@ function A.HistoryWork(budget)
             if record.interface == interface and at >= cutoff then
                 local k = A.Key(row.key); local h = cache.rows[k]
                 if not h then h = {key = row.key, name = row.name, points = {}, recent = {}}; cache.rows[k] = h end
-                h.name = A.SavedItemName(row.link,row.name) or h.name
+                h.name = A.SavedItemName(row.link,row.name) or h.name or A.CachedItemName(row.key)
                 recordObservation(h,row,record,cache.row,at,cutoff)
                 local label=h.name or false
                 if cache.searchNames[k]~=label then
@@ -477,6 +477,15 @@ function A.HistoricalItemKey(itemID, suffix, request)
     if a == false or b == false or a and b and A.Key(a) ~= A.Key(b) then return nil, true end
     return (a or b) and A.Market.CopyKey(a or b) or nil, false
 end
+-- Recipes and bag links can omit the level used by the auction catalogue.
+-- Only display a different exact key when the retained market has a single
+-- variant for this ID and suffix. Never use this to authorize a transaction.
+function A.ChartHistoryKey(key)
+    if (key.itemLevel or 0)~=0 or (key.battlePetSpeciesID or 0)~=0 then return key end
+    local resolved,_,pending=A.HistoricalItemKey(key.itemID,key.itemSuffix)
+    if resolved and (resolved.battlePetSpeciesID or 0)==0 then return resolved end
+    return key,pending
+end
 -- Visit the unit-price inputs prepared by HistoryWork. These session-only
 -- scalars live beside the existing archive references; full charts retain the
 -- original rows and daily records, without adding anything to SavedVariables.
@@ -564,6 +573,33 @@ function A.PriceHistory(key, seconds, basis, includePartial, rowCache)
         return a.order < b.order
     end)
     return points, pending
+end
+-- Keep catalogue asks and verified unit prices separate. Prefer the series
+-- with more days of data so one listing check cannot hide weeks of scans.
+local function pricedPeriods(points,interval)
+    local n,last=0
+    for _,p in ipairs(points) do
+        if type(p.price)=="number" and p.price>0 and (not p.daily or interval==86400) then
+            local bucket=math.floor(p.at/interval)
+            if bucket~=last then n,last=n+1,bucket end
+        end
+    end
+    return n
+end
+function A.ChartHistory(key,seconds,preferred,includePartial,rows)
+    local basis=preferred or "unit"
+    local points,pending=A.PriceHistory(key,seconds,basis,includePartial,rows)
+    local interval=seconds==86400 and 3600 or 86400
+    local n=pricedPeriods(points,interval)
+    if not preferred or n==0 and not pending then
+        local other=basis=="unit" and "starting" or "unit"
+        local alternatives,loading=A.PriceHistory(key,seconds,other,includePartial,rows)
+        pending=pending or loading
+        if pricedPeriods(alternatives,interval)>n or n==0 and #points==0 and #alternatives>0 then
+            points,basis=alternatives,other
+        end
+    end
+    return points,pending,basis
 end
 local function summary(cache, k, base)
     base = base or cache.rows[k]

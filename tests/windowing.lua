@@ -588,6 +588,9 @@ test('expanded Selling shows more bag items without moving or clearing the price
     A.RefreshSuite();check(f.visibleRows>8);eq(shownRows(f.rows),f.visibleRows)
     local count=f.visibleRows;local extra=f.faCanvasHeight-660
     eq(f.suggestUndercut.point[3],-633-extra)
+    check(f.sellQty.point[2]+f.sellQty:GetWidth()<=f.sellOneOnly.point[2])
+    check(f.sellOneOnly.point[2]+f.sellOneOnly:GetWidth()<=f.sellPrice.point[2])
+    check(f.sellPrice.point[2]+f.sellPrice:GetWidth()<=f.sellOrder:GetWidth())
     f.sellQty:SetText('9');f.sellPrice:SetCopper(23456)
     local x,y=f.sellOrder.point[2],f.sellOrder.point[3];local calls=#T.calls()
     host:SetSize(1096,1005);eq(f.visibleRows,count);eq(f.sellOrder.point[2],x);eq(f.sellOrder.point[3],y)

@@ -586,7 +586,7 @@ function P:Actions(v)
             end,"ForeverProfessionToolsMenu")
         end),
         action(A.ActionText.listings, function() if row and A.ahOpen then A.VisitShopping(); A.Market:OpenListings(row) else saved(false, "Open the AH to check live listings.") end end),
-        action(A.ActionText.history, function() if row and A.ahOpen then A.ShowPriceHistory(row, true) else saved(false, "Open the AH to view the item's price chart.") end end)} end
+        action(A.ActionText.history, function() if row and row.key then A.ShowPriceHistory(row, true) else saved(false, "Select an item to see its price history.") end end)} end
     if page == "Groups" then return {
         action("Save / assign selected", function() saved(self:SaveGroup(v.fields[1]:GetText(), {minimum = coins(v, 2), normal = coins(v, 3), maximum = coins(v, 4),
             cap = numeric(v, 5), keep = numeric(v, 6), expirations = numeric(v, 7), duration = numeric(v, 8)}, row and row.key.itemID > 0 and row.key or nil)) end),

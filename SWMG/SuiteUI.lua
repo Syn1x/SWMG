@@ -186,7 +186,11 @@ local function selectRow(row,openListings)
         f.ledgerCost:SetText(row.entry and row.entry.cost and gold(row.entry.cost) or "")
     end
     if openListings and f.tab=="Shopping" and not InCombatLockdown() then
-        if M.view=="savedCatalogue" and row.noneListed then A.ShowPriceHistory(row);return end
+        if M.view=="savedCatalogue" then
+            local depth=not A.ahOpen and M:ShoppingDepth(row.key)
+            local levels=depth and (depth.levels[1] or depth.ownLevels and depth.ownLevels[1])
+            if row.noneListed or not A.ahOpen and not levels then A.ShowPriceHistory(row);return end
+        end
         if M.view~="offers" then M:OpenListings(row);return end
         if row.stacks and M.result and not M.result.savedOnly then
             M.result.stackPrice,M.result.levelOffset=row.price,f.offset
@@ -315,7 +319,9 @@ function A.RefreshSellingDraft()
     local continuation=M.pending and M.pending.kind=="post" and M.pending.state=="serverReview"
     local needsDepth = f.tab=="Selling" and f.selected and not A.FreshSellingDepth(f.selected)
     f.post:SetText(continuation and "Complete posting" or needsDepth and "Check price gap" or "Post now")
-    f.undercutPost:SetText(continuation and "Complete posting" or price and "Undercut & post" or "Check & undercut")
+    local offer=price and f.undercutCheck.result
+    f.undercutPost:SetText(continuation and "Complete posting" or offer and offer.matchOwn and "Match & post"
+        or price and "Undercut & post" or "Check & undercut")
     f.checkSellPrices:SetText(#A.SellSelection().entries>0 and "Check selected prices" or A.ActionText.checkPrices)
     -- The manual draft can still be yesterday's price. While an undercut is
     -- ready, the preview and its fee must describe that exact posting.
@@ -328,9 +334,13 @@ function A.RefreshSellingDraft()
                 .. A.MoneyText(math.floor(unit * quantity * (1 - A.db.settings.cut / 100)))
         end
         if price then
-            text = "Lowest rival: " .. A.MoneyText(f.undercutCheck.result.competitor)
-                .. "  |  Undercut: " .. A.MoneyText(price) .. "\n" .. text
+            local label=offer.unknownSplit and "Owners unclear: " or offer.matchOwn and "Only yours: "
+                or offer.tiedLowest and "Tied lowest: " or "Lowest rival: "
+            text = label .. A.MoneyText(offer.minimum) .. (offer.matchOwn and "  |  Match: " or "  |  Undercut: ")
+                .. A.MoneyText(price) .. "\n" .. text
         elseif f.undercutCheck and M:Busy() then text = text .. "\nChecking live listings..."
+        elseif M.sellResult and M.sellResult.matchOwn and A.Key(M.sellResult.key)==A.Key(f.selected.key) then
+            text = text .. "\nYour listing is lowest at " .. A.MoneyText(M.sellResult.minimum) .. " each."
         elseif M.sellResult and M.sellResult.competitor and A.Key(M.sellResult.key)==A.Key(f.selected.key) then
             text = text .. "\nLast competitor price: " .. A.MoneyText(M.sellResult.competitor) .. " each."
         else text = text .. "\nCheck & undercut gets a live price." end
@@ -421,6 +431,9 @@ function A.SuiteTableInset(f)
     if f.tab=="RecentTrades" then return -92 end
     return f.tab=="SaleHistory" and 124 or 0
 end
+local function showSavedAsk()
+    return M.view=="savedCatalogue" and not A.ahOpen and M.rows and #M.rows>0
+end
 function A.SuitePageSize(f,columns)
     if not A.IsSuiteTablePage(f.tab) then return PAGE,28 end
     columns=columns or f.tableColumns or f.columns
@@ -433,6 +446,7 @@ function A.LayoutSuiteTable(f)
     local columns=trades and f.tradeColumns or f.tab=="My Auctions" and f.auctionColumns
         or f.tab=="Shopping" and M.view=="offers" and M.result and M.result.priceGroups and M.result.priceGroups.gear and f.gearColumns
         or f.tab=="Shopping" and M.view=="offers" and f.offerColumns
+        or f.tab=="Shopping" and showSavedAsk() and f.offlineColumns
         or f.tab=="History" and f.historyColumns
         or (f.tab=="Performance" or f.tab=="Workbench") and f.performanceColumns
         or f.tab=="SaleHistory" and f.saleColumns or f.columns
@@ -445,7 +459,7 @@ function A.LayoutSuiteTable(f)
         f.tableHeader:SetWidth(width)
         f.tableHeader:ClearAllPoints();f.tableHeader:SetPoint("TOPLEFT",20,-164-inset)
         for i,col in ipairs(columns)do
-            local shown=i<=5 or trades or f.tab=="My Auctions" or f.tab=="SaleHistory"
+            local shown=i<=5 or trades or f.tab=="My Auctions" or f.tab=="SaleHistory" or columns==f.offlineColumns
             f.headers[i]:ClearAllPoints();f.headers[i]:SetPoint("TOPLEFT",24+col[1],-173-inset)
             f.headers[i]:SetShown(shown)
             local heading=f.headerButtons and f.headerButtons[i]
@@ -584,6 +598,7 @@ function A.BuildSuite()
     f.tablePanel = CreateFrame("Frame", nil, f); f.tablePanel:SetAllPoints(f)
     f.columns = {{0, 206}, {212, 52}, {270, 105}, {386, 112}, {514, 96}, {616, 1}}
     f.offerColumns={{0,146},{152,112},f.columns[3],f.columns[4],f.columns[5],f.columns[6]}
+    f.offlineColumns={{0,165},{170,43},{219,79},{304,96},{406,95},{507,103}}
     f.gearColumns={{0,212},{218,36},{260,115},{385,117},{510,100},f.columns[6]}
     f.historyColumns={{0,186},{192,44},{243,93},{343,168},{518,92},f.columns[6]}
     f.performanceColumns={{0,176},{182,45},{234,109},{350,109},{466,144},f.columns[6]}
@@ -847,8 +862,15 @@ function A.BuildSuite()
     for _, field in ipairs(f.sellUndercut.fields) do
         A.HelpTip(field, "Undercut per item", "Subtract this amount from the live lowest competing unit price. Default: 10 copper. Set 0 to match the lowest whole-copper price. Saved for this character; your manual unit price stays unchanged until you choose an undercut action.")
     end
-    label(order, "Quantity", 0, 0, 90,20); f.sellQty = input(order, 0, -24, 80, "1")
-    label(order, "Manual unit price", 105, 0, 220,20); f.sellPrice = A.CreateCoinInput(order, 105, -24, nil)
+    label(order, "Quantity", 0, 0, 145,20); f.sellQty = input(order, 0, -24, 60, "1")
+    f.sellOneOnly=A.CreateCheckbox(order,"One only",92)
+    f.sellOneOnly:SetPoint("TOPLEFT",68,-26)
+    f.sellOneOnly:SetScript("OnClick",function(self)
+        A.SetSellOneOnly(not not self:GetChecked())
+        A.RefreshSuite()
+    end)
+    A.HelpTip(f.sellOneOnly,"One only","List one copy of each selected item. Untick to fill the maximum available quantity. Saved for this character.")
+    label(order, "Manual unit price", 165, 0, 220,20); f.sellPrice = A.CreateCoinInput(order, 165, -24, nil)
     f.durationIndex = A.DefaultPostDuration()
     f.duration = button(order, "Duration: "..({2,8,24})[f.durationIndex].."h", 0, -91, 145, function()
         A.ChoiceMenu(p,f.duration,{{text="2 hours",value=1},{text="8 hours",value=2},{text="24 hours",value=3}},f.durationIndex,function(value)
@@ -861,7 +883,7 @@ function A.BuildSuite()
     A.HelpTip(f.duration,"Auction duration","Defaults to 2 hours. Your choice is saved for this character and applies to the rest of a selected batch. Use Save item settings under Advanced settings to set an item-specific duration.")
     f.post = button(order, "Post now", 0, -132, 190, A.PostSelectedItem)
     f.undercutPost = button(order, "Check & undercut", 200, -132, 195, A.UndercutAndPost)
-    A.HelpTip(f.undercutPost,"Live undercut","Check the current lowest competing buyout for this item. Click again within two seconds of the reply to post. After that the next click checks again.")
+    A.HelpTip(f.undercutPost,"Live undercut","Undercut the lowest competing price, including ties. Match your price when only you are lowest. Click again within two seconds of the reply to post.")
     f.sellNote = A.TextRole(label(order, "", 0, -163, 395, 55), "muted")
     f.sellFeedback=label(order,"",0,-220,395,38)
     f.sellPrice.changed=function()
@@ -873,7 +895,7 @@ function A.BuildSuite()
         if userInput then f.sellAutoQuantity=nil end
         A.RefreshSellingDraft()
     end)
-    A.HelpTip(f.sellQty,"Quantity","Selecting an item fills its available quantity and follows bag changes. Type a smaller amount to keep that quantity for this selection. Equipment posts one item at a time.")
+    A.HelpTip(f.sellQty,"Quantity","One only locks this field at 1. Otherwise it follows your available stock until you type a smaller amount. Equipment posts one item at a time.")
     f.sellUndercut.changed=function()
         A.SaveSellingUndercut(f.sellUndercut:GetCopper())
         A.RefreshSellingDraft()
@@ -1093,6 +1115,7 @@ function A.RefreshSuite()
         shoppingCatalogue=M.view=="savedCatalogue" or M.view=="catalogue"
         if shoppingCatalogue then
             headers = {"Item", "Qty", "Bid", "Buyout", "Status"}
+            if showSavedAsk() then headers[6]="Saved ask" end
         else
             headers = {"Item", "Qty", M.view=="offers" and "Per unit" or "Buyout / unit", M.view=="offers" and "Total" or "Max / unit", "Status"}
         end
@@ -1165,7 +1188,7 @@ function A.RefreshSuite()
     f.previousPage:SetShown(#f.data > PAGE); f.nextPage:SetShown(#f.data > PAGE)
     f.previousPage:SetEnabled(f.offset > 0); f.nextPage:SetEnabled(f.offset + PAGE < #f.data)
     local sortFields, sortOrder = A.TableHeaderSort(f)
-    local alignView=shoppingGear and "ShoppingGear" or f.tab
+    local alignView=shoppingGear and "ShoppingGear" or f.tableColumns==f.offlineColumns and "ShoppingOffline" or f.tab
     for i, text in ipairs(headers) do
         local role = i == 3 and (priceRoles[f.tab] or "value") or i == 4 and extraRoles[f.tab]
             or f.tab == "Crafting" and i == 5 and (A.RecipeDiscovery() and "cost" or "profit")
@@ -1209,7 +1232,9 @@ function A.RefreshSuite()
                         or (r.available==0 or r.own and not r.commodity) and "Own stock" or age(r.seen)
                 elseif shoppingCatalogue then
                     extra=A.UnitAskText(r.shoppingBuyout)
-                    status=r.historical and r.noneListed and "None listed" or r.shoppingBuyout and age(r.buyoutAt)
+                    status=r.historical and r.noneListed and "None listed"
+                        or M.view=="savedCatalogue" and not A.ahOpen and r.price and (r.starting and "Starting ask" or "Unit ask")
+                        or r.shoppingBuyout and age(r.buyoutAt)
                         or r.shoppingBid and "Bid only" or r.noneListed and "No buyout" or r.historical and "History" or r.checked and "No buyout" or "Unchecked"
                 else extra = r.maximum and (r.maximum == 0 and "No ceiling" or money(r.maximum)) or "--"
                     status = r.failed and "Unavailable" or r.deal and "Within budget" or r.shoppingBuyout and r.maximum and "Above budget" or r.starting and "Unchecked" or age(r.seen) end
@@ -1285,7 +1310,9 @@ function A.RefreshSuite()
                 elseif f.tab == "Shopping" then
                     if shoppingGear then values[4]=A.ValueText(extra,"value",true)
                     elseif M.view == "offers" then values[4] = A.ValueText(extra,(r.savedTier or r.stacks or r.commodity) and "muted" or "cost",r.price)
-                    elseif shoppingCatalogue then values[4]=A.ValueText(extra,"cost",r.shoppingBuyout)
+                    elseif shoppingCatalogue then
+                        values[4]=A.ValueText(extra,"cost",r.shoppingBuyout)
+                        if f.tableColumns==f.offlineColumns then values[6]=A.ValueText(A.UnitAskText(r.price),"value",r.price) end
                     else values[4] = A.ValueText(extra,r.maximum == 0 and "muted" or "cost",r.maximum) end
                     if r.failed or not r.price then values[5] = A.WarningText(status) end
                 end
@@ -1309,7 +1336,7 @@ function A.RefreshSuite()
     elseif f.tab == "Shopping" then
         local result=M.view=="offers" and M.result
         detail=result and result.savedOnly and savedListingDetails(result)
-            or not A.ahOpen and "Click an item to see saved price levels. Open the auction house to check current listings or buy."
+            or not A.ahOpen and "Click an item for saved price levels or scan history. Open the auction house to buy."
             or M.view~="offers" and "Click an item to see its current listings."
             or A.ShoppingOfferStale(r) and "Use Refresh list above to update these listings before buying."
             or shoppingGear and "Select a piece of gear to buy it at the displayed buyout."
@@ -1354,7 +1381,13 @@ function A.RefreshSuite()
     if f.sellUndercut then
         for _, field in ipairs(f.sellUndercut.fields) do field:SetEnabled(not busy) end
     end
-    if f.tab == "Selling" then A.RefreshSellingDraft() end
+    if f.tab == "Selling" then
+        local one=A.SellOneOnly()
+        f.sellOneOnly:SetChecked(one)
+        f.sellOneOnly:SetEnabled(not busy)
+        f.sellQty:SetEnabled(not one)
+        A.RefreshSellingDraft()
+    end
     if f.tab=="My Auctions" then
         local choice=currentCancelChoice()
         local batch,pending=A.cancelUndercutBatch,M.pending
@@ -1429,26 +1462,24 @@ function A.ItemChartChanged(view)
     if not view or view.mode ~= "item" or not view.chartPending or not view:IsShown() then return false end
     local refs, latest, records = A.ItemHistoryProgress(view.chartToken)
     return view.chartIndex ~= A.archiveIndex or view.chartRefs ~= refs or view.chartLatest ~= latest
+        or view.chartKeyPending and view.chartMarketRevision~=A.marketEstimateRevision
         or view.chartRecords~=records or A.archiveIndex and A.archiveIndex.ready
 end
 function A.RenderHistoryChart()
     local v = A.suite.itemView
     if not v.item then return end
-    local token = A.Key(v.item.key)
+    local key,keyPending=A.ChartHistoryKey(v.item.key)
+    local token = A.Key(key)
     if v.chartIndex ~= A.archiveIndex or v.chartToken ~= token or not v.chartRows then v.chartRows = {} end
-    local automatic = v.autoBasis
-    local basis = automatic and "unit" or v.basis
-    local points, pending = A.PriceHistory(v.item.key, v.seconds, basis, v.includePartial, v.chartRows)
-    if automatic then
-        local havePrice = false
-        for _, p in ipairs(points) do if priced(p) then havePrice = true; break end end
-        if not havePrice then
-            local starting = A.PriceHistory(v.item.key, v.seconds, "starting", v.includePartial, v.chartRows)
-            if #starting > 0 then basis, points = "starting", starting end
-        end
-        v.basis = basis
-        if not pending then v.autoBasis = nil end
+    local points,pending
+    if v.manualBasis then
+        points,pending=A.PriceHistory(key,v.seconds,v.basis,v.includePartial,v.chartRows)
+    else
+        points,pending,v.basis=A.ChartHistory(key,v.seconds,v.preferredBasis,v.includePartial,v.chartRows)
     end
+    pending=pending or keyPending or false
+    v.chartKeyPending,v.chartMarketRevision=keyPending,A.marketEstimateRevision
+    v.autoBasis=pending and not v.preferredBasis and not v.manualBasis
     v.chartToken, v.chartPending, v.chartIndex = token, pending, A.archiveIndex
     v.chartRefs, v.chartLatest, v.chartRecords = A.ItemHistoryProgress(token)
     local hourly=v.seconds==86400
@@ -1481,9 +1512,9 @@ function A.RenderHistoryChart()
     local empty = ""
     if not broker and n == 0 then
         empty = pending and "Preparing this item's price history..." or "No priced observations in this view."
-        if not automatic then
+        if v.manualBasis or v.preferredBasis then
             local other = v.basis == "unit" and "starting" or "unit"
-            local alternatives = A.PriceHistory(v.item.key, v.seconds, other, v.includePartial, v.chartRows)
+            local alternatives = A.PriceHistory(key, v.seconds, other, v.includePartial, v.chartRows)
             for _, p in ipairs(alternatives) do
                 if priced(p) then
                     local hint = other == "starting" and "Choose Catalogue starting to see saved starting prices."
@@ -1566,7 +1597,7 @@ function A.ShowPriceHistory(row, de)
     v.item = {key = M.CopyKey(row.key), name = row.name or (row.item and row.item.name), link = row.link or (row.item and row.item.link) or (row.recipe and row.recipe.link)}
     local preferred=A.ViewChoice("historyBasis")
     v.offset,v.basis=0,preferred or "unit";v.includePartial=A.ViewChoice("historyPartial",true)
-    v.autoBasis = not preferred
+    v.preferredBasis,v.manualBasis=preferred,nil
     v.de:SetShown(de == true); showHistoryBody("item"); A.RenderHistoryChart()
 end
 function A.LayoutHistoryRows()
@@ -1640,8 +1671,11 @@ function A.BuildHistoryUI(f)
         end
     end)
     v.basisButton = historyButton(p, "Unit asks", 270, -65, 165, function()
-        A.ChoiceMenu(v,v.basisButton,{{text="Unit asks",value="unit"},{text="Catalogue starting",value="starting"}},v.basis,function(value)
-            v.autoBasis=nil;v.basis=value;A.SaveViewChoice("historyBasis",value);v.offset=0;A.RenderHistoryChart()
+        A.ChoiceMenu(v,v.basisButton,{{text="Automatic",value="auto"},{text="Unit asks",value="unit"},{text="Catalogue starting",value="starting"}},v.preferredBasis or "auto",function(value)
+            v.manualBasis=value~="auto"
+            v.preferredBasis=v.manualBasis and value or nil
+            v.basis=v.preferredBasis or "unit"
+            A.SaveViewChoice("historyBasis",v.preferredBasis);v.offset=0;A.RenderHistoryChart()
         end,"ForeverHistoryChoices")
     end)
     A.MarkDropdown(v.basisButton)

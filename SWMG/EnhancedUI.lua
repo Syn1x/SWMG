@@ -113,19 +113,27 @@ local function miniChart(parent, x, y, width, height)
     return plot
 end
 function A.DrawMiniHistory(plot, key)
+    local resolving
+    if key then key,resolving=A.ChartHistoryKey(key) end
     local signature = key and (A.Key(key) .. ":" .. A.PriceRevision() .. ":" .. math.floor(time() / 60)) or "none"
     local refs, latest
     if key and A.archiveIndex and not A.archiveIndex.ready then refs, latest = A.ItemHistoryProgress(A.Key(key)) end
     if plot.signature == signature and plot.historyRefs == refs and plot.historyLatest == latest then return end
     plot.signature, plot.historyRefs, plot.historyLatest = signature, refs, latest
+    if plot.basis then plot.basis:SetText("") end
     for _, line in ipairs(plot.lines) do line:Hide() end
     plot.dot:Hide(); plot.low:SetText(""); plot.high:SetText("")
     if not key or key.itemID == 0 then plot.message:SetText(""); return end
-    local observations, pending = A.PriceHistory(key, 30 * 86400, "unit", true)
+    local observations, pending, basis = A.ChartHistory(key, 30 * 86400, nil, true)
     local points=A.ChartPrices(observations,86400)
     local lo, hi
     for _, p in ipairs(points) do if p.price and p.price > 0 then lo = math.min(lo or p.price, p.price); hi = math.max(hi or p.price, p.price) end end
-    if not lo then plot.message:SetText(pending and "Checking saved unit prices..." or "No verified unit-price history yet\nFull history also shows catalogue prices"); return end
+    if not lo then plot.message:SetText((pending or resolving) and "Checking saved prices..." or "No prices in the last 30 days"); return end
+    if not plot.basis then
+        plot.basis=label(plot,"",4,-plot.height+3,plot.width-8,16)
+        A.TextRole(plot.basis,"muted")
+    end
+    plot.basis:SetText(basis=="starting" and "Starting asks" or "Unit asks")
     plot.message:SetText(""); plot.low:SetText(A.ValueText(axis(lo),"value",lo)); plot.high:SetText(A.ValueText(axis(hi),"value",hi))
     local first, last = points[1].at, points[#points].at
     local span, range = math.max(1, last - first), math.max(1, hi - lo)
@@ -641,6 +649,7 @@ local headerFields = {
     Materials = {"name", "quantity", "price", "cap", "hasPrice"},
     Shopping = {"name", "quantity", "shoppingBuyout", "maximum", "seen"},
     ShoppingCatalogue = {"name", "quantity", "shoppingBid", "shoppingBuyout", "seen"},
+    ShoppingOffline = {"name", "quantity", "shoppingBid", "shoppingBuyout", "seen", "price"},
     ShoppingOffers = {"name", "quantity", "price", "total", "seen"},
     ShoppingGear = {"name", "quantity", "price", "seller", "gearStatus"},
     Selling = {"name", "quantity", "price", "seen", "priceSource"},
@@ -674,6 +683,7 @@ function A.TableHeaderSort(f)
         if M.view == "offers" then
             local groups=M.result and M.result.priceGroups
             view=groups and groups.gear and "ShoppingGear" or "ShoppingOffers"
+        elseif f.tableColumns and f.tableColumns==f.offlineColumns then view="ShoppingOffline"
         elseif M.view == "savedCatalogue" or M.view=="catalogue" then view = "ShoppingCatalogue" end
     elseif view == "Deals" and A.DealMode() == "Vendor bargains" then
         view = "VendorBargains"
@@ -754,7 +764,10 @@ function A.BuildEnhancedUI(f, columns)
         local index = i
         local heading = CreateFrame("Button", nil, f.tablePanel); f.headerButtons[i]=heading; heading:SetPoint("TOPLEFT", 24 + col[1], -164); heading:SetSize(col[2], 31)
         if index==6 then
-            A.HelpTip(heading,function() return f.tab=="My Auctions" and "Items ahead" or "Recorded" end,function()
+            A.HelpTip(heading,function() return f.tab=="Shopping" and "Saved ask" or f.tab=="My Auctions" and "Items ahead" or "Recorded" end,function()
+                if f.tab=="Shopping" then
+                    return "Starting asks come from scans and can reflect a bid or a whole stack. Unit asks come from detailed checks. Visit the auction house to confirm current buyouts."
+                end
                 if f.tab=="My Auctions" then
                     return "Estimated competing units at or below your unit price, assuming you posted first at that price. Your own stock is excluded. Hover a row for cheaper and same-price counts. Check undercuts updates the estimate. Counts older than two minutes are dimmed."
                 end

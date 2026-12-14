@@ -257,7 +257,7 @@ function S:BrowseEvent()
     for i = first, #results do
         local row = results[i]
         local key = A.Market.CopyKey(row.itemKey)
-        local saved = {key = key, link = row.appearanceLink, name = A.CachedItemName(key, row.appearanceLink),
+        local saved = {key = key, link = row.appearanceLink, name = A.CachedItemName(key, row.appearanceLink, row.itemName or row.name),
             quantity = row.totalQuantity, browsePrice = row.minPrice, seen = observedAt, checked = false}
         run.catalogue[i] = saved
         if complete and not summary then run.marketByKey[A.Key(key)] = saved end

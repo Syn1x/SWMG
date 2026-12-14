@@ -184,14 +184,98 @@ test('undercut posts the chosen commodity quantity with integer unit price',func
     local sent=last('postCommodity');eq(sent.args[2],1);eq(sent.args[3],7);eq(sent.args[4],1224)
     eq(M.pending.price,1224)
 end)
-test('undercut performs one targeted check and never posts from the search callback',function()
+test('Selling matches a sole lowest gear listing after one check and never posts from the search callback',function()
     local f,row,id=selling()
     T.scan.listings(id,{T.itemOffer(5,100,1,true),T.itemOffer(6,2500,1),T.itemOffer(7,3000,1)},false,true)
     f.undercutPost.scripts.OnClick();check(M:Busy());check(not M.pending)
     T.tick();T.event('ITEM_SEARCH_RESULTS_UPDATED',row.key)
     check(not M:Busy());check(not M.pending);eq(calls('postItem'),0);eq(M.sellResult.competitor,2500)
-    eq(f.undercutPost:GetText(),'Undercut & post')
-    f.undercutPost.scripts.OnClick();eq(M.pending.price,2490);eq(calls('postItem'),1)
+    eq(f.undercutPost:GetText(),'Match & post');eq(A.UndercutPrice(row),100)
+    f.undercutPost.scripts.OnClick();eq(M.pending.price,100);eq(calls('postItem'),1)
+    eq(last('postItem').args[5],100);eq(calls('search'),1)
+end)
+test('Selling undercuts split and grouped ties at the lowest price regardless of row order',function()
+    local own={unitPrice=10000,quantity=4,containsOwnerItem=true,numOwnerItems=4}
+    local rival={unitPrice=10000,quantity=2}
+    local higher={unitPrice=10010,quantity=5}
+    for _,list in ipairs({
+        {own,rival,higher},{rival,higher,own},
+        {{unitPrice=10000,quantity=6,containsOwnerItem=true,numOwnerItems=4},higher},
+        {{unitPrice=10000,quantity=6,containsOwnerItem=true,totalNumberOfOwners=2},higher},
+        {{unitPrice=10000,quantity=6,containsOwnerItem=true,owners={'player','rival'}},higher}
+    }) do
+        local f,row,id=selling(true)
+        T.scan.listings(id,list,true,true);checkLive(row)
+        eq(A.UndercutPrice(row),9990);eq(M.sellResult.competitor,10000)
+        check(f.sellNote:GetText():find('Tied lowest',1,true))
+        f.undercutPost.scripts.OnClick();eq(last('postCommodity').args[4],9990)
+        eq(calls('search'),1);eq(calls('postCommodity'),1)
+    end
+end)
+test('Selling labels a missing seller split and avoids an unverified self-undercut',function()
+    local f,row,id=selling(true)
+    T.scan.listings(id,{{unitPrice=5000,quantity=3,containsOwnerItem=true}},true,true)
+    checkLive(row)
+    check(f.sellNote:GetText():find('Owners unclear',1,true))
+    eq(f.undercutPost:GetText(),'Match & post')
+    f.undercutPost.scripts.OnClick();eq(last('postCommodity').args[4],5000)
+end)
+test('Selling counts active owned units for a merged tier without double counting sold or cancelled auctions',function()
+    local f,row,id=selling(true)
+    local api=C_AuctionHouse
+    local n,info,full=api.GetNumOwnedAuctions,api.GetOwnedAuctionInfo,api.HasFullOwnedAuctionResults
+    local function owned(auction,qty,status)
+        return {auctionID=auction,itemKey=row.key,buyoutAmount=2000,quantity=qty,status=status or 0}
+    end
+    local auctions={owned(91,2),owned(92,3),owned(91,1,1),owned(93,1),owned(94,1)}
+    auctions[5].timeLeftSeconds=0
+    M:RemoveCancelledAuction(93)
+    api.GetNumOwnedAuctions=function()return #auctions end
+    api.GetOwnedAuctionInfo=function(i)return auctions[i] end
+    api.HasFullOwnedAuctionResults=function()return true end
+    local ok,err=pcall(function()
+        local offer={unitPrice=2000,quantity=5,containsOwnerItem=true}
+        T.scan.listings(id,{offer},true,true);checkLive(row)
+        eq(A.UndercutPrice(row),2000);eq(f.undercutPost:GetText(),'Match & post')
+        offer.quantity=6
+        f.undercutPost.scripts.OnClick();eq(calls('postCommodity'),0);finishChecks()
+        eq(A.UndercutPrice(row),1990);eq(f.undercutPost:GetText(),'Undercut & post')
+        offer.quantity=5
+        f.undercutPost.scripts.OnClick();eq(calls('postCommodity'),0);finishChecks()
+        eq(A.UndercutPrice(row),2000)
+        f.undercutPost.scripts.OnClick();eq(last('postCommodity').args[4],2000)
+        eq(calls('search'),3)
+    end)
+    api.GetNumOwnedAuctions,api.GetOwnedAuctionInfo,api.HasFullOwnedAuctionResults=n,info,full
+    check(ok,err)
+end)
+test('Selling undercuts grouped gear with another seller and respects minimums without making own auctions buyable',function()
+    local f,row,id=selling(false)
+    local bucket={auctionID=21,buyoutAmount=5000,quantity=2,containsOwnerItem=true,totalNumberOfOwners=2}
+    T.scan.listings(id,{bucket,T.itemOffer(24,5010,1)},false,true)
+    f.sellFloor:SetCopper(5000);checkLive(row);check(not A.UndercutPrice(row))
+    f.sellFloor:SetCopper(0);f.sellUndercut:SetCopper(17);checkLive(row)
+    eq(A.UndercutPrice(row),4983);eq(M.sellResult.rows[1].available,0)
+    eq(A.FeatureState().depth[A.Key(row.key)].levels[1].price,5010)
+    f.undercutPost.scripts.OnClick();eq(last('postItem').args[5],4983)
+end)
+test('Selling matches own auctions only when alone and undercuts a lower competitor',function()
+    local f,row,id=selling(true)
+    local own={unitPrice=2000,quantity=4,numOwnerItems=4}
+    T.scan.listings(id,{own,{unitPrice=2210,quantity=3}},true,true)
+    checkLive(row);eq(A.UndercutPrice(row),2000)
+    T.scan.listings(id,{own,{unitPrice=1950,quantity=1}},true,true)
+    f.undercutPost.scripts.OnClick();eq(calls('postCommodity'),0);finishChecks()
+    eq(A.UndercutPrice(row),1940)
+    f.undercutPost.scripts.OnClick();eq(last('postCommodity').args[4],1940)
+end)
+test('Selling still warns about a large gap for a hidden tied rival',function()
+    local f,row,id=selling(true)
+    T.scan.listings(id,{{unitPrice=1000,quantity=2,containsOwnerItem=true,totalNumberOfOwners=2},
+        {unitPrice=5000,quantity=25}},true,true)
+    checkAndPost(f);eq(M.pending.state,'priceGapWarning');eq(calls('postCommodity'),0)
+    eq(T.plain(f.review.lowest:GetText()),A.PlainMoney(1000))
+    f.review.confirm.scripts.OnClick();eq(last('postCommodity').args[4],990)
 end)
 test('same-second gear and commodity previews never authorize an undercut',function()
     for _,commodity in ipairs({false,true})do
@@ -236,13 +320,13 @@ test('both selling checks use the same fresh potion listings and post at 30g les
         end
         api.SendSearchQuery=function(key,sorts,split)
             requested[#requested+1]={key=key,sorts=sorts,split=split}
-            T.scan.listings(id,{{unitPrice=310010,quantity=5},{unitPrice=290000,quantity=3,numOwnerItems=3},
+            T.scan.listings(id,{{unitPrice=310010,quantity=5},{unitPrice=300000,quantity=3,numOwnerItems=3},
                 {unitPrice=300000,quantity=6,numOwnerItems=2,containsOwnerItem=true}},true,true)
         end
         f.sellQty:SetText("2")
         checkLive(row)
         local preview=T.plain(f.sellNote:GetText())
-        check(preview:find("Lowest rival: "..A.PlainMoney(300000),1,true),preview)
+        check(preview:find("Tied lowest: "..A.PlainMoney(300000),1,true),preview)
         check(preview:find("Undercut: "..A.PlainMoney(299990),1,true),preview)
         check(preview:find("Total: "..A.PlainMoney(599980),1,true),preview)
         f.undercutPost.scripts.OnClick()
@@ -503,6 +587,59 @@ local function withSellStock(initial, fn)
     C_AuctionHouse.GetAvailablePostCount=original;check(ok,why)
 end
 
+local function clickOneOnly(f,checked)
+    local box=f.sellOneOnly
+    local get,set=box.GetChecked,box.SetChecked
+    local shown
+    box.GetChecked=function()return checked end
+    box.SetChecked=function(_,v)shown=v end
+    box.scripts.OnClick(box)
+    box.GetChecked,box.SetChecked=get,set
+    eq(shown,A.SellOneOnly())
+end
+
+test('One only is saved per character, locks the field through bag updates and restores max on untick',function()
+    withSellStock(14,function(f,row,count)
+        check(not A.SellOneOnly() and f.sellQty.enabled);eq(f.sellQty:GetText(),'14')
+        eq(f.sellOneOnly.caption:GetText(),'One only')
+        f.sellPrice:SetCopper(1800);f.sellFloor:SetCopper(1250)
+        A.SetSellQuantity(4,false);clickOneOnly(f,true)
+        eq(f.sellQty:GetText(),'1');check(not f.sellQty.enabled)
+        count(21,true);eq(f.sellQty:GetText(),'1');eq(f.selected.quantity,21)
+        A.OpenSuite('Settings');A.OpenSuite('Selling')
+        check(A.SellOneOnly());eq(f.sellQty:GetText(),'1')
+        eq(f.sellPrice:GetCopper(),1800);eq(f.sellFloor:GetCopper(),1250)
+        local old=M.scope
+        A.db.features=A.DecodeSavedData(A.EncodeSavedData(A.db.features))
+        M.scope='1/Other/Alliance/Player-alt';check(not A.SellOneOnly())
+        M.scope=old;check(A.SellOneOnly())
+        A.SelectItemRow(f.selected);eq(f.sellQty:GetText(),'1')
+        clickOneOnly(f,false);eq(f.sellQty:GetText(),'21');check(f.sellQty.enabled)
+        count(26,true);eq(f.sellQty:GetText(),'26')
+        A.SetSellQuantity(8,false);A.RefreshSuite();eq(f.sellQty:GetText(),'8')
+        eq(calls('postCommodity'),0);eq(calls('search'),0)
+    end)
+end)
+
+test('One only keeps manual and undercut posts at one and rejects stale larger requests',function()
+    withSellStock(25,function(f,row,count)
+        checkLive(row,3100);check(A.UndercutPrice(row))
+        clickOneOnly(f,true);check(not A.UndercutPrice(row))
+        check(not M:ValidatePost(row,25,3000,1))
+        f.sellQty:SetText('25');f.sellQty.scripts.OnTextChanged(f.sellQty,true)
+        eq(f.sellQty:GetText(),'1');f.sellPrice:SetCopper(3000)
+        f.post.scripts.OnClick();eq(last('postCommodity').args[3],1);eq(M.pending.quantity,1)
+        clickOneOnly(f,false);check(A.SellOneOnly())
+        T.event('AUCTION_HOUSE_AUCTION_CREATED',934);count(24,true)
+        eq(f.sellQty:GetText(),'1');eq(f.selected.quantity,24)
+        checkAndPost(f);eq(last('postCommodity').args[3],1);eq(M.pending.quantity,1)
+        T.event('AUCTION_HOUSE_AUCTION_CREATED',935);count(23,true)
+        clickOneOnly(f,false);eq(f.sellQty:GetText(),'23')
+        checkAndPost(f);eq(last('postCommodity').args[3],23);eq(calls('postCommodity'),3)
+        M:ClearTrade()
+    end)
+end)
+
 test('selling selection fills five available items instead of a saved posting quantity of two',function()
     withSellStock(5,function(f,row)
         check(A.SaveSellProfile(row,2,19990,100,2))
@@ -747,6 +884,26 @@ test('multi-selection failures retain the current item and cannot skip or submit
         T.tick(1);eq(calls('postItem'),1)
         checkAndPost(f);eq(M.pending.row.itemID,rows[1].itemID);eq(calls('postItem'),2)
         M:ClearTrade()
+    end)
+end)
+
+test('One only posts one copy per marked item and clears saved quantity drafts without losing prices',function()
+    local bags={[0]={[1]=bagItem(101),[2]=bagItem(101),[3]=bagItem(10940,12),[4]=bagItem(10940,8)}}
+    withSellingBags(bags,function(f)
+        local rows=chooseRows(f);local gear,cloth
+        for _,r in ipairs(rows)do if r.commodity then cloth=r else gear=r end end
+        A.SelectItemRow(cloth);A.SetSellQuantity(7,false);f.sellPrice:SetCopper(1575)
+        A.SelectItemRow(gear);clickOneOnly(f,true);A.SelectItemRow(cloth)
+        eq(f.sellQty:GetText(),'1');eq(f.sellPrice:GetCopper(),1575)
+        clickOneOnly(f,false);A.SelectItemRow(gear);A.SelectItemRow(cloth)
+        eq(f.sellQty:GetText(),'20');eq(f.sellPrice:GetCopper(),1575)
+        clickOneOnly(f,true);A.SelectItemRow(gear);checkedEmpty(gear)
+        f.sellPrice:SetCopper(1990);f.post.scripts.OnClick()
+        eq(last('postItem').args[3],1);T.event('AUCTION_HOUSE_AUCTION_CREATED',936)
+        eq(f.selected.itemID,10940);eq(f.sellQty:GetText(),'1');eq(#A.SellSelection().entries,1)
+        checkedEmpty(f.selected);f.post.scripts.OnClick();eq(last('postCommodity').args[3],1)
+        T.event('AUCTION_HOUSE_AUCTION_CREATED',937)
+        eq(#A.SellSelection().entries,0);eq(calls('postItem'),1);eq(calls('postCommodity'),1)
     end)
 end)
 
@@ -1030,7 +1187,7 @@ end)
 
 test("gear undercut compares full stack unit asks and approves only the displayed posting once",function()
     local f,row=selling(false)
-    checkSellingOffers(row,{T.itemOffer(41,120,1,true),T.itemOffer(42,10000,2),
+    checkSellingOffers(row,{T.itemOffer(41,5000,1,true),T.itemOffer(42,10000,2),
         T.itemOffer(43,40000,2),T.itemOffer(44,20000,1)})
     checkAndPost(f)
     eq(M.pending.state,"priceGapWarning");eq(M.pending.price,4990)

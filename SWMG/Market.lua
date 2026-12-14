@@ -553,6 +553,7 @@ function M:ReadListingBook(key,commodity,name,count,trackPosition,nativeRows)
                 own = own, ownerQuantity = r.numOwnerItems, ownerItem = r.containsOwnerItem or (r.owners and r.owners[1] == "player"),
                 commodity = commodity, seen = result.seen, serial = result.serial}
             if own then
+                row.multipleOwners=(r.totalNumberOfOwners or 0)>1 or (r.owners and #r.owners>1)
                 row.singleOwner=(not r.owners or #r.owners<=1) and (r.totalNumberOfOwners==1
                     or not r.totalNumberOfOwners and not commodity and not listed)
             end
@@ -593,7 +594,8 @@ function M:SearchEvent(commodity, keyOrID)
     if self:More(count, full, commodity and "RequestMoreCommoditySearchResults" or "RequestMoreItemSearchResults", commodity and id or key) then return end
     local result=self:ReadListingBook(key,commodity,job.name,count,job.trackPosition)
     if not result then self:Fail("A listing disappeared during the query");return end
-    if A.RememberDepth then A.RememberDepth(result) end
+    if job.liveSell then self:RememberSellingDepth(result)
+    elseif A.RememberDepth then A.RememberDepth(result) end
     local quantity=result.listedBuyoutUnits
     local observation
     if self.sequence and self.sequence.listRefresh then observation={basis="unit",source="List refresh",commodity=commodity} end
@@ -1052,10 +1054,13 @@ function M:SellSearch(row, callback, keepPrice)
     self:Search(row.key, function(result, reason)
         self.sellResult = result
         if result then
-            row.price = result.competitor or result.minimum
+            row.price = result.minimum
             row.livePriceAt,row.savedEstimate=result.seen,false
             if not keepPrice and A.SetSellPrice and (not A.suite or (A.suite.selected == row and A.suite.sellPrice:Signature() == draftPrice)) then A.SetSellPrice(row.price) end
-            self:Status(result.competitor and ("Lowest other-seller unit ask: " .. A.MoneyText(result.competitor)) or "No competing buyout found. Enter your own unit price.")
+            if result.unknownSplit then self:Status("Seller counts unavailable. Matching your price of "..A.MoneyText(result.minimum)..".")
+            elseif result.matchOwn then self:Status("Only yours at the lowest price. Matching "..A.MoneyText(result.minimum)..".")
+            elseif result.tiedLowest then self:Status("Tied lowest at "..A.MoneyText(result.minimum)..". Your undercut applies.")
+            else self:Status(result.competitor and ("Lowest other-seller unit ask: " .. A.MoneyText(result.competitor)) or "No competing buyout found. Enter your own unit price.") end
         else self:Status(reason) end
         if callback then callback(result, reason) end
     end, false, true, false, {liveSell=true})

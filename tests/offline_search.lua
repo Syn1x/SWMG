@@ -24,6 +24,32 @@ local function unknowns(count)
     A.nameCache={};return record
 end
 
+test('offline Shopping opens catalogue-only history in place and preserves detailed price levels',function()
+    reset();A.ahOpen=true;A.OpenSuite('Shopping');A.ahOpen=false
+    local k=T.key(101);k.itemLevel=31
+    T.archivePrice(nil,{key=k,checked=false,browsePrice=3788,method='summary',quantity=66})
+    search('vest')
+    local rows=M.rows;local row=rows[1];eq(#rows,1)
+    A.RefreshSuite()
+    local f=A.suite
+    eq(T.plain(f.headers[6]:GetText()),'Saved ask');eq(f.headerButtons[6].sortField,'price')
+    check(f.headerButtons[6]:IsShown() and f.rows[1].cells[6]:IsShown())
+    eq(T.plain(f.rows[1].cells[6]:GetText()),T.plain(A.UnitAskText(3788)))
+    eq(T.plain(f.rows[1].cells[5]:GetText()),'Starting ask')
+    eq(row.shoppingBuyout,nil)
+    f.headerButtons[6].scripts.OnClick();eq(A.ShoppingSortOrder(A.FeatureState().sorts.Shopping).field,'price')
+    A.SaveViewChoice('historyBasis','unit')
+    A.SelectItemRow(row,true)
+    local v=A.suite.itemView
+    check(v:IsShown());eq(v.basis,'starting');eq(v.points[1].price,3788)
+    eq(A.ViewChoice('historyBasis'),'unit')
+    v.back.scripts.OnClick();eq(M.view,'savedCatalogue');eq(M.rows,rows);eq(A.suite.selected,row)
+    A.RememberDepth({key=k,commodity=true,seen=time(),rows={{price=3800,quantity=5,available=5}}})
+    A.SelectItemRow(row,true);eq(M.view,'offers');eq(M.result.rows[1].quantity,5);check(not v:IsShown())
+    check(not f.headerButtons[6]:IsShown() and not f.rows[1].cells[6]:IsShown())
+    eq(#T.calls(),0);A.SaveViewChoice('historyBasis',nil)
+end)
+
 test('offline search includes retained older variants without implying current stock or replacing current estimates',function()
     reset();local oldAt=time()-45*86400
     T.archivePrice(500,{at=oldAt});T.archivePrice(900,{key=T.key(102)})

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.361
+
+- Added **One only** beside Quantity in Selling. It remembers your choice per character and limits both manual and undercut posts to one copy per selected item. Unchecking it restores the maximum available quantity.
+
+## 0.9.360
+
+- Offline Shopping shows a sortable Saved ask column and opens scan history when detailed price levels are unavailable.
+- Charts can find uniquely matching auction variants for recipes and items without a level. Automatic chart selection shows the series with more price history and keeps catalogue prices separate from verified unit prices.
+- Retained more item names for offline searches and enabled saved price history from profession sales away from the auction house.
+
+## 0.9.359
+
+- Selling now undercuts a tied lowest price, including when the AH groups several sellers together. If only your auctions are lowest, **Match & post** keeps your price.
+- The posting click checks for a new tie or a departed rival before submitting. Your undercut amount, minimum price and price gap warning still apply.
+
 ## 0.9.358
 
 - Selling defaults to 2 hours and remembers your character's duration. Selecting an item no longer restores the duration from an old auction. Saved prices and minimums stay intact.

@@ -68,6 +68,7 @@ local viewChoices={
     salesView={[true]=true,[false]=true},historyBasis={unit=true,starting=true},historyPartial={[true]=true,[false]=true},
     pnlMode={profit=true,cash=true},pnlChartStyle={daily=true,cumulative=true},pnlScope=reportScope,accountScope=reportScope,
     cancelMode={both=true,undercut=true,tied=true,selected=true},
+    sellOneOnly={[true]=true,[false]=true},
     accountingScope=reportScope,accountingDays={[1]=true,[7]=true,[30]=true,[90]=true},
     savedList=shortName,savedSearch=shortName,savedProfile=shortName,duration={[1]=true,[2]=true,[3]=true},
     dealMode={["Vendor bargains"]=true,["Saved searches"]=true},

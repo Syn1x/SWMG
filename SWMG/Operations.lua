@@ -19,19 +19,38 @@ function A.SaveSellProfile(row, quantity, price, floor, duration, fromPost)
     profiles[key] = {quantity = quantity, price = price, floor = floor, duration = duration, fixedDuration = fixed}
     return true
 end
--- Ordinary selection follows available stock until the player edits the quantity.
+function A.SellOneOnly()
+    return A.ViewChoice("sellOneOnly",false)
+end
+local function defaultQuantity(row)
+    return row and row.commodity and not A.SellOneOnly() and row.quantity or 1
+end
+-- Automatic quantities track bag changes. One only also overrides manual drafts.
 function A.SetSellQuantity(quantity, automatic)
+    if A.SellOneOnly() then quantity,automatic=1,true end
     local f=A.suite;local row=f.selected;local text=tostring(quantity)
     f.sellAutoQuantity=automatic and row and {key=A.Key(row.key),group=row.sellGroup,bag=row.bag,slot=row.slot,text=text} or nil
     f.sellQty:SetText(text)
 end
+function A.SetSellOneOnly(enabled)
+    local f=A.suite
+    if not f or f.tab~="Selling" or M.pending or M:Busy() or A.Scanner:Busy() then return end
+    if not A.SaveViewChoice("sellOneOnly",enabled) then return end
+    -- Retain prices and floors, but discard quantities from the previous mode.
+    for _,entry in ipairs(A.SellSelection().entries) do
+        if entry.draft then entry.draft.quantity=nil end
+    end
+    f.undercutCheck=nil
+    f.sellQty:ClearFocus()
+    A.SetSellQuantity(defaultQuantity(f.selected),true)
+end
 function A.SyncSellQuantity(row, clamp)
     local f=A.suite;if not row or not f or not f.sellQty then return end
     local auto=f.sellAutoQuantity;local text=f.sellQty:GetText()
-    local quantity=row.commodity and row.quantity or 1
+    local quantity=defaultQuantity(row)
     local same=auto and (auto.group and auto.group==row.sellGroup
         or not auto.group and not row.sellGroup and auto.bag==row.bag and auto.slot==row.slot)
-    if same and auto.key==A.Key(row.key) and auto.text==text then
+    if A.SellOneOnly() or same and auto.key==A.Key(row.key) and auto.text==text then
         if text~=tostring(quantity) then A.SetSellQuantity(quantity,true) end
     else
         f.sellAutoQuantity=nil
@@ -51,7 +70,7 @@ function A.UpdateSavedSellPrice(row)
 end
 function A.ApplySellProfile(row)
     local f, profile = A.suite, A.SellProfile(row.key)
-    A.SetSellQuantity(row.commodity and row.quantity or 1,true)
+    A.SetSellQuantity(defaultQuantity(row),true)
     f.waitingSellPrice=nil
     f.sellPrice:SetCopper(profile.price)
     if f.sellFloor then f.sellFloor:SetCopper(profile.floor or 0) end
@@ -251,6 +270,7 @@ function A.ShoppingSortOrder(order)
         return unitFirst
     end
     if field=="shoppingBuyout" then return order end
+    if M.view=="savedCatalogue" and not A.ahOpen and field=="price" then return order end
     local catalogue=M.view=="savedCatalogue" or M.view=="catalogue"
     if catalogue and field=="shoppingBid" or not catalogue and field=="maximum" then return order end
     -- Migrate the old catalogue price sort without changing its direction.

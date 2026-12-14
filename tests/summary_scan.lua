@@ -30,6 +30,33 @@ test('market-only paginates a cold 6000-item catalogue without bulk or detailed 
     C_Item.RequestLoadItemDataByID=old;assert(ok,err)
 end)
 
+test('scan labels and starting asks survive save and reload for every cold catalogue entry',function()
+    reset()
+    local rows={}
+    for i=1,400 do
+        local r=row(40000+i,120+i,30)
+        r.itemKey.itemLevel=10+i%50
+        r.itemName='Uncached sample '..i
+        rows[i]=r
+    end
+    F.start(rows,'summary');drain()
+    local requests=#T.calls()
+    A.db=A.DecodeSavedData(A.EncodeSavedData(A.db))
+    A.ahOpen=false;A.archiveIndex=nil;A.savedMarketIndex=nil;A.nameCache={}
+    A.marketSnapshot=nil;A.snapshot=nil;A.sharedArchive=nil
+    local function work()return true end
+    A.SavedMarketWork(work);A.HistoryWork(work)
+    local names=A.SavedHistoryNames()
+    for i,r in ipairs(rows)do
+        local token=A.Key(r.itemKey)
+        eq(names[token],r.itemName);eq(A.savedMarketIndex.byKey[token].quantity,30)
+        local points,pending,basis=A.ChartHistory(r.itemKey)
+        check(not pending);eq(basis,'starting');eq(#points,1);eq(points[1].price,120+i)
+        eq(#A.PriceHistory(r.itemKey,nil,'unit'),0)
+    end
+    eq(#T.calls(),requests)
+end)
+
 test('market-only history preserves starting-price basis and cannot fabricate unit or DE values',function()
     reset();F.start({row(10940,500,50),row(101,2000,3)},'summary');drain()
     local starting=A.PriceHistory(T.key(10940),A.HISTORY_SECONDS,'starting',true)

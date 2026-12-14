@@ -139,7 +139,12 @@ test('chart dropdown choices persist when opening another item and keep automati
     reset();T.archivePrice(1000);A.OpenSuite('History');A.ShowPriceHistory({key=T.key(101),name='Item'})
     local v=A.suite.itemView;v.basisButton.scripts.OnClick();choose('Catalogue starting');v.partialButton.scripts.OnClick();choose('Complete scans only')
     v.back.scripts.OnClick();A.ShowPriceHistory({key=T.key(201),name='Material'})
-    eq(v.basis,'starting');eq(v.includePartial,false);check(not v.autoBasis)
+    -- This material has only a detailed price. Show it without overwriting
+    -- the user's choice for the next item that has catalogue prices.
+    eq(v.basis,'unit');eq(v.points[1].price,100);eq(v.includePartial,false);check(not v.autoBasis)
+    eq(A.ViewChoice('historyBasis'),'starting')
+    T.archivePrice(900,{key=T.key(201),checked=false,browsePrice=903,method='summary'})
+    A.ShowPriceHistory({key=T.key(201),name='Material'});eq(v.basis,'starting');eq(v.points[1].price,903)
     A.SaveViewChoice('historyBasis',nil);A.ShowPriceHistory({key=T.key(101),name='Item'});eq(v.basis,'unit')
 end)
 
