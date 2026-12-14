@@ -25,18 +25,19 @@ local function craft()
 end
 local function enterShopping(row)
     A.VisitShopping();M:OpenListings(row);check(M:CanBackToShopping())
+    eq(#T.calls(),1);eq(T.calls()[1].name,'search')
 end
 
 test('contextual Back returns to Crafting with its selected recipe and quantity',function()
     reset();local f=craft();local row=f.selected;f.craftCount:SetText('7')
     enterShopping(row);eq(f.tab,'Shopping');check(M.shoppingOrigin)
     check(M:BackToShopping());drain();eq(f.tab,'Crafting');eq(f.selected.recipe.id,row.recipe.id)
-    eq(f.craftCount:GetText(),'7');eq(#T.calls(),0);check(not M.pending);check(not M.shoppingOrigin)
+    eq(f.craftCount:GetText(),'7');eq(#T.calls(),1);check(not M.pending);check(not M.shoppingOrigin)
 end)
 test('direct Shopping navigation discards an old context without sending trades',function()
     reset();local f=craft();local row=f.selected
     enterShopping(row);M:Stop('test');A.OpenSuite('Home');A.OpenSuite('Shopping')
-    check(not M.shoppingOrigin);check(M:BackToShopping());eq(f.tab,'Shopping');eq(#T.calls(),0)
+    check(not M.shoppingOrigin);check(M:BackToShopping());eq(f.tab,'Shopping');eq(#T.calls(),1)
 end)
 test('page restoration rebinds current auction rows and drops removed auctions',function()
     reset();A.OpenSuite('My Auctions');local f=A.suite
@@ -67,7 +68,7 @@ test('DE Back restores selection after local prices have been recalculated',func
     check(A.rows[1]);A.ShowDetails(A.rows[1]);local old=A.selected
     enterShopping(old);M:Stop('test');T.advance(61)
     check(M:BackToShopping());drain();eq(A.suite.tab,'Disenchant')
-    check(A.selected,'DE selection was cleared');check(A.selected~=old,'DE selection reused stale row');eq(A.selected,A.rows[1]);eq(#T.calls(),0)
+    check(A.selected,'DE selection was cleared');check(A.selected~=old,'DE selection reused stale row');eq(A.selected,A.rows[1]);eq(#T.calls(),1)
 end)
 test('favorites filter on Crafting retains the selected favorite without a Recipes tab',function()
     reset();local f=craft();local id=f.selected.recipe.id
@@ -133,6 +134,41 @@ test('Accounting purchase filters show the matching spend and reuse sorted resul
     A.ToggleTableSort('Ledger','price');local rows=f.data;A.RefreshSuite();eq(rows,f.data)
     nav.type.scripts.OnClick();T.choose('All transactions');eq(#f.data,2);eq(f.ledgerCash,-70)
     check(A.RefreshCurrentList());drain();eq(#f.data,2);eq(#T.calls(),0)
+end)
+
+test('Sales by item marks sortable headings and follows the displayed order on click and return',function()
+    reset();record(100)
+    A.AddLedger({kind='Sale',key=T.key(102),name='Silk',quantity=4,proceeds=240,cash=240,cost=40,profit=200})
+    A.OpenSuite('Performance');drain()
+    local f=A.suite
+    local function arrows(i,up,down)
+        local button=f.headerButtons[i]
+        check(button:IsShown());eq(button.sortUp:IsShown(),up);eq(button.sortDown:IsShown(),down)
+    end
+    for i=1,5 do arrows(i,i~=4,true) end
+    eq(f.data[1].name,'Silk')
+    f.headerButtons[4].scripts.OnClick();arrows(4,true,false);eq(f.data[1].name,'Vest')
+    f.headerButtons[2].scripts.OnClick();arrows(2,true,false);arrows(4,true,true)
+    f.headerButtons[2].scripts.OnClick();arrows(2,false,true);eq(f.data[1].quantity,4)
+    A.OpenSuite('RecentTrades')
+    for i=1,6 do check(not f.headerButtons[i]:IsShown()) end
+    A.OpenSuite('Performance');drain();arrows(2,false,true);eq(f.data[1].quantity,4)
+    check(not f.headerButtons[6]:IsShown())
+end)
+
+test('Default ascending headers reverse immediately and Shopping has distinct buyout and ask sorts',function()
+    reset();A.OpenSuite('Scan');drain()
+    local f=A.suite
+    local name=f.headerButtons[1]
+    check(name.sortUp:IsShown());check(not name.sortDown:IsShown())
+    name.scripts.OnClick();check(A.FeatureState().sorts.Scan.descending);check(name.sortDown:IsShown())
+    A.OpenSuite('Shopping')
+    M.view='savedCatalogue';A.RefreshSuite();eq(f.headerButtons[3].sortField,'shoppingBid')
+    eq(T.plain(f.headers[3]:GetText()),'Bid');eq(T.plain(f.headers[4]:GetText()),'Buyout')
+    local buyout=f.headerButtons[4];eq(buyout.sortField,'shoppingBuyout')
+    check(buyout.sortUp:IsShown());check(not buyout.sortDown:IsShown())
+    buyout.scripts.OnClick();check(buyout.sortDown:IsShown())
+    M.view='saved';A.RefreshSuite();check(f.headerButtons[4]:IsShown());eq(f.headerButtons[4].sortField,'maximum')
 end)
 
 test('Sales switches between receipts and totals with the same filters',function()

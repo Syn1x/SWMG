@@ -33,12 +33,32 @@ test("auction sale alerts work outside AH with colored item links and no queries
         local ok, err = pcall(modern)
         A.Profession.Event, A.RefreshSuite = professionEvent, refresh
         check(ok, err); eq(#messages, 1)
-        check(messages[1]:find("Shadow Wizard Money Gang:", 1, true))
-        check(messages[1]:find("Sold:|r " .. item, 1, true))
-        check(messages[1]:find("|cff9a9a9a["..date("%H:%M:%S",time()).."]|r ",1,true))
+        eq(messages[1]:find("|cff8be9dfSWMG:|r |cffa8bde5["..date("%H:%M:%S",time()).."]|r |cff5fe3a1Sold:|r ",1,true),1)
+        check(messages[1]:find(item,1,true))
         check(not messages[1]:find("profit", 1, true))
         eq(#T.calls(), 0); eq(#A.FeatureState().ledger, 0)
         eq(A.uiRevision, revision); eq(A.ledgerRevision, ledger)
+    end)
+end)
+test("sale icons sit before intact links and a missing icon never suppresses chat or sound",function()
+    fixture(function(messages,sounds)
+        local icon,instant,info=C_Item.GetItemIconByID,C_Item.GetItemInfoInstant,C_Item.GetItemInfo
+        local requested
+        C_Item.GetItemIconByID=function(id)requested=id;return 456789 end
+        modern()
+        C_Item.GetItemIconByID=nil
+        C_Item.GetItemInfoInstant=function()return 101,"Armor","Cloth","INVTYPE_CHEST",987654 end
+        modern()
+        C_Item.GetItemInfoInstant=nil;C_Item.GetItemInfo=function()end
+        modern()
+        C_Item.GetItemIconByID=function()error("Icon unavailable")end
+        modern()
+        C_Item.GetItemIconByID,C_Item.GetItemInfoInstant,C_Item.GetItemInfo=icon,instant,info
+        eq(requested,101);eq(#messages,4);eq(#sounds,4);eq(#T.calls(),0)
+        check(messages[1]:find("Sold:|r |T456789:14:14",1,true))
+        check(messages[2]:find("Sold:|r |T987654:14:14",1,true))
+        for i=1,2 do check(messages[i]:find("|t "..item,1,true)) end
+        for i=3,4 do check(messages[i]:find("Sold:|r "..item,1,true)) end
     end)
 end)
 test("only server sale notices produce auction alerts", function()
@@ -235,7 +255,7 @@ test("formatted auction sales reach the chosen chat away from AH without queries
         A.SaveViewChoice('saleChatWindow',3);A.ahOpen=false
         local revision,ledger=A.uiRevision,A.ledgerRevision
         formatted();eq(#output[3],1);eq(#messages,0)
-        check(output[3][1]:find('Sold:|r '..item,1,true))
+        check(output[3][1]:gsub('|T.-|t ',''):find('Sold:|r '..item,1,true))
         local original=output[3][1]
         check(original:find('['..date('%H:%M:%S',time())..']',1,true))
         T.advance(65);eq(output[3][1],original)
@@ -280,6 +300,8 @@ test("sale-chat menu test verifies the selected destination without fabricating 
         f.saleChatWindow.scripts.OnClick();T.choose('Send test message')
         eq(#output[3],1);eq(#messages,0)
         check(output[3][1]:find('Test:',1,true));check(not output[3][1]:find('Sold:',1,true))
+        check(output[3][1]:find('|TInterface\\Icons\\INV_Potion_76:14:14',1,true))
+        check(output[3][1]:find('|cffffd166x5|r',1,true))
         check(output[3][1]:find('['..date('%H:%M:%S',time())..']',1,true))
         check(f.settingsStatus:GetText():find('Test sent to Auctions (3)',1,true))
         eq(A.ViewChoice('saleChatWindow'),3);check(A.Option('saleAlerts'))
@@ -377,7 +399,20 @@ local function portion(id,quantity,sold)
     return {auctionID=id,itemKey=T.key(101),itemLink=item,quantity=quantity,status=sold and 1 or 0,buyoutAmount=1234}
 end
 local function sold(id)T.event('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION',Enum.AuctionHouseNotification.AuctionSold,item,id)end
-local function hasQuantity(message,n)return message:find('|cffb7c2cex'..n..'|r',1,true)~=nil end
+local function hasQuantity(message,n)return message:find('|cffffd166x'..n..'|r',1,true)~=nil end
+
+test('a plain sale notice can get its icon from the matched sold portion',function()
+    quantityFixture(function(messages,output,sounds,set,flush)
+        local old=C_Item.GetItemIconByID
+        C_Item.GetItemIconByID=function(id)if id==101 then return 997733 end end
+        set({portion(42,10)});A.CaptureSaleQuantities(true)
+        set({portion(42,6),portion(42,4,true)});legacy();flush()
+        C_Item.GetItemIconByID=old
+        eq(#messages,1);eq(#sounds,1);check(hasQuantity(messages[1],4))
+        check(messages[1]:find('|T997733:14:14',1,true));check(messages[1]:find('|t Green Vest',1,true))
+        eq(#T.calls(),0)
+    end)
+end)
 
 test('quantity alert uses the new sold portion rather than the remaining or original stack',function()
     quantityFixture(function(messages,output,sounds,set,flush)
@@ -386,7 +421,7 @@ test('quantity alert uses the new sold portion rather than the remaining or orig
         set({portion(42,15),portion(42,7,true),portion(42,5,true)})
         sold(42);modern();legacy();eq(#output[3],0);flush()
         eq(#output[3],1);eq(#messages,0);eq(#sounds,1);check(hasQuantity(output[3][1],5))
-        check(output[3][1]:find(item,1,true));check(not output[3][1]:find('1234',1,true))
+        check(output[3][1]:find(item,1,true));check(not output[3][1]:gsub('|T.-|t',''):find('1234',1,true))
         eq(#T.calls(),0);eq(#A.FeatureState().ledger,0)
     end)
 end)

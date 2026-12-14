@@ -34,7 +34,7 @@ local function save(listings,at,partial)
 end
 -- Posting records preserve the exact unit ask, even if Forever returns a
 -- whole-stack buyout in one owned result and a unit buyout in another.
-local function postedUnitPrice(id, key)
+function A.PostedAuctionUnitPrice(id, key)
     local posts = A.FeatureState().posts
     local cache = M.postedPriceIndex
     if not cache or cache.source ~= posts or cache.count > #posts or posts[cache.count] ~= cache.last then
@@ -64,7 +64,7 @@ local function soldAmount(row)
     local amount=row.buyoutAmount
     if (row.bidAmount or 0)>0 and (row.bidder or not amount or amount<=0) then return row.bidAmount end
     if not amount or amount<=0 then return end
-    if (row.quantity or 0)>1 and postedUnitPrice(row.auctionID,A.Key(row.itemKey))==amount then
+    if (row.quantity or 0)>1 and A.PostedAuctionUnitPrice(row.auctionID,A.Key(row.itemKey))==amount then
         return amount*row.quantity
     end
     return amount
@@ -89,9 +89,10 @@ function P:CaptureAuctions()
                 -- Equal delivery times share a bucket. Retain only this owned
                 -- snapshot, independent of auction IDs and the sales ledger.
                 local due=r.timeLeftSeconds and now+r.timeLeftSeconds or 0
-                local bucket=pendingMail.buckets[due] or {gross=0}
+                local bucket=pendingMail.buckets[due] or {gross=0,sales={}}
                 local amount=soldAmount(r)
                 if amount then bucket.gross=bucket.gross+amount else bucket.unknown=true end
+                bucket.sales[#bucket.sales+1]={key=M.CopyKey(r.itemKey),quantity=r.quantity,gross=amount}
                 pendingMail.buckets[due]=bucket
             end
             allTimed=allTimed and r.timeLeftSeconds~=nil
@@ -104,7 +105,7 @@ function P:CaptureAuctions()
             local buyout = r.buyoutAmount
             if buyout and buyout > 0 then
                 local old = previous and previous.listings and previous.listings[r.auctionID]
-                unit = old and old.key == key and old.unitPrice or postedUnitPrice(r.auctionID,key)
+                unit = old and old.key == key and old.unitPrice or A.PostedAuctionUnitPrice(r.auctionID,key)
                 if not unit then
                     unit = r.quantity == 1 and buyout or M:OwnedUnitPrice({key=r.itemKey,total=buyout,quantity=r.quantity})
                 end
@@ -164,7 +165,7 @@ local function auctionSummary()
                     local id=tonumber(r.key:match("^(%d+):"))
                     if id then cache.counts[id]=(cache.counts[id] or 0)+r.quantity end
                     cache.expires=math.min(cache.expires,r.expires)
-                    local unit = r.unitPrice or postedUnitPrice(auctionID,r.key)
+                    local unit = r.unitPrice or A.PostedAuctionUnitPrice(auctionID,r.key)
                     if unit then
                         cache.gross=cache.gross+unit*r.quantity
                         cache.priced=cache.priced+1
@@ -217,15 +218,14 @@ end
 -- Redraws reuse the subtotal until a delivery is due or the AH supplies
 -- another complete owned list. A post or a cancellation cannot add a payout.
 local pendingCache
-function A.PendingAuctionMailText()
+local function pendingSummary()
     local s,now=snapshot(),time()
     local pending=s and s.pendingMail
     if not pending or now<pending.at or now-pending.at>=MAX_AGE then
         pendingCache=nil
-        return "Est. gold on the way  "..A.MoneyText(nil)
+        return
     end
     local live=A.ahOpen and M.liveAuctionInventory==A.db.inventory[M.scope]
-    local title=live and "Est. gold on the way" or "Last est. gold on the way"
     if not pendingCache or pendingCache.source~=pending or now>=pendingCache.expires or now<pendingCache.at then
         local gross,unknown,expires=0,false,pending.at+MAX_AGE
         for due,bucket in pairs(pending.buckets) do
@@ -240,12 +240,61 @@ function A.PendingAuctionMailText()
         end
         pendingCache={source=pending,at=now,expires=expires,gross=gross,unknown=unknown}
     end
-    if pendingCache.unknown then
-        if pendingCache.gross==0 then return title.."  "..A.MoneyText(nil),nil,true,pendingCache.expires end
+    return pendingCache,live
+end
+
+local function netMail(gross)
+    return math.floor(gross*(100-A.db.settings.cut)/100)
+end
+
+function A.PendingAuctionMailText()
+    local summary,live=pendingSummary()
+    if not summary then return "Est. gold on the way  "..A.MoneyText(nil) end
+    local title=live and "Est. gold on the way" or "Last est. gold on the way"
+    if summary.unknown then
+        if summary.gross==0 then return title.."  "..A.MoneyText(nil),nil,true,summary.expires end
         title=title.." (known)"
     end
-    local afterFee=math.floor(pendingCache.gross*(100-A.db.settings.cut)/100)
-    return title.."  "..A.MoneyText(afterFee),afterFee,pendingCache.unknown,pendingCache.expires
+    local afterFee=netMail(summary.gross)
+    return title.."  "..A.MoneyText(afterFee),afterFee,summary.unknown,summary.expires
+end
+
+-- Build the detailed view only on hover. Reuse it until a payout expires,
+-- the fee changes or the server supplies a new complete snapshot.
+function A.AuctionMailSchedule()
+    local summary,live=pendingSummary()
+    if not summary then return end
+    if summary.schedule and summary.schedule.cut==A.db.settings.cut then return summary.schedule,live end
+    local pending=summary.source
+    local schedule={rows={},cut=A.db.settings.cut,at=pending.at,unknown=summary.unknown}
+    local times={}
+    for due in pairs(pending.buckets) do
+        if due>summary.at then times[#times+1]=due end
+    end
+    table.sort(times)
+    schedule.timed=#times>0
+    if pending.buckets[0] and summary.at<pending.at+3600 then
+        times[#times+1]=0
+        schedule.untimed=true
+    end
+    local gross,net,partial=0,0,false
+    for _,due in ipairs(times) do
+        local bucket=pending.buckets[due]
+        -- Older saves have one combined amount per delivery second.
+        for _,sale in ipairs(bucket.sales or {bucket}) do
+            local amount=sale.gross
+            local before=net
+            gross=gross+(amount or 0)
+            net=netMail(gross)
+            partial=partial or not amount or sale.unknown or false
+            -- Round the running total so the rows add up to Gold on the way.
+            schedule.rows[#schedule.rows+1]={due=due,key=sale.key,quantity=sale.quantity,
+                net=amount and amount>0 and net-before or nil,unknown=sale.unknown,
+                through=net,partial=partial}
+        end
+    end
+    summary.schedule=schedule
+    return schedule,live
 end
 
 function A.RefreshAuctionTotals(f)
@@ -261,6 +310,13 @@ function A.RefreshAuctionTotals(f)
         if total>0 then title="Total (known)" else total=nil end
     end
     A.UpdateText(f.auctionTotals,listed..separator..mail..separator..title.."  "..A.MoneyText(total))
+    if f.auctionTotals:IsTruncated() then
+        local compact=f.auctionTotals:GetText():gsub("   |   "," | "):gsub("Est%. after fee","Net")
+            :gsub("Last est%. gold on the way","Last incoming"):gsub("Est%. gold on the way","Incoming")
+            :gsub(" %(known%)","+")
+        A.UpdateText(f.auctionTotals,compact)
+    end
+    if f.auctionETA and f.auctionETA.panel and f.auctionETA.panel:IsShown() then f.auctionETA.panel:Refresh() end
     f.auctionTotalsDue=listedDue and mailDue and math.min(listedDue,mailDue) or listedDue or mailDue
 end
 

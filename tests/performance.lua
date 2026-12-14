@@ -71,7 +71,7 @@ test('sorted market views reuse results and invalidate on new prices names direc
 end)
 
 test('sorted saved Shopping results stay reusable while live offers always reflect price changes',function()
-    reset();M.view='savedCatalogue';local one={key=T.key(1),name='B',price=200};local two={key=T.key(2),name='A',price=100}
+    reset();M.view='savedCatalogue';local one={key=T.key(1),name='B',price=200,shoppingBuyout=200};local two={key=T.key(2),name='A',price=100,shoppingBuyout=100}
     M.rows={one,two};A.features.sorts.Shopping={field='price',descending=false}
     local sorted=A.SortTableRows('Shopping',M.rows);eq(sorted[1],two)
     for _=1,20 do eq(A.SortTableRows('Shopping',M.rows),sorted)end

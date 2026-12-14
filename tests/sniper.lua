@@ -1,0 +1,1560 @@
+local T=...
+local A,M,eq,check,test=T.A,T.M,T.eq,T.check,T.test
+local id=14047
+local function tier(price,n,own)
+    return {unitPrice=price,quantity=n,numOwnerItems=own,containsOwnerItem=own and own>0}
+end
+local function calls(kind)
+    local n=0;for _,call in ipairs(T.calls()) do if call.name==kind then n=n+1 end end
+    return n
+end
+local function open(rows)
+    T.reset();T.setupItem(id,1,7,1);T.scan.item(id).name='Runecloth'
+    T.scan.listings(id,rows,true,true);A.OpenSuite('Sniper')
+    local v=A.suite.sniper
+    v.item:SetText(tostring(id));v.cap:SetCopper(200)
+    v.request,v.choices,v.key,v.keyText=nil,nil,nil,nil
+    return v
+end
+local function response()
+    T.tick();T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+end
+local function press(v,down)
+    v.action.scripts.OnClick(v.action,'LeftButton',down)
+end
+local function clickAction(v)
+    press(v,true);press(v,false)
+end
+local function spamAction(v)
+    for i=1,50 do
+        press(v,true);press(v,true);press(v,false);press(v,false)
+    end
+end
+local function displayedLevels(v)
+    local lines={}
+    for _,row in ipairs(v.levelRows) do
+        if row:IsShown() then lines[#lines+1]=row.price:GetText()..' '..row.quantity:GetText()..' '..row.note:GetText() end
+    end
+    return table.concat(lines,'\n')..' '..v.moreLevels:GetText()
+end
+local function chooseMode(v,text)
+    if v.mode:GetText()~=text then v.mode.scripts.OnClick();T.choose(text) end
+end
+-- The recorded multi-unit fixtures below exercise the listing, quote and
+-- receipt state machine with an explicitly itemized simulated quote. The
+-- aggregate-only client and real cap proof are exercised after these fixtures.
+local aggregateBound=A.SniperMaxQuotedUnit
+A.SniperMaxQuotedUnit=function(total,quantity)
+    local request=A.suite.sniper.request
+    local plan=request and request.plan
+    local left,cost,highest=quantity,0,0
+    for _,level in ipairs(plan and plan.tiers or {}) do
+        local take=math.min(left,level.units)
+        if take>0 then cost,left,highest=cost+take*level.price,left-take,level.price end
+        if left==0 then break end
+    end
+    if left==0 and cost==total then return highest end
+    return aggregateBound(total,quantity)
+end
+test('a changed thousand-tier quote reads each native row once and idle updates skip the ten price rows',function()
+    local rows={tier(159,49)}
+    for i=1,999 do rows[#rows+1]=tier(300+i,1) end
+    local v=open(rows);A.SniperCheck();response()
+    local read,update=A.ReadSearchListing,A.UpdateText
+    local cells,reads,draws={},0,0
+    for _,row in ipairs(v.levelRows) do cells[row.price]=true end
+    A.UpdateText=function(cell,text)
+        if cells[cell] then draws=draws+1 end
+        return update(cell,text)
+    end
+    local ok,err=pcall(function()
+        for i=1,100 do A.RefreshSniperControls(v,false,'Live prices ready.') end
+        A.UpdateText=update
+        clickAction(v);eq(M.pending.quantity,48)
+        rows[1]=tier(159,40);T.scan.listings(id,rows,true,true)
+        A.ReadSearchListing=function(...) reads=reads+1;return read(...) end
+        T.event('COMMODITY_PRICE_UPDATED',159,48*159)
+        check(not M.pending and not M.job);eq(calls('startPurchase'),1)
+    end)
+    A.ReadSearchListing,A.UpdateText=read,update
+    check(ok,err);eq(reads..' reads, '..draws..' row updates','1000 reads, 0 row updates')
+end)
+test('a late price-unavailable event cannot discard a submitted Runecloth purchase or double its receipt',function()
+    local v=open({tier(159,14)})
+    A.SniperCheck();response();clickAction(v);T.event('COMMODITY_PRICE_UPDATED',159,2067)
+    local sent=M.pending;eq(sent.state,'waiting')
+    T.event('COMMODITY_PRICE_UNAVAILABLE');clickAction(v)
+    eq(M.pending,sent);eq(calls('confirmPurchase'),1)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');T.event('COMMODITY_PURCHASE_SUCCEEDED')
+    eq(#v.purchaseLog.entries,1);eq(v.purchaseLog.entries[1].total,2067)
+end)
+test('activity log errors cannot block a submitted purchase or lose its receipt',function()
+    local v=open({tier(159,14)});A.SniperCheck();response();clickAction(v)
+    local log=A.LogSniperActivity
+    A.LogSniperActivity=function()error('activity observer unavailable')end
+    local ok,err=pcall(function()
+        T.event('COMMODITY_PRICE_UPDATED',159,2067);eq(calls('confirmPurchase'),1)
+        T.event('COMMODITY_PURCHASE_SUCCEEDED');T.event('COMMODITY_PURCHASE_SUCCEEDED')
+        eq(#v.purchaseLog.entries,1);eq(v.purchaseLog.entries[1].entry.cash,-2067)
+    end)
+    A.LogSniperActivity=log;check(ok,err)
+end)
+test('the first price response cannot renew an expired buy click between ticks',function()
+    local v=open({tier(159,14)});A.SniperCheck();response();clickAction(v)
+    T.advance(31);T.event('COMMODITY_PRICE_UPDATED',159,2067)
+    check(not M.pending);eq(calls('confirmPurchase'),0)
+end)
+test('an affordable new tier behind an unchanged expensive row can be bought on the next click',function()
+    local v=open({tier(501,100),tier(505,100)})
+    A.SniperCheck();response();eq(v.request.plan.quantity,0)
+    T.scan.listings(id,{tier(501,100),tier(159,14)},true,true);clickAction(v)
+    eq(calls('search'),1);eq(M.pending.quantity,13)
+    T.event('COMMODITY_PRICE_UPDATED',159,2067);eq(calls('confirmPurchase'),1)
+end)
+test('an ownership flag with zero owned units cannot cover the Leave one reserve',function()
+    local row=tier(159,14,0);row.containsOwnerItem=true
+    local v=open({row});A.SniperCheck();response();eq(v.request.plan.quantity,13)
+    clickAction(v);T.event('COMMODITY_PRICE_UPDATED',159,13*159);eq(M.pending.quantity,13)
+    eq(calls('confirmPurchase'),1)
+end)
+test('a finished progress message releases its Sniper listing book when the page closes',function()
+    local v=open({tier(159,14)})
+    A.SniperCheck();response()
+    local observed=setmetatable({v.request.result},{__mode='v'})
+    clickAction(v);T.event('COMMODITY_PRICE_UPDATED',159,2067);T.event('COMMODITY_PURCHASE_SUCCEEDED')
+    A.OpenSuite('Home');collectgarbage('collect');collectgarbage('collect')
+    check(observed[1]==nil,'completed Sniper trade retained its listing book')
+    check(A.TradeProgressText('Sniper',''):find('Complete',1,true))
+end)
+local buyModes={
+    {name='Buy all within cap',keep=0},
+    {name='Leave one at each price',keep=1},
+    {name='Leave two at each price',keep=2},
+}
+for _,mode in ipairs(buyModes) do
+    for _,outcome in ipairs({'receipt','unavailable','shrunk','unit cap','stack cap','mismatch','expired',
+        'sold first','error 10','timeout','insufficient budget','reserved','hidden'}) do
+        test(mode.name..' sends just one order on detection and stays idle after '..outcome,function()
+            local v=open({tier(159,50),tier(500,80)});chooseMode(v,mode.name);v.cap:SetCopper(300)
+            local n=50-mode.keep
+            clickAction(v);spamAction(v);eq(calls('search'),1)
+            T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id+1);eq(calls('startPurchase'),0)
+            T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+            eq(calls('startPurchase'),1);eq(M.pending.quantity,n);eq(M.pending.previewTotal,159*n)
+            spamAction(v);local submits=0
+            if outcome=='unavailable' then T.event('COMMODITY_PRICE_UNAVAILABLE')
+            elseif outcome=='shrunk' or outcome=='reserved' then
+                T.scan.listings(id,{tier(159,outcome=='shrunk' and 25 or mode.keep),tier(500,80)},true,true)
+                T.event('COMMODITY_PRICE_UPDATED',159,159*n)
+            elseif outcome=='unit cap' then T.event('COMMODITY_PRICE_UPDATED',524,524*n)
+            elseif outcome=='stack cap' then T.event('COMMODITY_PRICE_UPDATED',300,300*n+1)
+            elseif outcome=='mismatch' then T.event('COMMODITY_PRICE_UPDATED',297,297*n)
+            elseif outcome=='expired' then T.advance(31);T.event('COMMODITY_PRICE_UPDATED',159,159*n)
+            elseif outcome=='timeout' then T.tick(9)
+            elseif outcome=='insufficient budget' then
+                A.options.budget=100;T.event('COMMODITY_PRICE_UPDATED',159,159*n)
+            elseif outcome=='hidden' then A.OpenSuite('Home')
+            elseif outcome=='error 10' then T.event('AUCTION_HOUSE_SHOW_ERROR',10)
+            else
+                T.event('COMMODITY_PRICE_UPDATED',159,159*n);eq(M.pending.state,'waiting');submits=1
+                spamAction(v)
+                T.event(outcome=='receipt' and 'COMMODITY_PURCHASE_SUCCEEDED' or 'COMMODITY_PURCHASE_FAILED')
+            end
+            check(not M.pending and not M.job)
+            T.event('COMMODITY_PRICE_UPDATED',159,159*n);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+            T.tick(1);T.tick(31)
+            eq(calls('search'),1);eq(calls('startPurchase'),1);eq(calls('confirmPurchase'),submits)
+            eq(#v.purchaseLog.entries,outcome=='receipt' and 1 or 0)
+        end)
+    end
+end
+test('one authorized Sniper quote submits on arrival while the search channel is busy and ignores duplicate events and clicks',function()
+    local v=open({tier(159,6),tier(200,20)})
+    A.SniperCheck();response();T.scan.ready(false);clickAction(v)
+    T.event('COMMODITY_PRICE_UPDATED',159,795)
+    eq(M.pending.state,'waiting');eq(calls('confirmPurchase'),1)
+    T.event('COMMODITY_PRICE_UPDATED',159,795);T.tick()
+    eq(calls('confirmPurchase'),1)
+    T.scan.ready(true);T.event('AUCTION_HOUSE_THROTTLED_SYSTEM_READY')
+    for i=1,12 do clickAction(v) end
+    eq(calls('confirmPurchase'),1);eq(calls('startPurchase'),1);eq(M.pending.state,'waiting')
+    eq(v.levelRows[1].quantity:GetText(),'6');check(v.levelRows[2]:IsShown())
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(v.purchaseLog.entries[1].quantity,5)
+end)
+test('a quote arriving during a click submits before release and repeat releases do not buy twice',function()
+    local v=open({tier(159,46)});A.SniperCheck();response()
+    press(v,true);T.event('COMMODITY_PRICE_UPDATED',159,7155)
+    eq(calls('confirmPurchase'),1);press(v,false);eq(calls('confirmPurchase'),1)
+    press(v,false);eq(calls('confirmPurchase'),1)
+    T.event('COMMODITY_PURCHASE_FAILED')
+    clickAction(v);check(v.levelRows[1]:IsShown());eq(v.levelRows[1].quantity:GetText(),'46')
+    T.scan.listings(id,{},true,true);response();check(not v.levelRows[1]:IsShown())
+end)
+test('a synchronous quote is confirmed immediately after its native start returns and never reenters it',function()
+    local v=open({tier(159,11)})
+    local api=C_AuctionHouse;local start,confirm=api.StartCommoditiesPurchase,api.ConfirmCommoditiesPurchase
+    local inside=false
+    api.StartCommoditiesPurchase=function(...)
+        inside=true;start(...);T.event('COMMODITY_PRICE_UPDATED',159,1590);inside=false
+    end
+    api.ConfirmCommoditiesPurchase=function(...)check(not inside);return confirm(...)end
+    local ok,err=pcall(function()
+        A.SniperCheck();response();clickAction(v)
+        eq(calls('startPurchase'),1);eq(calls('confirmPurchase'),1)
+        local events=v.activityLog.session.entries
+        eq(#events,2);eq(events[2].title,'Stack found');eq(events[1].title,'Buy submitted')
+        T.event('COMMODITY_PURCHASE_FAILED');eq(events[1].title,'Purchase failed')
+        eq(#v.purchaseLog.entries,0)
+    end)
+    api.StartCommoditiesPurchase,api.ConfirmCommoditiesPurchase=start,confirm;check(ok,err)
+end)
+test('a 3s cap accepts a verified increase for ten Runecloth in Leave one and includes the cap itself',function()
+    local v=open({tier(149,11)});v.cap:SetCopper(300)
+    A.SniperCheck();response();clickAction(v)
+    eq(M.pending.quantity,10);eq(M.pending.limit,300);eq(M.pending.maxTotal,3000);eq(M.pending.previewTotal,1490)
+    T.scan.listings(id,{tier(160,11)},true,true);T.event('COMMODITY_PRICE_UPDATED',160,1600)
+    eq(calls('confirmPurchase'),1);T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(v.purchaseLog.entries[1].total,1600)
+    clickAction(v);response();clickAction(v)
+    T.scan.listings(id,{tier(300,11)},true,true);T.event('COMMODITY_PRICE_UPDATED',300,3000)
+    eq(calls('confirmPurchase'),2);T.event('COMMODITY_PURCHASE_SUCCEEDED')
+    clickAction(v);response();clickAction(v);T.event('COMMODITY_PRICE_UPDATED',301,3010)
+    local events=v.activityLog.session.entries
+    eq(events[1].title,'Quoted unit above cap');eq(events[1].total,3010);eq(calls('confirmPurchase'),2)
+    eq(calls('startPurchase'),3);check(not M.job and not M.pending)
+    clickAction(v);response();clickAction(v)
+    T.scan.listings(id,{tier(145,11),tier(300,11)},true,true);T.event('COMMODITY_PRICE_UPDATED',145,1450)
+    eq(calls('confirmPurchase'),3);eq(M.pending.quantity,10);eq(M.pending.total,1450)
+end)
+test('Buy all uses the entered cap across new tiers both before and after the click and respects the actual budget',function()
+    local v=open({tier(149,10)});v.cap:SetCopper(300);chooseMode(v,'Buy all within cap')
+    A.SniperCheck();response()
+    T.scan.listings(id,{tier(190,5),tier(175,5)},true,true);clickAction(v)
+    eq(M.pending.quantity,10);eq(M.pending.previewTotal,1825);eq(M.pending.maxTotal,3000)
+    T.scan.listings(id,{tier(300,5),tier(175,5)},true,true);T.event('COMMODITY_PRICE_UPDATED',238,2375)
+    eq(calls('confirmPurchase'),1);T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(v.purchaseLog.entries[1].total,2375)
+    eq(v.purchaseLog.rows[1].unitPaid:GetText(),A.Money(238))
+    T.scan.listings(id,{tier(149,10)},true,true);clickAction(v);response()
+    local budget=A.BudgetAllows;A.BudgetAllows=function(cost)return cost<=1500 end
+    local ok,err=pcall(function()
+        clickAction(v);T.scan.listings(id,{tier(200,10)},true,true);T.event('COMMODITY_PRICE_UPDATED',200,2000)
+        check(not M.pending);eq(calls('confirmPurchase'),1)
+    end)
+    A.BudgetAllows=budget;check(ok,err)
+end)
+test('the Activity row identifies which server price exceeded the cap even when the other field fits',function()
+    local v=open({tier(149,11)});v.cap:SetCopper(300)
+    A.SniperCheck();response();clickAction(v)
+    T.event('COMMODITY_PRICE_UPDATED',301,1800)
+    local e=v.activityLog.rows[1].entry
+    eq(e.title,'Quoted unit above cap');eq(e.quotedUnit,301);eq(e.previewTotal,1490)
+    check(v.activityLog.rows[1].body:GetText():find(A.Money(301),1,true));check(e.comparison:find(A.Money(300),1,true))
+    clickAction(v);response();T.event('COMMODITY_PRICE_UPDATED',300,3001)
+    e=v.activityLog.rows[1].entry;eq(e.title,'Stack total above cap');eq(e.quantity,10)
+    eq(calls('confirmPurchase'),0)
+end)
+test('50 Runecloth quoted 17 copper above the stack cap show the overage even when the reported unit price equals the cap',function()
+    local v=open({tier(198,51)});v.cap:SetCopper(300)
+    A.SniperCheck();response();clickAction(v)
+    eq(M.pending.previewTotal,9900);eq(M.pending.maxTotal,15000)
+    T.event('COMMODITY_PRICE_UPDATED',300,15017)
+    local row=v.activityLog.rows[1];eq(row.entry.title,'Stack total above cap')
+    check(row.entry.detail:find(A.Money(17)..' over',1,true))
+    check(row.entry.detail:find('Listed estimate: '..A.Money(9900),1,true))
+    local add,lines=GameTooltip.AddLine,{}
+    GameTooltip.AddLine=function(_,line) lines[#lines+1]=line end
+    local ok,err=pcall(row.scripts.OnEnter,row);GameTooltip.AddLine=add;check(ok,err)
+    check(table.concat(lines,'\n'):find('between '..A.Money(300)..' and '..A.Money(301),1,true))
+    response();T.event('COMMODITY_PRICE_UPDATED',300,15017)
+    eq(calls('confirmPurchase'),0);check(not M.pending);eq(calls('search'),1)
+    clickAction(v);response();clickAction(v)
+    T.event('COMMODITY_PRICE_UPDATED',198,9900);eq(calls('confirmPurchase'),1)
+end)
+test('54 Runecloth at a 3s cap reject one 5s unit even when the lowest listing and the quoted average are below the cap',function()
+    local v=open({tier(149,1,1),tier(159,55),tier(500,80)})
+    v.cap:SetCopper(300);A.SniperCheck();response();clickAction(v)
+    eq(M.pending.quantity,54);eq(M.pending.previewTotal,8586)
+    T.scan.listings(id,{tier(149,1,1),tier(159,53),tier(500,80)},true,true)
+    T.event('COMMODITY_PRICE_UPDATED',165,8927)
+    local e=v.activityLog.rows[1].entry
+    eq(e.title,'Fill exceeds unit cap');eq(e.quantity,54);eq(e.total,8927)
+    check(e.detail:find('53 of 54',1,true));check(e.detail:find(A.Money(500),1,true))
+    eq(v.levelRows[2].quantity:GetText(),'53');eq(v.request.plan.tiers[2].price,159)
+    eq(calls('confirmPurchase'),0);eq(calls('search'),1);check(not M.pending and not M.job)
+    clickAction(v);response();eq(M.pending.quantity,52)
+    T.event('COMMODITY_PRICE_UPDATED',159,8268);eq(calls('confirmPurchase'),1)
+end)
+test('a conflicting quote and unchanged visible Runecloth show both totals without inventing an expensive tier',function()
+    local v=open({tier(159,55)});v.cap:SetCopper(300)
+    A.SniperCheck();response();clickAction(v);T.event('COMMODITY_PRICE_UPDATED',165,8927)
+    local e=v.activityLog.rows[1].entry
+    eq(e.title,'Unverified unit prices');check(e.comparison:find(A.Money(8586),1,true))
+    check(e.comparison:find(A.Money(8927),1,true));eq(v.request.plan.tiers[1].price,159)
+    eq(#v.request.plan.tiers,1);eq(calls('confirmPurchase'),0);check(not M.pending)
+end)
+test('each new click after a failed order can buy the remaining surplus without reopening the auction house',function()
+    for _,mode in ipairs(buyModes) do
+        local v=open({tier(159,50)});chooseMode(v,mode.name);v.cap:SetCopper(300)
+        clickAction(v);response()
+        T.event('COMMODITY_PRICE_UNAVAILABLE')
+        check(not M.pending and not M.job);eq(calls('search'),1);eq(calls('startPurchase'),1)
+        clickAction(v);spamAction(v);eq(calls('search'),2)
+        T.scan.listings(id,{tier(159,40)},true,true);response();eq(M.pending.quantity,40-mode.keep)
+        T.event('COMMODITY_PRICE_UPDATED',159,159*(40-mode.keep))
+        eq(calls('search'),2);eq(calls('startPurchase'),2);eq(calls('confirmPurchase'),1)
+    end
+end)
+test('a failed recheck cannot reuse an expired click, incomplete book, changed cap or invalidated search',function()
+    for _,reason in ipairs({'expired','partial','cap','serial','hidden'}) do
+        local v=open({tier(159,12)});clickAction(v);response();clickAction(v)
+        T.event('COMMODITY_PRICE_UPDATED',505,5555);T.event('AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED')
+        if reason=='expired' then T.advance(31)
+        elseif reason=='partial' then T.scan.listings(id,{tier(159,12)},true,false)
+        elseif reason=='cap' then v.cap:SetCopper(130);v.cap:SetCopper(200)
+        elseif reason=='serial' then M:Stop('Other auction search')
+        else A.OpenSuite('Home');A.OpenSuite('Sniper') end
+        clickAction(v);eq(calls('startPurchase'),1);eq(calls('confirmPurchase'),0)
+    end
+end)
+test('commodity requests send the displayed average and spend only at a verified tier within the separate cap',function()
+    for _,mixed in ipairs({false,true}) do
+        local v=open(mixed and {tier(149,2),tier(159,3)} or {tier(159,20),tier(500,328)})
+        v.cap:SetCopper(300)
+        if mixed then chooseMode(v,'Buy all within cap') end
+        A.SniperCheck();response();clickAction(v)
+        local n,unit,total=mixed and 5 or 19,mixed and 155 or 159,mixed and 775 or 3021
+        for _,call in ipairs(T.calls()) do
+            if call.name=='startPurchase' then eq(call.args[1],id);eq(call.args[2],n);eq(call.args[3],unit) end
+        end
+        eq(M.pending.limit,300);eq(M.pending.maxTotal,n*300)
+        T.event('COMMODITY_PRICE_UPDATED',unit,total);clickAction(v)
+        eq(calls('startPurchase'),1);eq(calls('confirmPurchase'),1);eq(calls('search'),1)
+    end
+end)
+test('an externally cancelled or expired quote cannot spend on a late price event or stale release',function()
+    local v=open({tier(159,6)});A.SniperCheck();response()
+    press(v,true);v.action.scripts.OnLeave(v.action)
+    press(v,false);eq(calls('confirmPurchase'),0)
+    -- The shared harness installs the trade API mocks after its login hooks.
+    local previousHooks,wasHooked={},M.hooked
+    for key,fn in pairs(C_AuctionHouse) do previousHooks[key]=fn end
+    M.hooked=nil;M:InstallHooks()
+    C_AuctionHouse.CancelCommoditiesPurchase()
+    for key,fn in pairs(previousHooks) do C_AuctionHouse[key]=fn end
+    M.hooked=wasHooked
+    check(not M.pending)
+    T.event('COMMODITY_PRICE_UPDATED',159,795);press(v,false);eq(calls('confirmPurchase'),0)
+    A.SniperCheck();response();clickAction(v);T.tick(31)
+    T.event('COMMODITY_PRICE_UPDATED',159,795);check(not M.pending);eq(calls('confirmPurchase'),0);check(v.action.enabled)
+end)
+test('holding a click issues just one check and fresh matching results start the purchase before release',function()
+    local v=open({tier(159,49),tier(201,80)})
+    press(v,true);check(v.action.enabled);eq(calls('search'),1)
+    T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+    T.tick(2);eq(calls('search'),1);eq(calls('startPurchase'),1);check(not v.action.scripts.OnUpdate)
+    press(v,false);eq(calls('startPurchase'),1);eq(M.pending.quantity,48);eq(M.pending.previewTotal,7632)
+    press(v,false);eq(calls('startPurchase'),1)
+    T.event('COMMODITY_PRICE_UPDATED',159,7632);eq(calls('confirmPurchase'),1)
+end)
+test('an immediate full search reply sends the eligible quote on mouse-down after the search returns',function()
+    local v=open({tier(159,2)})
+    local api=C_AuctionHouse;local send,start=api.SendSearchQuery,api.StartCommoditiesPurchase
+    local inSearch=false
+    api.SendSearchQuery=function(...)
+        inSearch=true;send(...);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);inSearch=false
+        return true
+    end
+    api.StartCommoditiesPurchase=function(...)check(not inSearch);return start(...)end
+    local ok,err=pcall(function()
+        press(v,true);eq(calls('startPurchase'),1);eq(M.pending.quantity,1)
+        press(v,false);eq(calls('startPurchase'),1)
+    end)
+    api.SendSearchQuery,api.StartCommoditiesPurchase=send,start;check(ok,err)
+end)
+test('spam clicks during one price request send no duplicates and stop once the pointer leaves',function()
+    local v=open({tier(159,43)})
+    for i=1,20 do clickAction(v) end
+    eq(calls('search'),1);eq(calls('startPurchase'),0)
+    press(v,true);v.action.scripts.OnLeave(v.action)
+    T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);press(v,false);eq(calls('startPurchase'),0)
+    for i=1,20 do clickAction(v) end
+    eq(calls('startPurchase'),1);eq(M.pending.quantity,42)
+    T.event('COMMODITY_PRICE_UPDATED',159,6678)
+    for i=1,20 do clickAction(v) end
+    eq(calls('confirmPurchase'),1);eq(calls('search'),1)
+end)
+test('early release leaves one read in flight and pressing a visible Buy submits just once',function()
+    local v=open({tier(150,4)})
+    clickAction(v);check(not v.action.scripts.OnUpdate);eq(calls('search'),1)
+    T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);eq(calls('startPurchase'),1)
+    press(v,true);eq(calls('startPurchase'),1);eq(M.pending.quantity,3)
+    press(v,false);eq(calls('startPurchase'),1)
+end)
+test('a completed commodity book can request its quote on a click without waiting for another search slot',function()
+    local v=open({tier(150,41)})
+    A.SniperCheck();response();T.scan.ready(false);clickAction(v);eq(calls('startPurchase'),1)
+    T.scan.ready(true);T.event('AUCTION_HOUSE_THROTTLED_SYSTEM_READY');eq(calls('startPurchase'),1)
+    press(v,true);eq(calls('startPurchase'),1);eq(M.pending.quantity,40);eq(calls('search'),1)
+end)
+test('manually rechecking unchanged prices keeps fresh depth without writing a price point every refresh',function()
+    local v=open({tier(220,40),tier(250,5)})
+    press(v,true);response()
+    local key=A.Key(T.key(id));local n=#M.history[key].points
+    local function poll(rows)
+        T.scan.listings(id,rows,true,true);T.advance(.7);A.SniperCheck()
+        T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+    end
+    poll({tier(220,40),tier(300,5)})
+    eq(#M.history[key].points,n);eq(A.FeatureState().depth[key].levels[2].price,300)
+    poll({tier(159,49)});eq(#M.history[key].points,n+1)
+    clickAction(v);eq(M.pending.quantity,48)
+end)
+test('leaving the button, editing the cap, or failing a held read cancels its release action',function()
+    local v=open({tier(150,4)})
+    press(v,true);v.action.scripts.OnLeave(v.action);response();press(v,false)
+    eq(calls('startPurchase'),0);check(not v.request.buyOnMatchUntil)
+    v.cap:SetCopper(100);press(v,true);response();v.cap:SetCopper(200);press(v,false)
+    eq(calls('startPurchase'),0);check(not v.action.scripts.OnUpdate)
+    v.cap:SetCopper(100);press(v,true);T.event('AUCTION_HOUSE_SHOW_ERROR',1)
+    press(v,false);check(not v.request.buyOnMatchUntil);eq(calls('startPurchase'),0);check(not M.job)
+end)
+test('held checks honor server throttling and fetch the next listings page without the batch delay',function()
+    local v=open({tier(150,4)})
+    T.scan.listings(id,{tier(150,4)},true,false);T.scan.ready(false);press(v,true)
+    eq(calls('search'),0);T.scan.ready(true);T.event('AUCTION_HOUSE_THROTTLED_SYSTEM_READY')
+    eq(calls('search'),1);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+    eq(calls('moreCommodity'),1);check(not v.request.result)
+    T.scan.listings(id,{tier(150,4),tier(180,5)},true,true);T.event('COMMODITY_SEARCH_RESULTS_ADDED',id)
+    eq(calls('startPurchase'),1);press(v,false);eq(M.pending.quantity,3)
+end)
+test('Sniper releases a failed Runecloth recheck and retries on the same AH visit without buying old stock',function()
+    local v=open({tier(159,49)})
+    A.SniperCheck();response();eq(v.request.plan.quantity,48)
+    for _,event in ipairs({'AUCTION_HOUSE_SHOW_ERROR','UI_ERROR_MESSAGE','AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED'}) do
+        A.SniperCheck();check(M.job.waiting)
+        T.event(event,1,ERR_AUCTION_DATABASE_ERROR)
+        check(A.ahOpen);check(not M.job);check(v.action.enabled)
+        eq(v.action:GetText(),event=='AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED' and 'Refresh / Buy' or 'Refresh Runecloth')
+        check(v.feedback:GetText():find('retry',1,true));check(v.summary:GetText():find('Last check:',1,true))
+        T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);check(not v.request.result)
+        A.SniperCheck();T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+        eq(v.request.plan.quantity,48);eq(calls('startPurchase'),0)
+    end
+end)
+test('Sniper handles a failed name browse but ignores another browse failure during a live item search',function()
+    local v=open({tier(159,49)})
+    v.item:SetText('Runecloth');A.SniperCheck();eq(M.job.kind,'browse')
+    T.event('AUCTION_HOUSE_BROWSE_FAILURE');check(not M.job);check(v.action.enabled)
+    v.item:SetText(tostring(id));A.SniperCheck();local job=M.job
+    T.event('AUCTION_HOUSE_BROWSE_FAILURE');T.event('UI_ERROR_MESSAGE',1,'Unrelated spell error');eq(M.job,job)
+    T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);eq(v.request.plan.quantity,48)
+end)
+test('silent and throttled Sniper listing checks release the controls for a fresh read',function()
+    local v=open({tier(159,49)})
+    for _,ready in ipairs({false,true}) do
+        T.scan.ready(ready);A.SniperCheck();T.tick(7);check(M.job);T.tick(1)
+        check(not M.job);eq(v.action:GetText(),'Refresh / Buy');check(v.action.enabled)
+        T.event('AUCTION_HOUSE_THROTTLED_SYSTEM_READY');T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+        check(not v.request.result);eq(calls('startPurchase'),0)
+    end
+    T.scan.listings(id,{tier(159,1)},true,true)
+    clickAction(v);response();eq(v.request.plan.quantity,0)
+end)
+test('Sniper abandons only an unanswered quote and preserves a submitted order until its receipt',function()
+    local v=open({tier(159,49)})
+    A.SniperCheck();response();clickAction(v)
+    eq(M.pending.state,'quote');T.tick(8);check(not M.pending);check(v.action.enabled)
+    T.event('COMMODITY_PRICE_UPDATED',159,7632);eq(calls('confirmPurchase'),0)
+    clickAction(v);response();clickAction(v)
+    T.event('COMMODITY_PRICE_UPDATED',159,7632);eq(M.pending.state,'waiting')
+    T.event('AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED');T.tick(9);check(M.pending)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(calls('confirmPurchase'),1);eq(v.purchaseLog.entries[1].quantity,48)
+end)
+test('an idle Sniper preview shows when its quote expires and leaves the tiers visible',function()
+    local v=open({tier(100,5)})
+    A.SniperCheck();response()
+    check(v.action:GetText():find('Buy',1,true));eq(v.feedback:GetText(),'Live prices ready.')
+    local searches=calls('search')
+    T.advance(31);A.eventFrame.scripts.OnUpdate(A.eventFrame,1)
+    eq(v.action:GetText(),'Refresh / Buy');check(v.feedback:GetText():find('out of date',1,true))
+    check(v.summary:GetText():find('units within cap',1,true));eq(calls('search'),searches);eq(calls('startPurchase'),0)
+end)
+test('Sniper toggles the same quote between reserving one and buying every tier within the cap',function()
+    local v=open({tier(201,20),tier(200,7,2),tier(150,4),tier(100,1)})
+    A.SniperCheck();response();eq(v.mode:GetText(),'Leave one at each price');eq(v.request.plan.quantity,0)
+    local searches=calls('search')
+    chooseMode(v,'Buy all within cap')
+    eq(v.request.plan.quantity,10);eq(v.request.plan.total,1700)
+    eq(v.mode:GetText(),'Buy all within cap');eq(A.FeatureState().sniper.reserve,0)
+    check(displayedLevels(v):find('Above cap',1,true));check(not displayedLevels(v):find('reserve',1,true))
+    chooseMode(v,'Leave one at each price');eq(v.request.plan.quantity,0)
+    chooseMode(v,'Buy all within cap');eq(calls('search'),searches);eq(calls('startPurchase'),0)
+    clickAction(v);eq(calls('startPurchase'),1);eq(M.pending.quantity,10)
+    eq(M.pending.limit,200);eq(M.pending.previewTotal,1700);check(not v.mode.enabled)
+    T.event('COMMODITY_PRICE_UPDATED',170,1700);eq(calls('confirmPurchase'),1)
+    T.scan.listings(id,{tier(201,20),tier(200,2,2)},true,true)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');check(not M.job);clickAction(v);response();eq(v.request.plan.quantity,0)
+    eq(v.purchaseLog.entries[1].quantity,10);eq(v.purchaseLog.entries[1].total,1700)
+    A.OpenSuite('Home');A.OpenSuite('Sniper');eq(v.mode:GetText(),'Buy all within cap')
+end)
+test('Leave two adjusts the order when our single sells before the click or during the quote',function()
+    for _,stage in ipairs({'still listed','before click','during quote'}) do
+        local v=open({tier(159,41,1)})
+        A.SniperCheck();response();chooseMode(v,'Leave two at each price')
+        eq(v.request.plan.quantity,38);check(displayedLevels(v):find('38 surplus',1,true))
+        if stage=='before click' then T.scan.listings(id,{tier(159,40)},true,true) end
+        clickAction(v);eq(M.pending.quantity,38)
+        if stage=='during quote' then
+            T.scan.listings(id,{tier(159,40)},true,true)
+        end
+        local n=38;eq(M.pending.quantity,n)
+        T.event('COMMODITY_PRICE_UPDATED',159,159*n);clickAction(v)
+        eq(calls('confirmPurchase'),1);eq(calls('search'),1)
+        T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(v.purchaseLog.entries[1].quantity,n)
+    end
+end)
+test('Leave two holds two competing units and skips an entirely owned lower tier',function()
+    for _,case in ipairs({{1,0,0},{2,0,0},{2,1,0},{3,0,1},{3,1,0},{8,4,2},{4,4,8}}) do
+        local v=open({tier(100,case[1],case[2]),tier(150,10),tier(500,50)})
+        chooseMode(v,'Leave two at each price');clickAction(v);response()
+        eq(v.request.plan.quantity,case[3])
+        if case[3]==0 then
+            check(v.feedback:GetText():find('Keeping two',1,true));clickAction(v);eq(calls('startPurchase'),0)
+        else
+            clickAction(v);local price=case[1]==case[2] and 150 or 100
+            eq(M.pending.quantity,case[3]);eq(calls('startPurchase'),1)
+            T.event('COMMODITY_PRICE_UPDATED',price,price*case[3]);eq(calls('confirmPurchase'),1)
+        end
+    end
+end)
+test('Leave two quotes only the competing surplus and handles an owned single selling',function()
+    for _,case in ipairs({'owned','external','owner sells before confirmation'}) do
+        local hasOwned=case~='external'
+        local v=open({tier(159,21,hasOwned and 1 or 0),tier(500,50)})
+        chooseMode(v,'Leave two at each price');clickAction(v);response();clickAction(v)
+        local qty=hasOwned and 20 or 21
+        local n=qty-2
+        eq(M.pending.quantity,n);eq(calls('startPurchase'),1);eq(calls('confirmPurchase'),0)
+        if case=='owner sells before confirmation' then T.scan.listings(id,{tier(159,20),tier(500,50)},true,true) end
+        T.event('COMMODITY_PRICE_UPDATED',159,n*159)
+        eq(calls('confirmPurchase'),1);eq(calls('search'),1)
+    end
+end)
+test('a blocked surplus quote resumes with the same quantity on the next press',function()
+    local v=open({tier(159,21)});chooseMode(v,'Leave two at each price')
+    clickAction(v);response();clickAction(v)
+    eq(M.pending.quantity,19)
+    T.event('ADDON_ACTION_BLOCKED','SWMG','StartCommoditiesPurchase');check(not M.pending)
+    clickAction(v);eq(M.pending.quantity,19);eq(calls('startPurchase'),2)
+    eq(calls('confirmPurchase'),0);T.event('COMMODITY_PRICE_UPDATED',159,3021);eq(calls('confirmPurchase'),1)
+end)
+test('legacy buy mode survives upgrade and the new reserve survives reopening Sniper',function()
+    local v=open({tier(159,40)});local saved=A.FeatureState().sniper
+    for _,legacy in ipairs({true,false}) do
+        saved.reserve=nil;saved.buyAll=legacy;A.SniperCheck();response()
+        eq(v.request.plan.quantity,legacy and 40 or 39)
+    end
+    chooseMode(v,'Leave two at each price');eq(v.request.plan.quantity,38);eq(saved.reserve,2)
+    A.OpenSuite('Home');A.OpenSuite('Sniper');A.SniperCheck();response()
+    eq(v.mode:GetText(),'Leave two at each price');eq(v.request.plan.quantity,38)
+end)
+test('Leave two selects an indivisible lot only when the remaining units cover the reserve',function()
+    local v=open({});T.setupItem(101,2,4,10)
+    T.scan.listings(101,{T.itemOffer(601,500,5),T.itemOffer(602,100,1)},false,true)
+    v.item:SetText('101');v.key=T.key(101);v.keyText='101';v.keyScope=M.scope
+    chooseMode(v,'Leave two at each price');A.SniperCheck();T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101))
+    eq(v.request.plan.quantity,1);eq(v.request.plan.row.auctionID,602)
+    T.scan.listings(101,{T.itemOffer(601,100,1),T.itemOffer(602,100,1)},false,true)
+    clickAction(v);eq(calls('buyItem'),0)
+end)
+test('Sniper buy all caps changed stock at the displayed quantity and declines an above-cap tail even with a cheap average',function()
+    local v=open({tier(100,5),tier(200,5)})
+    chooseMode(v,'Buy all within cap');A.SniperCheck();response()
+    T.scan.listings(id,{tier(100,8),tier(200,5)},true,true)
+    A.SniperClick();eq(M.pending.quantity,10);eq(M.pending.previewTotal,1200)
+    T.scan.listings(id,{tier(10,9),tier(300,1)},true,true)
+    T.event('COMMODITY_PRICE_UPDATED',39,390);eq(calls('confirmPurchase'),0);check(not M.pending and not M.job);eq(calls('startPurchase'),1)
+    T.event('COMMODITY_PRICE_UPDATED',10,90);T.event('COMMODITY_PURCHASE_SUCCEEDED')
+    T.scan.listings(id,{tier(100,5),tier(200,5)},true,true);A.SniperCheck();response()
+    T.scan.listings(id,{tier(200,2),tier(100,1)},true,true)
+    A.SniperClick();eq(M.pending.quantity,3);eq(M.pending.previewTotal,500)
+    T.event('COMMODITY_PRICE_UPDATED',167,500);eq(calls('confirmPurchase'),1)
+end)
+test('Sniper buy all permits the last individual auction and prices a whole lot against the unit cap',function()
+    local v=open({})
+    T.setupItem(101,2,4,10)
+    T.scan.listings(101,{T.itemOffer(601,600,3),T.itemOffer(602,201,1)},false,true)
+    v.item:SetText('101');v.key=T.key(101);v.keyText='101';v.keyScope=M.scope
+    A.SniperCheck();T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101));eq(v.request.plan.quantity,0)
+    chooseMode(v,'Buy all within cap');eq(v.request.plan.quantity,3);eq(v.request.plan.total,600)
+    A.SniperClick();eq(calls('buyItem'),1);eq(M.pending.row.auctionID,601)
+    T.event('AUCTION_HOUSE_PURCHASE_COMPLETED',601);check(not M.job);clickAction(v);T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101))
+    eq(v.request.plan.quantity,0);eq(calls('buyItem'),1)
+end)
+test('Buy all respects the per-order quantity limit and never submits an expired or blank-cap preview',function()
+    local v=open({tier(100,75000),tier(200,50000)})
+    A.SniperCheck();response();chooseMode(v,'Buy all within cap')
+    eq(v.request.plan.quantity,100000);eq(v.request.plan.total,12500000)
+    eq(v.request.plan.available,125000)
+    v.cap:SetCopper(0);eq(v.request.plan.quantity,0);eq(v.action:GetText(),'Refresh / Buy')
+    v.cap:SetCopper(200);T.advance(31);chooseMode(v,'Leave one at each price');chooseMode(v,'Buy all within cap')
+    A.SniperClick();eq(calls('startPurchase'),0);check(M.job)
+end)
+test('Sniper refresh, Buy and confirmation need no timer ticks and a receipt starts no search',function()
+    local v=open({tier(150,41)})
+    M.lastRequest,A.lastAHRequest=GetTime(),GetTime()
+    clickAction(v);eq(calls('search'),1);check(M.job.waiting)
+    T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id+1);check(not v.request.plan)
+    T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);eq(v.request.plan.quantity,40)
+    clickAction(v);eq(calls('startPurchase'),1)
+    T.event('COMMODITY_PRICE_UPDATED',150,6000);eq(calls('confirmPurchase'),1)
+    T.event('COMMODITY_PRICE_UPDATED',150,6000);eq(calls('confirmPurchase'),1)
+    T.scan.listings(id,{tier(150,1)},true,true)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(calls('search'),1);check(not M.job)
+    clickAction(v);eq(calls('search'),2);check(M.job.waiting)
+    T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);eq(v.request.plan.quantity,0)
+    eq(v.purchaseLog.entries[1].quantity,40);eq(calls('startPurchase'),1)
+end)
+test('A throttled interactive read wakes once on readiness, falls back to polling and respects Stop',function()
+    local v=open({tier(150,10)})
+    T.scan.ready(false);A.SniperCheck();eq(calls('search'),0)
+    A.SniperClick();T.event('AUCTION_HOUSE_THROTTLED_SYSTEM_READY');eq(calls('search'),0)
+    T.scan.ready(true);T.event('AUCTION_HOUSE_THROTTLED_SYSTEM_READY');eq(calls('search'),1)
+    T.event('AUCTION_HOUSE_THROTTLED_SYSTEM_READY');eq(calls('search'),1)
+    T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);eq(v.request.plan.quantity,9)
+    T.scan.ready(false);A.SniperCheck();T.scan.ready(true);T.tick(.1);eq(calls('search'),2)
+    T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);T.scan.ready(false);A.SniperCheck()
+    M:Stop('Stopped');T.scan.ready(true);T.event('AUCTION_HOUSE_THROTTLED_SYSTEM_READY');eq(calls('search'),2)
+    eq(calls('startPurchase'),0)
+end)
+test('Synchronous search results finish once and keep the completed price status',function()
+    local v=open({tier(150,3)})
+    local api=C_AuctionHouse
+    local send=api.SendSearchQuery
+    api.SendSearchQuery=function(...)
+        send(...);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);return true
+    end
+    local ok,err=pcall(A.SniperCheck)
+    api.SendSearchQuery=send
+    check(ok,err);eq(calls('search'),1);check(not M.job);eq(v.request.plan.quantity,2)
+    eq(M.status,'Live prices ready.');eq(calls('startPurchase'),0)
+end)
+test('Repeat lookups refresh only the same complete item and wait for a matching live response',function()
+    local v=open({tier(150,1)})
+    local api=C_AuctionHouse
+    local has,refreshCommodity,refreshItem=api.HasSearchResults,api.RefreshCommoditySearchResults,api.RefreshItemSearchResults
+    local cloth,gear=0,0
+    api.HasSearchResults=function()return true end
+    api.RefreshCommoditySearchResults=function(itemID)eq(itemID,id);cloth=cloth+1 end
+    api.RefreshItemSearchResults=function(key)eq(A.Key(key),A.Key(T.key(101)));gear=gear+1 end
+    M.lastInteractiveKey,M.unsupportedRefresh=nil,nil
+    local ok,err=pcall(function()
+        A.SniperCheck();eq(calls('search'),1);eq(cloth,0)
+        T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+        A.SniperCheck();eq(cloth,1);eq(calls('search'),1)
+        T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id+1);check(not v.request.plan)
+        A.SniperClick();eq(calls('startPurchase'),0);eq(cloth,1)
+        T.scan.listings(id,{tier(150,41)},true,true);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+        eq(v.request.plan.quantity,40)
+        A.SniperClick();T.event('COMMODITY_PRICE_UPDATED',150,6000);T.event('COMMODITY_PURCHASE_SUCCEEDED')
+        eq(cloth,1);check(not M.job);A.SniperCheck();eq(cloth,2);eq(calls('search'),1);check(M.job.waiting)
+        T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+        T.setupItem(101,2,4,10);T.scan.listings(101,{T.itemOffer(909,100,1)},false,true)
+        local function checkGear() M:Search(T.key(101),function(result)check(result and result.key.itemID==101)end) end
+        checkGear();eq(calls('search'),2);eq(gear,0);T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101))
+        checkGear();eq(gear,1);eq(calls('search'),2);T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101))
+        api.SendBrowseQuery({});checkGear();eq(calls('search'),3);eq(gear,1)
+        T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101))
+    end)
+    api.HasSearchResults,api.RefreshCommoditySearchResults,api.RefreshItemSearchResults=has,refreshCommodity,refreshItem
+    check(ok,err)
+end)
+test('a rejected native refresh switches subsequent Runecloth checks to full item searches for the visit',function()
+    local v=open({tier(159,49)})
+    local api=C_AuctionHouse
+    local oldHas,oldRefresh=api.HasSearchResults,api.RefreshCommoditySearchResults
+    local native=0
+    api.HasSearchResults=function()return true end
+    api.RefreshCommoditySearchResults=function()native=native+1 end
+    M.lastInteractiveKey,M.unsupportedRefresh=nil,nil
+    local ok,err=pcall(function()
+        A.SniperCheck();response();A.SniperCheck();eq(native,1)
+        T.event('UI_ERROR_MESSAGE',1,ERR_AUCTION_DATABASE_ERROR);eq(v.action:GetText(),'Refresh Runecloth')
+        A.SniperCheck();response();A.SniperCheck();response()
+        eq(native,1);eq(calls('search'),3);eq(v.request.plan.quantity,48);eq(calls('startPurchase'),0)
+    end)
+    api.HasSearchResults,api.RefreshCommoditySearchResults=oldHas,oldRefresh
+    M.lastInteractiveKey,M.unsupportedRefresh=nil,nil
+    check(ok,err)
+end)
+test('A silent native refresh defers the fallback to the next click and never makes stale prices buyable',function()
+    local v=open({tier(150,3)})
+    local api=C_AuctionHouse
+    local has,refresh=api.HasSearchResults,api.RefreshCommoditySearchResults
+    local native=0
+    api.HasSearchResults=function()return true end
+    api.RefreshCommoditySearchResults=function() native=native+1 end
+    M.lastInteractiveKey,M.unsupportedRefresh=nil,nil
+    local ok,err=pcall(function()
+        A.SniperCheck();T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);A.SniperCheck()
+        T.tick(1);eq(native,1);eq(calls('search'),1);check(not v.request.plan)
+        T.scan.ready(false);T.tick(1);eq(calls('search'),1)
+        T.scan.ready(true);T.event('AUCTION_HOUSE_THROTTLED_SYSTEM_READY');eq(calls('search'),1)
+        T.tick(3);eq(calls('search'),1);eq(calls('startPurchase'),0);check(not v.request.plan)
+        T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);check(not v.request.plan and not M.job)
+        A.SniperCheck();eq(native,1);eq(calls('search'),2);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);eq(v.request.plan.quantity,2)
+    end)
+    api.HasSearchResults,api.RefreshCommoditySearchResults=has,refresh
+    M.unsupportedRefresh=nil
+    check(ok,err)
+end)
+test('Sniper button buys two of three at 1s, rechecks manually after the receipt and holds the last unit before the 2s tier',function()
+    local v=open({tier(100,3),tier(200,10),tier(201,20)})
+    clickAction(v);response()
+    eq(v.request.plan.available,13);eq(v.request.plan.quantity,2);eq(v.request.plan.total,200)
+    eq(calls('startPurchase'),1)
+    clickAction(v);eq(calls('startPurchase'),1);eq(M.pending.quantity,2)
+    clickAction(v);eq(calls('startPurchase'),1)
+    T.event('COMMODITY_PRICE_UPDATED',100,200);eq(calls('confirmPurchase'),1)
+    T.scan.listings(id,{tier(100,1),tier(200,10)},true,true)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');check(not M.pending and not M.job);clickAction(v);response()
+    eq(v.request.plan.quantity,0);check(M.status:find('lowest price',1,true))
+    eq(v.purchaseLog.rows[1].quantity:GetText(),'2');eq(v.purchaseLog.entries[1].total,200)
+    clickAction(v);response();eq(calls('startPurchase'),1)
+end)
+test('Sniper rejects changed stock, cheaper intervening tiers and higher server quotes',function()
+    local v=open({tier(150,7,2)});A.SniperClick();response();eq(v.request.plan.quantity,5)
+    T.scan.listings(id,{tier(150,4)},true,true);A.SniperClick();eq(calls('startPurchase'),1)
+    eq(M.pending.quantity,3)
+    T.scan.listings(id,{tier(100,1),tier(150,4)},true,true)
+    T.event('COMMODITY_PRICE_UPDATED',150,450);eq(calls('confirmPurchase'),0);check(not M.pending)
+    T.scan.listings(id,{tier(150,4)},true,true);A.SniperClick();response();A.SniperClick()
+    T.event('COMMODITY_PRICE_UPDATED',151,453);eq(calls('confirmPurchase'),0);check(not M.pending)
+end)
+test('Sniper never buys from an expired check, a changed cap, partial results or another page',function()
+    local v=open({tier(100,4)});A.SniperClick();response();T.advance(31)
+    A.SniperClick();eq(calls('startPurchase'),0);check(M.job);response()
+    v.cap:SetCopper(99);A.SniperClick();response();eq(v.request.plan.available,0)
+    v.cap:SetCopper(150);A.SniperCheck()
+    A.OpenSuite('Home');response();eq(calls('startPurchase'),0)
+    A.OpenSuite('Sniper');A.SniperCheck();T.scan.listings(id,{tier(100,4)},true,false)
+    response();check(not v.request.plan);eq(calls('confirmPurchase'),0);M:Stop('Stopped')
+end)
+test('Sniper holds a whole auction at every price and can skip a lone cheaper auction',function()
+    T.reset()
+    local function lot(price,n,auctionID,group)
+        return {price=price,quantity=n,total=n*price,auctionID=auctionID,available=n,listedQuantity=group}
+    end
+    local r={rows={lot(99,1,1),lot(100,4,2),lot(100,1,3),lot(101,1,4)}}
+    local q=A.SniperPlan(r,100);eq(q.available,6);eq(q.row.auctionID,2);eq(q.quantity,4)
+    q=A.SniperPlan({rows={lot(100,14,2)}},100);eq(q.quantity,0)
+    q=A.SniperPlan({rows={lot(100,1,3,7)}},100);eq(q.quantity,1);eq(q.row.auctionID,3)
+    q=A.SniperPlan({rows={lot(100,1,3),lot(101,1,4)}},1000);eq(q.quantity,0)
+end)
+test('An individual Sniper buy checks the chosen lot and its reserve once, even on a deep book',function()
+    local v=open({})
+    T.setupItem(101,2,4,10)
+    local rows={T.itemOffer(701,100,1),T.itemOffer(702,100,1)}
+    for i=1,100 do rows[#rows+1]=T.itemOffer(702+i,200+i,1) end
+    T.scan.listings(101,rows,false,true)
+    v.item:SetText('101');v.key=T.key(101);v.keyText='101';v.keyScope=M.scope
+    A.SniperCheck();T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101))
+    eq(v.request.plan.row.auctionID,702)
+    local read=A.ReadSearchListing
+    local count=0
+    A.ReadSearchListing=function(...) count=count+1;return read(...) end
+    local ok,err=pcall(A.SniperClick)
+    A.ReadSearchListing=read
+    check(ok,err);eq(count,2);eq(calls('buyItem'),1);eq(M.pending.row.auctionID,702)
+end)
+test('An unsorted commodity book still blocks a buy when a cheaper singleton appears at the end',function()
+    local v=open({tier(150,41),tier(200,10)})
+    A.SniperCheck();T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);eq(v.request.plan.quantity,40)
+    T.scan.listings(id,{tier(150,41),tier(200,10),tier(100,1)},true,true)
+    A.SniperClick();eq(calls('startPurchase'),1)
+    T.event('COMMODITY_PRICE_UPDATED',150,6000)
+    eq(calls('confirmPurchase'),0);eq(calls('cancelQuote'),1);check(not M.pending)
+    A.SniperCheck()
+    T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);eq(v.request.plan.quantity,0);eq(v.request.plan.tiers[1].price,100)
+end)
+test('a qualifying Runecloth pile needs one listing read before requesting a quote on a thousand-tier book',function()
+    local rows={tier(159,49)}
+    for i=1,999 do rows[#rows+1]=tier(250+i,1) end
+    local v=open(rows)
+    A.SniperCheck();response()
+    local read,count=A.ReadSearchListing,0
+    A.ReadSearchListing=function(...) count=count+1;return read(...) end
+    local ok,err=pcall(function()
+        press(v,true);eq(count,1);eq(calls('startPurchase'),1);eq(M.pending.quantity,48)
+        T.event('COMMODITY_PRICE_UPDATED',159,7632);eq(calls('confirmPurchase'),1)
+    end)
+    A.ReadSearchListing=read;check(ok,err)
+end)
+test('anonymous zero-ID commodity tiers retain the cheaper unit and can be swept in buy-all mode',function()
+    local rows={tier(150,41),tier(200,10)}
+    for _,r in ipairs(rows) do r.auctionID=0 end
+    local v=open(rows);A.SniperCheck();response()
+    chooseMode(v,'Buy all within cap');A.SniperClick();eq(M.pending.quantity,51)
+    T.event('COMMODITY_PRICE_UPDATED',160,8150);eq(calls('confirmPurchase'),1)
+end)
+test('Sniper releases its explicitly rejected commodity quote exactly once before the next manual retry',function()
+    local v=open({tier(159,49)})
+    A.SniperCheck();response();clickAction(v)
+    eq(v.action:GetText(),'Waiting for price quote')
+    T.advance(.25);T.event('UI_ERROR_MESSAGE',1,ERR_AUCTION_DATABASE_ERROR)
+    check(v.feedback:GetText():find('Price quote (0.25s)',1,true));check(v.feedback:GetText():find(ERR_AUCTION_DATABASE_ERROR,1,true))
+    eq(calls('cancelQuote'),1);check(v.action.enabled);check(not M.pending)
+    clickAction(v);response();clickAction(v);T.event('COMMODITY_PRICE_UPDATED',159,7632)
+    eq(v.action:GetText(),'Waiting for purchase receipt')
+    T.advance(.5);T.event('COMMODITY_PURCHASE_FAILED')
+    check(v.feedback:GetText():find('Purchase confirmation (0.50s)',1,true));check(not M.pending)
+    eq(calls('cancelQuote'),2);eq(calls('startPurchase'),2);eq(calls('confirmPurchase'),1)
+    T.event('COMMODITY_PURCHASE_FAILED');eq(calls('cancelQuote'),2)
+end)
+test('a rejected one-of-two Runecloth buy waits for a manual recheck and distinguishes lost supply from an unchanged price tier',function()
+    for _,remaining in ipairs({0,1,2}) do
+        local v=open({tier(159,2),tier(520,2550)})
+        A.SniperCheck();response();clickAction(v);eq(M.pending.quantity,1)
+        T.event('COMMODITY_PRICE_UPDATED',159,159)
+        T.advance(.86);T.event('COMMODITY_PURCHASE_FAILED')
+        check(not M.job);T.tick(2);eq(calls('search'),1);A.SniperCheck()
+        local job=M.job;check(job and job.key.itemID==id);eq(calls('search'),2)
+        check(v.feedback:GetText():find('Purchase confirmation (0.86s)',1,true))
+        T.event('COMMODITY_PURCHASE_FAILED');eq(M.job,job);eq(calls('search'),2)
+        local rows={tier(520,2550)}
+        if remaining>0 then table.insert(rows,1,tier(159,remaining)) end
+        T.scan.listings(id,rows,true,true);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+        check(not M.job and not M.pending);check(v.feedback:GetText():find('2 before, '..remaining..' now',1,true))
+        eq(v.request.plan.quantity,math.max(0,remaining-1));eq(calls('startPurchase'),1);eq(calls('confirmPurchase'),1)
+        eq(#v.purchaseLog.entries,0)
+    end
+end)
+test('five Runecloth can be retried after an explicit rejection without reopening the auction house',function()
+    local first=tier(159,6);first.auctionID=278843358
+    local v=open({first,tier(200,25)})
+    A.SniperCheck();response();clickAction(v);T.event('COMMODITY_PRICE_UPDATED',159,795)
+    T.advance(.89);T.event('COMMODITY_PURCHASE_FAILED')
+    eq(calls('cancelQuote'),1);check(not M.job and not M.pending)
+    eq(A.sniperActivity.entries[1].auctionID,nil);eq(#v.purchaseLog.entries,0)
+    clickAction(v);response();clickAction(v);T.event('COMMODITY_PRICE_UPDATED',159,795)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(calls('cancelQuote'),1)
+    eq(calls('startPurchase'),2);eq(calls('confirmPurchase'),2)
+    eq(v.purchaseLog.entries[1].quantity,5);eq(v.purchaseLog.entries[1].total,795)
+end)
+test('the rejection recheck obeys throttling, terminates on a dropped read, and stays idle when hidden',function()
+    local v=open({tier(159,2)})
+    A.SniperCheck();response();clickAction(v);T.event('COMMODITY_PRICE_UPDATED',159,159)
+    T.scan.ready(false);T.event('UI_ERROR_MESSAGE',1,ERR_AUCTION_DATABASE_ERROR)
+    check(not M.job);clickAction(v);check(M.job and not M.job.waiting);eq(calls('search'),1)
+    T.event('COMMODITY_PURCHASE_FAILED');T.scan.ready(true);T.event('AUCTION_HOUSE_THROTTLED_SYSTEM_READY')
+    eq(calls('search'),2);clickAction(v)
+    eq(calls('search'),2);T.event('AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED')
+    check(not M.job and v.action.enabled);check(v.feedback:GetText():find('retry',1,true))
+    check(v.feedback:GetText():find('Purchase confirmation',1,true))
+    A.SniperCheck();response();clickAction(v);T.event('COMMODITY_PRICE_UPDATED',159,159)
+    A.suite:Hide();local reads=calls('search');T.event('COMMODITY_PURCHASE_FAILED')
+    eq(calls('search'),reads);check(not M.pending);eq(calls('confirmPurchase'),2)
+end)
+test('a failed 19 Runecloth order unlocks on a recheck error and cannot trade the cached stack',function()
+    local v=open({tier(149,20)});A.SniperCheck();response();clickAction(v)
+    T.event('COMMODITY_PRICE_UPDATED',149,2831);T.advance(.85);T.event('COMMODITY_PURCHASE_FAILED')
+    local api=C_AuctionHouse
+    local has,refresh,send=api.HasSearchResults,api.RefreshCommoditySearchResults,api.SendSearchQuery
+    local native=0
+    api.HasSearchResults=function()return true end
+    api.RefreshCommoditySearchResults=function()native=native+1 end
+    api.SendSearchQuery=function(...)send(...);return true end
+    local ok,err=pcall(function()
+        for _,event in ipairs({'AUCTION_HOUSE_SHOW_ERROR','UI_ERROR_MESSAGE'}) do
+            press(v,true);local job=M.job;check(job and job.waiting);eq(native,0)
+            check(not v.request.result);eq(v.levelRows[1].quantity:GetText(),'20')
+            check(v.item.enabled and v.mode.enabled and v.cap.fields[2].enabled)
+            T.event('UI_ERROR_MESSAGE',1,'Unrelated spell error');eq(M.job,job)
+            T.advance(.2)
+            T.event(event,1,ERR_AUCTION_DATABASE_ERROR);check(not M.job and not M.pending)
+            check(v.action.enabled and v.mode.enabled)
+            T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);press(v,false)
+            check(not v.request.result);eq(calls('startPurchase'),1)
+        end
+        T.scan.ready(false);local serial,queries=M.serial,calls('search')
+        for i=1,12 do clickAction(v) end
+        eq(M.serial,serial+1);eq(calls('search'),queries);check(M.job and v.item.enabled)
+        T.scan.ready(true);T.event('AUCTION_HOUSE_THROTTLED_SYSTEM_READY');eq(calls('search'),queries+1)
+        T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id+1);check(M.job and not v.request.result)
+        T.scan.listings(id,{tier(149,1)},true,true);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+        eq(v.request.plan.quantity,0);check(not M.job);check(v.feedback:GetText():find('20 before, 1 now',1,true))
+        eq(calls('confirmPurchase'),1);eq(#v.purchaseLog.entries,0)
+    end)
+    api.HasSearchResults,api.RefreshCommoditySearchResults,api.SendSearchQuery=has,refresh,send
+    check(ok,err)
+end)
+test('a rejected order has one short recheck deadline across pages and editing its cap stops the check',function()
+    local v=open({tier(149,20)});A.SniperCheck();response();clickAction(v)
+    T.event('COMMODITY_PRICE_UPDATED',149,2831);T.event('COMMODITY_PURCHASE_FAILED')
+    clickAction(v);T.tick(1.5);check(M.job)
+    T.scan.listings(id,{tier(149,20)},true,false);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+    eq(calls('moreCommodity'),1);check(M.job)
+    T.tick(.5);check(not M.job and v.action.enabled);eq(calls('search'),2)
+    T.event('COMMODITY_SEARCH_RESULTS_ADDED',id);check(not v.request.result)
+    clickAction(v);T.advance(2.1)
+    T.scan.listings(id,{tier(149,20)},true,true);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+    check(not M.job and not v.request.result);eq(calls('confirmPurchase'),1)
+    clickAction(v);T.scan.listings(id,{},true,false);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+    check(not M.job and not v.request.result and v.item.enabled)
+    clickAction(v);check(M.job);v.cap:SetCopper(140);check(not M.job and not M.pending)
+    T.scan.listings(id,{tier(149,20)},true,true);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+    eq(calls('confirmPurchase'),1);check(not v.request.result)
+end)
+test('Sniper resolves an exact name in a live browse and never submits a purchase from a read response',function()
+    local v=open({tier(150,6)})
+    local other=id+1;T.setupItem(other,1,7,1)
+    T.scan.info(id,{itemName="Runecloth",isCommodity=true})
+    T.scan.info(other,{itemName="Runecloth Belt",isCommodity=true})
+    A.nameCache[A.Key(T.key(id))]=nil;A.nameCache[A.Key(T.key(other))]=nil
+    T.scan.browse({{itemKey=T.key(other),minPrice=10,totalQuantity=7},{itemKey=T.key(id),minPrice=150,totalQuantity=6}},true)
+    v.item:SetText('Runecloth');A.SniperClick();eq(M.job.kind,'browse')
+    T.tick();T.event('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED');check(M.job and M.job.key.itemID==id)
+    response();eq(v.request.plan.quantity,5);eq(calls('startPurchase'),0)
+    A.SniperClick();eq(M.pending.key.itemID,id);M:ClearTrade()
+end)
+test('Sniper buys a whole item auction by ID above a singleton, records its actual cost and manually refreshes only that variant',function()
+    local v=open({})
+    local name='Test Surplus Gear'
+    T.setupItem(101,2,4,10);T.scan.info(101,{itemName=name,isCommodity=false})
+    A.nameCache[A.Key(T.key(101))]=nil;T.scan.item(101).name=name
+    T.scan.browse({{itemKey=T.key(101),minPrice=90,totalQuantity=5}},true)
+    T.scan.listings(101,{T.itemOffer(99001,90,1),T.itemOffer(99002,300,3),T.itemOffer(99003,100,1)},false,true)
+    v.item:SetText(name);A.SniperClick();T.tick();T.event('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
+    T.tick();T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101))
+    eq(v.request.plan.quantity,3);eq(v.request.plan.total,300)
+    A.SniperClick();eq(calls('buyItem'),1);eq(M.pending.row.auctionID,99002)
+    T.event('AUCTION_HOUSE_PURCHASE_COMPLETED',99002)
+    local ledger=A.FeatureState().ledger;local e=ledger[#ledger]
+    eq(e.kind,'Purchase');eq(e.quantity,3);eq(e.cash,-300);eq(v.purchaseLog.entries[1].entry,e)
+    eq(v.request.result.resalePrice,90);check(v.resale:GetText():find('× 3 bought',1,true))
+    check(not M.job);clickAction(v);check(M.job and M.job.key.itemID==101)
+    T.tick();T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101))
+    eq(v.request.plan.quantity,0);eq(calls('buyItem'),1)
+end)
+test('Sniper checks the shopping budget and never purchases partial, zero-cap or offline results',function()
+    local v=open({tier(150,8)})
+    A.SniperCheck();response();local old=A.Option("budget")
+    A.db.options.budget=100;A.SniperClick();eq(calls('startPurchase'),0);A.db.options.budget=old
+    v.cap:SetCopper(0);A.SniperClick();check(M.job);response();eq(v.request.plan.quantity,0);eq(calls('startPurchase'),0)
+    v.cap:SetCopper(200);A.ahOpen=false;A.SniperClick();eq(calls('startPurchase'),0);A.ahOpen=true
+end)
+test('Typing lowercase runecloth with blank coins enables Refresh and returns live tiers without an order',function()
+    local v=open({tier(487,239),tier(488,402)})
+    T.scan.info(id,{itemName='Runecloth',isCommodity=true})
+    A.nameCache[A.Key(T.key(id))]=nil
+    T.scan.browse({{itemKey=T.key(id),minPrice=487,totalQuantity=641}},true)
+    v.cap:SetCopper(nil);v.item:SetText('  runecloth  ');v.item.scripts.OnTextChanged()
+    eq(v.action.enabled,true);eq(v.action:GetText(),'Refresh / Buy')
+    clickAction(v);T.tick();T.event('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED');response()
+    eq(v.request.plan.available,641);eq(v.request.plan.quantity,0);eq(#v.request.plan.tiers,2)
+    check(displayedLevels(v):find('239',1,true));check(v.feedback:GetText():find('maximum per unit',1,true))
+    check(not A.suite.status:IsShown());eq(v.action:GetText(),'Refresh / Buy');eq(calls('startPurchase'),0)
+    v.cap:SetCopper(487);check(v.action:GetText():find('Buy 238',1,true));eq(calls('startPurchase'),0)
+    -- Enter is always a read, even when the button offers a buy.
+    v.item.scripts.OnEnterPressed(v.item);check(M.job);response();eq(calls('startPurchase'),0)
+    v.cap:SetCopper(0);eq(v.action:GetText(),'Refresh / Buy');eq(v.request.plan.quantity,0)
+end)
+test('Sniper reports the lowest buyout above cap, an empty market and an invalid coin amount at the search controls',function()
+    local v=open({tier(487,239)})
+    A.SniperCheck();response()
+    check(v.feedback:GetText():find('above your maximum',1,true));eq(v.request.plan.quantity,0)
+    T.scan.listings(id,{},true,true);A.SniperCheck();response()
+    check(v.feedback:GetText():find('No buyouts',1,true))
+    v.cap.fields[2]:SetText('xx');v.cap.fields[2].scripts.OnTextChanged()
+    clickAction(v);check(v.feedback:GetText():find('valid gold',1,true))
+    check(not M.job);eq(calls('startPurchase'),0)
+end)
+test('Sniper displays the ten lowest levels across the cap and retains them when editing an expired quote',function()
+    local rows={tier(50,1,1),tier(100,3),tier(200,4)}
+    for price=300,1100,100 do rows[#rows+1]=tier(price,5) end
+    local v=open(rows);A.SniperCheck();response()
+    eq(v.request.plan.quantity,2);eq(v.request.plan.available,7)
+    local shown=displayedLevels(v)
+    eq(#v.levelRows,10);for _,row in ipairs(v.levelRows) do check(row:IsShown()) end
+    check(shown:find('0 / 1',1,true))
+    check(shown:find('2 surplus · Next buy',1,true));check(shown:find('Blocked by',1,true))
+    check(shown:find('|cff85888c'..A.PlainMoney(300),1,true));check(shown:find('+2 higher price tiers',1,true))
+    T.advance(31);local levels=v.request.plan.tiers
+    v.cap:SetCopper(40);eq(v.request.plan.tiers,levels);eq(v.request.plan.quantity,0)
+    shown=displayedLevels(v);local _,gray=shown:gsub('Above cap','');eq(gray,10)
+    v.cap:SetCopper(100);check(displayedLevels(v):find('2 surplus',1,true))
+    eq(v.action:GetText(),'Refresh / Buy');check(not M.job);eq(calls('startPurchase'),0)
+    A.SniperClick();check(displayedLevels(v):find('2 surplus',1,true));response()
+    check(v.action:GetText():find('Buy 2',1,true))
+end)
+test('a fresh Runecloth pile submits during search throttling and a later smaller pile buys only its surplus',function()
+    local v=open({tier(150,1)})
+    clickAction(v);response();eq(v.request.plan.quantity,0)
+    T.scan.listings(id,{tier(150,43)},true,true)
+    local searches=calls('search')
+    T.scan.ready(false);clickAction(v)
+    eq(v.request.plan.quantity,42);T.scan.ready(true);check(v.request.used);eq(calls('startPurchase'),1)
+    T.scan.listings(id,{tier(150,41)},true,true);T.event('COMMODITY_PRICE_UPDATED',150,6300)
+    eq(calls('confirmPurchase'),0)
+    check(not M.pending and v.request.used)
+    eq(calls('search'),searches);check(not M.job);eq(calls('startPurchase'),1)
+    clickAction(v);response();eq(calls('startPurchase'),2);eq(M.pending.quantity,40)
+    T.event('COMMODITY_PRICE_UPDATED',150,6000);eq(calls('confirmPurchase'),1)
+    T.scan.listings(id,{tier(150,1)},true,true)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');check(not M.job);clickAction(v);response();eq(v.request.plan.quantity,0)
+    eq(v.purchaseLog.rows[1].quantity:GetText(),'40')
+end)
+test('One existing unit plus 42 new Runecloth at the same price submits 42 and records the confirmed purchase',function()
+    local v=open({tier(150,1)})
+    clickAction(v);response()
+    T.scan.listings(id,{tier(150,1),tier(150,42),tier(201,90)},true,true)
+    local searches=calls('search');press(v,true);eq(calls('search'),searches)
+    eq(M.pending.quantity,42);eq(M.pending.previewTotal,6300);press(v,false)
+    T.event('COMMODITY_PRICE_UPDATED',150,6300);eq(calls('confirmPurchase'),1)
+    T.scan.listings(id,{tier(150,1),tier(201,90)},true,true)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');check(not M.job);clickAction(v);response()
+    eq(v.request.plan.quantity,0);eq(v.purchaseLog.rows[1].quantity:GetText(),'42')
+end)
+test('a native change behind the first row buys on the next press even when the row count stays fixed',function()
+    local v=open({tier(159,1,1),tier(159,1,1),tier(520,2550)})
+    clickAction(v);response();eq(v.request.plan.quantity,0)
+    T.scan.listings(id,{tier(159,1,1),tier(159,42),tier(520,2550)},true,true)
+    press(v,true);eq(calls('search'),1);eq(M.pending.quantity,42)
+    T.event('COMMODITY_PRICE_UPDATED',159,6678);eq(calls('confirmPurchase'),1)
+end)
+test('partial native stock cannot start a purchase from an earlier singleton check',function()
+    local v=open({tier(159,1)})
+    clickAction(v);response()
+    T.scan.listings(id,{tier(159,43)},true,false)
+    clickAction(v);eq(calls('startPurchase'),0);eq(calls('search'),2)
+    T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+    eq(calls('moreCommodity'),1);eq(calls('startPurchase'),0)
+end)
+test('An owned Runecloth is the reserve at its price and must still be there to confirm the entire competing stock',function()
+    local v=open({tier(150,41,1)})
+    A.SniperClick();response();eq(v.request.plan.quantity,40)
+    A.SniperClick();eq(M.pending.quantity,40)
+    T.scan.listings(id,{tier(150,40)},true,true)
+    T.event('COMMODITY_PRICE_UPDATED',150,6000);eq(calls('confirmPurchase'),0);check(not M.pending and not M.job)
+    clickAction(v);response();eq(M.pending.quantity,39)
+    T.event('COMMODITY_PRICE_UPDATED',150,5850);T.event('COMMODITY_PURCHASE_SUCCEEDED')
+    T.scan.listings(id,{tier(150,41,1)},true,true)
+    A.SniperClick();response();A.SniperClick()
+    T.event('COMMODITY_PRICE_UPDATED',150,6000);eq(calls('confirmPurchase'),2)
+end)
+test('A competing singleton blocks higher Runecloth while an owned singleton at the lower price leaves the higher surplus reachable',function()
+    local v=open({tier(100,1),tier(150,41)})
+    A.SniperClick();response();eq(v.request.plan.quantity,0)
+    check(displayedLevels(v):find('Blocked by',1,true));check(not displayedLevels(v):find('surplus',1,true))
+    T.scan.listings(id,{tier(100,1,1),tier(150,41)},true,true)
+    local reads=calls('search');press(v,true);eq(calls('search'),reads);eq(M.pending.quantity,40)
+    T.event('COMMODITY_PRICE_UPDATED',150,6000);eq(calls('confirmPurchase'),1)
+end)
+test('A Buy click never grows with the pile and declines a price level that has fallen to its final unit',function()
+    local v=open({tier(150,41)})
+    A.SniperClick();response();T.scan.listings(id,{tier(150,65)},true,true)
+    A.SniperClick();eq(M.pending.quantity,40);eq(M.pending.previewTotal,6000)
+    T.scan.listings(id,{tier(150,1)},true,true)
+    T.event('COMMODITY_PRICE_UPDATED',150,6000);eq(calls('confirmPurchase'),0)
+    T.scan.listings(id,{tier(150,41)},true,true);A.SniperClick();response()
+    T.scan.listings(id,{tier(150,1)},true,true);A.SniperClick()
+    check(M.job);check(not M.pending);eq(calls('startPurchase'),1)
+end)
+test('Sniper posts exactly one carried Runecloth at the independent preset, records the receipt and waits for a manual refresh',function()
+    local v=open({tier(200,5)})
+    T.bag({itemID=id,hyperlink='item:'..id,stackCount=20})
+    local old=C_AuctionHouse.GetItemCommodityStatus
+    C_AuctionHouse.GetItemCommodityStatus=function()return Enum.ItemCommodityStatus.Commodity end
+    local ok,why=pcall(function()
+        v.item:SetText('runecloth');v.item.scripts.OnTextChanged()
+        A.RememberResolvedName(T.key(id),'Runecloth')
+        v.postPrice:SetCopper(151)
+        A.SaveSellProfile({key=T.key(id)},18,600,100,3)
+        local profile=A.SellProfile(T.key(id))
+        v.post.scripts.OnClick();eq(calls('postCommodity'),1);eq(M.pending.quantity,1);eq(M.pending.price,151)
+        eq(M.pending.duration,A.DefaultPostDuration());eq(M.pending.source,'Sniper')
+        local post
+        for _,c in ipairs(T.calls())do if c.name=='postCommodity' then post=c end end
+        eq(post.args[3],1);eq(post.args[4],151)
+        v.post.scripts.OnClick();eq(calls('postCommodity'),1)
+        T.event('AUCTION_HOUSE_AUCTION_CREATED',654321)
+        check(not M.job);eq(calls('search'),0);A.SniperCheck();response()
+        eq(A.SellProfile(T.key(id)),profile);check(v.receipt:GetText():find('Last post: 1 x',1,true))
+        eq(calls('postCommodity'),1);eq(calls('startPurchase'),0);eq(v.cap:GetCopper(),200)
+        v.item:SetText('Silk Cloth');v.item.scripts.OnTextChanged();eq(v.postPrice:GetCopper(),0)
+        v.item:SetText('Runecloth');v.item.scripts.OnTextChanged();eq(v.postPrice:GetCopper(),151)
+    end)
+    C_AuctionHouse.GetItemCommodityStatus=old;check(ok,why)
+end)
+test('Sniper rejects missing stock and prices below the Selling minimum, and handles a required second posting click',function()
+    local v=open({});v.postPrice:SetCopper(150)
+    T.bag({itemID=101,hyperlink='item:101'});v.post.scripts.OnClick()
+    check(v.feedback:GetText():find('No sellable copy',1,true));check(not M.pending)
+    T.bag({itemID=id,hyperlink='item:'..id});A.SaveSellProfile({key=T.key(id)},12,500,200,1)
+    v.post.scripts.OnClick();check(v.feedback:GetText():find('below your saved minimum',1,true));eq(calls('postItem'),0)
+    local old=C_AuctionHouse.PostItem
+    C_AuctionHouse.PostItem=function(...)old(...);return true end
+    local ok,why=pcall(function()
+        v.postPrice:SetCopper(250);v.post.scripts.OnClick()
+        eq(M.pending.state,'serverReview');check(v.post.enabled);eq(v.post:GetText(),'Complete posting')
+        v.post.scripts.OnClick();eq(calls('confirmPostItem'),1);eq(calls('postItem'),1)
+        T.event('AUCTION_HOUSE_POST_ERROR');check(not M.pending);eq(calls('startPurchase'),0)
+    end)
+    C_AuctionHouse.PostItem=old;check(ok,why)
+end)
+test('Sniper purchase log records only successful receipts once and rebuilds from the saved character ledger',function()
+    local v=open({tier(150,43)})
+    local log=v.purchaseLog;check(log.empty:IsShown())
+    A.SniperClick();response();A.SniperClick()
+    T.event('COMMODITY_PURCHASE_FAILED');eq(#log.entries,0)
+    A.SniperClick();response();A.SniperClick()
+    T.event('COMMODITY_PRICE_UPDATED',150,6300);eq(#log.entries,0)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');T.event('COMMODITY_PURCHASE_SUCCEEDED');response()
+    eq(#log.entries,1);eq(#A.FeatureState().ledger,1)
+    local e=log.entries[1];eq(e.entry.origin,'Sniper');eq(e.quantity,42);eq(e.total,6300)
+    eq(log.rows[1].unitPaid:GetText(),A.Money(150))
+    eq(log.rows[1].paid:GetText(),A.Money(6300));eq(log.rows[1].stamp:GetText(),date('%H:%M',e.seen))
+    local saved={};for k,value in pairs(e.entry) do saved[k]=value end
+    T.reset();A.FeatureState().ledger={saved};A.OpenSuite('Sniper')
+    eq(A.suite.sniper.purchaseLog.entries[1].entry,saved);eq(#T.calls(),0)
+    eq(A.suite.sniper.purchaseLog.rows[1].unitPaid:GetText(),A.Money(150))
+    T.setupItem(id,1,7,1);T.scan.listings(id,{tier(500,75)},true,true)
+    A.suite.sniper.item:SetText(tostring(id));A.SniperCheck();response()
+    check(A.suite.sniper.resale:GetText():find('× 42 bought',1,true))
+end)
+test('Reset session clears all Sniper totals and visible purchases while History and the ledger keep their receipts',function()
+    local v=open({tier(200,30)});A.SniperCheck();response()
+    local state=A.FeatureState();local key=T.key(id)
+    for i=1,55 do A.AddLedger({kind='Purchase',origin='Sniper',key=key,quantity=2,cash=-200}) end
+    local sale=A.AddLedger({kind='Sale',key=key,quantity=1,proceeds=185})
+    A.RefreshSuite();local log=v.purchaseLog
+    eq(#log.entries,50);check(v.resale:GetText():find('× 110 bought',1,true))
+    log.scripts.OnMouseWheel(log,-5);eq(log.offset,5)
+    local first=state.ledger[1];local history=A.RecentTradeRows('History')
+    local queryCount=calls('search')
+    v.resetSession.scripts.OnClick()
+    eq(#log.entries,0);eq(log.offset,0);check(log.empty:IsShown())
+    local display=T.plain(v.resale:GetText())
+    check(display:find('Est. profit if all resold  '..A.PlainMoney(0),1,true))
+    check(display:find('× 0 bought',1,true));check(display:find('Spent  '..A.PlainMoney(0),1,true))
+    eq(#state.ledger,56);eq(state.ledger[1],first);eq(A.RecentTradeRows('History'),history);eq(history[1].entry,sale)
+    eq(calls('search'),queryCount)
+    local new=A.AddLedger({kind='Purchase',origin='Sniper',key=key,quantity=3,cash=-300})
+    A.RefreshSuite();eq(#log.entries,1);eq(log.entries[1].entry,new)
+    display=T.plain(v.resale:GetText())
+    check(display:find('× 3 bought',1,true));check(display:find('Spent  '..A.PlainMoney(300),1,true))
+    -- Multiple presses and purchases can share the very same receipt timestamp.
+    local session=state.sniperSession;v.resetSession.scripts.OnClick()
+    check(state.sniperSession>session);eq(#log.entries,0);eq(#state.ledger,57)
+end)
+test('a purchase confirmed after Reset session belongs to the new session and survives reopening from saved records',function()
+    local v=open({tier(150,3)});local state=A.FeatureState()
+    local before=A.AddLedger({kind='Purchase',origin='Sniper',key=T.key(id),quantity=15,cash=-1500})
+    clickAction(v);response();clickAction(v);T.event('COMMODITY_PRICE_UPDATED',150,300)
+    local pending=M.pending;eq(pending.state,'waiting')
+    v.resetSession.scripts.OnClick();eq(#v.purchaseLog.entries,0);eq(M.pending,pending)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');T.event('COMMODITY_PURCHASE_SUCCEEDED')
+    eq(#v.purchaseLog.entries,1);eq(v.purchaseLog.entries[1].quantity,2);eq(#state.ledger,2)
+    local session,ledger=state.sniperSession,{before,state.ledger[2]}
+    T.reset();state=A.FeatureState();state.sniperSession=session;state.ledger=ledger;A.OpenSuite('Sniper')
+    local log=A.suite.sniper.purchaseLog
+    eq(#log.entries,1);eq(log.entries[1].entry,ledger[2]);eq(#A.RecentTradeRows('History'),2)
+end)
+test('Sniper resale values confirmed units at remaining competitive stock after the fee',function()
+    local v=open({tier(100,1000,1000),tier(150,40),tier(160,11,10),tier(500,75)})
+    A.db.settings.cut=5
+    v.cap:SetCopper(150);chooseMode(v,'Buy all within cap')
+    A.SniperCheck();response()
+    eq(v.request.result.resalePrice,150)
+    clickAction(v);T.event('COMMODITY_PRICE_UPDATED',150,6000)
+    check(v.resale:GetText():find('× 0 bought',1,true))
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');T.event('COMMODITY_PURCHASE_SUCCEEDED')
+    eq(v.request.result.resalePrice,500)
+    local text=T.plain(v.resale:GetText())
+    check(text:find('× 40 bought',1,true));check(text:find('Spent  '..A.PlainMoney(6000),1,true))
+    check(text:find('Est. profit if all resold  '..A.PlainMoney(13000),1,true))
+    A.db.settings.cut=10;A.RefreshSuite();check(T.plain(v.resale:GetText()):find(A.PlainMoney(12000),1,true))
+    eq(calls('search'),1);eq(calls('confirmPurchase'),1)
+end)
+test('Sniper resale counts receipts beyond the visible fifty and isolates the exact item and purchase origin',function()
+    local v=open({tier(300,10),tier(100000,1)})
+    A.db.settings.cut=5
+    for n=1,52 do A.AddLedger({kind='Purchase',origin='Sniper',key=T.key(id),quantity=1,cash=-500}) end
+    A.AddLedger({kind='Purchase',origin='Sniper',key=T.key(id),quantity=3,unitCost=400})
+    local variant=T.key(id);variant.itemSuffix=34
+    A.AddLedger({kind='Purchase',origin='Sniper',key=variant,quantity=50,cash=-50})
+    A.AddLedger({kind='Purchase',key=T.key(id),quantity=100,cash=-100})
+    A.SniperCheck();response();eq(#v.purchaseLog.entries,50);eq(v.request.result.resalePrice,300)
+    local text=T.plain(v.resale:GetText())
+    check(text:find('× 55 bought',1,true));check(text:find('Spent  '..A.PlainMoney(27200),1,true))
+    check(text:find(A.PlainMoney(15675-27200),1,true))
+    v.item:SetText('Silk Cloth');v.item.scripts.OnTextChanged()
+    check(not v.resale:GetText():find('55 bought',1,true))
+end)
+test('Sniper resale uses the reconciled book and withholds an estimate when all competing units were bought',function()
+    local v=open({tier(149,10)});v.cap:SetCopper(300);chooseMode(v,'Buy all within cap')
+    clickAction(v);response();clickAction(v)
+    T.scan.listings(id,{tier(160,10)},true,true);T.event('COMMODITY_PRICE_UPDATED',160,1600)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED')
+    check(v.resale:GetText():find('No competing buyout',1,true));check(v.resale:GetText():find('× 10 bought',1,true))
+    T.scan.listings(id,{tier(400,20,20)},true,true);A.SniperCheck();response()
+    check(v.resale:GetText():find('No competing buyout',1,true));check(not v.request.result.resalePrice)
+    T.scan.listings(id,{tier(100,1),tier(500,1)},true,true);A.SniperCheck();response()
+    eq(v.request.result.resalePrice,100)
+end)
+test('Sniper scrolls its 50 most recent buys independently of History and keeps the visible purchase when a new one arrives',function()
+    local v=open({});local log=v.purchaseLog
+    local function buy(origin,n)
+        return A.AddLedger({kind='Purchase',origin=origin,key=T.key(id),name='Runecloth',quantity=n,cash=-150*n})
+    end
+    for n=1,54 do buy('Sniper',n) end
+    for n=1,55 do buy(nil,n) end
+    A.AddLedger({kind='Posting',origin='Sniper',quantity=1,cash=-1})
+    A.RefreshSuite();eq(#log.entries,50);eq(log.entries[1].quantity,54);eq(log.entries[50].quantity,5)
+    eq(A.RecentTradeRows()[1].quantity,55);check(not log.empty:IsShown())
+    log.scripts.OnMouseWheel(log,-3);eq(log.rows[1].quantity:GetText(),'51')
+    buy('Sniper',60);A.RefreshSuite();eq(log.rows[1].quantity:GetText(),'51')
+    log.scripts.OnMouseWheel(log,-100);eq(log.rows[8].quantity:GetText(),'6')
+    log.scripts.OnMouseWheel(log,100);eq(log.rows[1].quantity:GetText(),'60')
+    v.item:SetText('Silk Cloth');v.item.scripts.OnTextChanged();eq(log.rows[1].quantity:GetText(),'60')
+end)
+
+test('Sniper Activity follows a real purchase receipt once and never sends a request of its own',function()
+    local v=open({tier(159,2)})
+    local log=v.activityLog
+    check(log.empty:IsShown());A.SniperCheck();response()
+    local events=log.session.entries
+    eq(#events,1);eq(events[1].title,'Stack found');eq(events[1].quantity,1);eq(events[1].total,159)
+    A.SniperCheck();response();eq(#events,1)
+    clickAction(v);eq(#events,1);eq(events[1].title,'Stack found')
+    T.event('COMMODITY_PRICE_UPDATED',159,159);eq(events[1].title,'Buy submitted')
+    eq(#v.purchaseLog.entries,0)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');T.event('COMMODITY_PURCHASE_SUCCEEDED')
+    eq(#events,3);eq(events[1].title,'Bought');eq(events[1].detail,'COMMODITY_PURCHASE_SUCCEEDED')
+    eq(#v.purchaseLog.entries,1);check(log.rows[1].head:GetText():find('Bought',1,true))
+    eq(calls('search'),2);eq(calls('startPurchase'),1);eq(calls('confirmPurchase'),1)
+    A.OpenSuite('Home');A.OpenSuite('Sniper');eq(v.activityLog.session.entries,events)
+end)
+test('Activity preserves the failed stage, elapsed time and matching internal error without inventing a sale',function()
+    local v=open({tier(159,2)});clickAction(v);response();clickAction(v)
+    T.event('COMMODITY_PRICE_UPDATED',159,159);T.advance(.86);T.event('COMMODITY_PURCHASE_FAILED')
+    local events=v.activityLog.session.entries;local failure=events[1]
+    eq(failure.title,'Purchase failed');eq(failure.event,'COMMODITY_PURCHASE_FAILED')
+    check(failure.detail:find('Purchase confirmation (0.86s)',1,true))
+    T.event('UI_ERROR_MESSAGE',13,ERR_AUCTION_DATABASE_ERROR)
+    eq(failure.title,'Internal auction error');eq(failure.extraText,ERR_AUCTION_DATABASE_ERROR)
+    eq(failure.extraEvent,'UI_ERROR_MESSAGE (13)');eq(#events,3)
+    T.event('COMMODITY_PURCHASE_FAILED');eq(#events,3)
+    T.scan.listings(id,{tier(520,25)},true,true);clickAction(v);response()
+    eq(events[1].title,'No stock at that price');check(events[1].detail:find('2 before, 0 now',1,true))
+    eq(events[1].total,159);eq(#v.purchaseLog.entries,0);eq(calls('confirmPurchase'),1)
+end)
+test('an unrelated later error cannot relabel a generic Sniper rejection',function()
+    local v=open({tier(159,2)});clickAction(v);response();clickAction(v)
+    T.event('COMMODITY_PRICE_UPDATED',159,159);T.event('COMMODITY_PURCHASE_FAILED')
+    local failure=v.activityLog.session.entries[1];T.advance(.1);T.event('UI_ERROR_MESSAGE',13,ERR_AUCTION_DATABASE_ERROR)
+    eq(failure.title,'Purchase failed');check(not failure.extraEvent)
+end)
+test('a numbered AH error exposes its stage, server code and actual order on hover',function()
+    local v=open({tier(159,3)});clickAction(v);response();clickAction(v);T.advance(.24)
+    local enums,util,add=Enum.AuctionHouseError,AuctionHouseUtil,GameTooltip.AddLine
+    Enum.AuctionHouseError={DatabaseError=73,ItemNotFound=74}
+    AuctionHouseUtil={GetErrorText=function()return 'Internal auction error' end}
+    local lines={}
+    GameTooltip.AddLine=function(_,line)lines[#lines+1]=line end
+    local ok,why=pcall(function()
+        T.event('AUCTION_HOUSE_SHOW_ERROR',73)
+        local row=v.activityLog.rows[1];eq(row.entry.title,'Internal auction error')
+        row.scripts.OnEnter(row)
+        local text=table.concat(lines,'\n')
+        check(text:find('2 x Runecloth',1,true));check(text:find(A.Money(318),1,true))
+        check(text:find('Listing estimate',1,true));check(text:find('Estimated per unit',1,true))
+        check(text:find('WoW returned no purchase quote.',1,true))
+        check(text:find('Price quote (0.24s)',1,true));check(text:find('AUCTION_HOUSE_SHOW_ERROR (73)',1,true))
+        eq(calls('confirmPurchase'),0);eq(#v.purchaseLog.entries,0)
+    end)
+    Enum.AuctionHouseError,AuctionHouseUtil,GameTooltip.AddLine=enums,util,add
+    check(ok,why)
+end)
+test('error 10 makes the next press a fresh keyed lookup and buys only on its fresh response',function()
+    for _,stage in ipairs({'quote','confirmation','blocked quote'}) do
+        local v=open({tier(159,30),tier(500,80)});chooseMode(v,'Leave two at each price');v.cap:SetCopper(300)
+        clickAction(v);response();clickAction(v);eq(M.pending.quantity,28)
+        if stage=='confirmation' then T.event('COMMODITY_PRICE_UPDATED',159,159*28)
+        elseif stage=='blocked quote' then T.event('ADDON_ACTION_BLOCKED','SWMG','StartCommoditiesPurchase') end
+        T.event('AUCTION_HOUSE_SHOW_ERROR',10)
+        eq(v.action:GetText(),'Refresh Runecloth');check(A.ahOpen and v.action.enabled and not M.job and not M.pending)
+        local reads,starts,sends=calls('search'),calls('startPurchase'),calls('confirmPurchase')
+        local api=C_AuctionHouse;local send,has,refresh=api.SendSearchQuery,api.HasSearchResults,api.RefreshCommoditySearchResults
+        local sentKey,refreshes=nil,0
+        api.SendSearchQuery=function(k,...) sentKey=k.itemID;send(k,...);return true end
+        api.HasSearchResults=function()return true end
+        api.RefreshCommoditySearchResults=function()refreshes=refreshes+1 end
+        local ok,why=pcall(function()
+            T.scan.ready(false);clickAction(v);local job=M.job
+            check(job and not job.waiting and job.key.itemID==id and not v.request.result)
+            spamAction(v);T.event('COMMODITY_PRICE_UPDATED',159,159*28);eq(M.job,job)
+            T.scan.ready(true);T.event('AUCTION_HOUSE_THROTTLED_SYSTEM_READY')
+            eq(sentKey,id);eq(calls('search'),reads+1);eq(refreshes,0);eq(M.job,job)
+            T.event('UI_ERROR_MESSAGE',1,ERR_AUCTION_DATABASE_ERROR);eq(M.job,job)
+            T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id+1);check(not v.request.result and not M.pending)
+            T.scan.listings(id,{tier(202,50),tier(500,80)},true,true);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+            eq(v.request.plan.quantity,48);eq(v.request.plan.total,48*202)
+            eq(calls('startPurchase'),starts+1);eq(calls('confirmPurchase'),sends)
+            press(v,true);eq(M.pending.quantity,48);eq(M.pending.limit,300);eq(calls('search'),reads+1)
+            T.event('COMMODITY_PRICE_UPDATED',202,48*202);press(v,false);spamAction(v)
+            eq(calls('confirmPurchase'),sends+1);T.event('COMMODITY_PURCHASE_SUCCEEDED')
+            eq(#v.purchaseLog.entries,1);eq(v.purchaseLog.entries[1].quantity,48);eq(v.purchaseLog.entries[1].total,48*202)
+        end)
+        api.SendSearchQuery,api.HasSearchResults,api.RefreshCommoditySearchResults=send,has,refresh;check(ok,why)
+    end
+end)
+test('an error 10 refresh cannot buy the old offer if fresh stock is reserved, expensive or missing',function()
+    for _,rows in ipairs({{tier(159,2),tier(500,50)},{tier(500,50)}, {}}) do
+        local v=open({tier(159,30)});chooseMode(v,'Leave two at each price');v.cap:SetCopper(300)
+        clickAction(v);response();clickAction(v);T.event('AUCTION_HOUSE_SHOW_ERROR',10)
+        clickAction(v);T.scan.listings(id,rows,true,true);response();eq(v.request.plan.quantity,0)
+        clickAction(v);eq(calls('startPurchase'),1);eq(calls('confirmPurchase'),0);check(A.ahOpen and not M.pending)
+    end
+end)
+test('Activity reports a missing auction separately from a protected reserve and an over-limit quote',function()
+    local v=open({tier(159,2)});A.SniperCheck();response()
+    T.scan.listings(id,{tier(159,1)},true,true);clickAction(v)
+    local events=v.activityLog.session.entries
+    eq(events[1].title,'Reserve protected');eq(calls('startPurchase'),0)
+    T.scan.listings(id,{tier(159,2)},true,true);response();clickAction(v)
+    T.event('COMMODITY_PRICE_UPDATED',299,299);eq(events[1].title,'Quoted unit above cap');eq(events[1].total,299)
+    check(events[1].detail:find(A.Money(299),1,true));eq(calls('confirmPurchase'),0)
+    M:Stop('Change item')
+    T.setupItem(101,2,4,10)
+    T.scan.listings(101,{T.itemOffer(601,100,1),T.itemOffer(602,100,1)},false,true)
+    v.item:SetText('101');v.key=T.key(101);v.keyText='101';v.keyScope=M.scope
+    A.SniperCheck();T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101))
+    local auctionID=v.request.plan.row.auctionID
+    T.scan.listings(101,{},false,true);clickAction(v)
+    eq(events[1].title,'Listing unavailable');eq(events[1].auctionID,auctionID);eq(calls('buyItem'),0)
+end)
+test('Activity scrolls independently, preserves its visible event, and caps session memory',function()
+    local v=open({tier(159,2)});A.SniperCheck();response()
+    local log=v.activityLog
+    for i=1,105 do A.LogSniperActivity(v.request,'sent','Event '..i,'test detail') end
+    A.RefreshSuite();eq(#log.session.entries,100);eq(log.rows[1].entry.title,'Event 105')
+    log.scripts.OnMouseWheel(log,-3);eq(log.rows[1].entry.title,'Event 102');eq(v.purchaseLog.offset,0)
+    A.LogSniperActivity(v.request,'sent','Event 106','test detail');A.RefreshSuite()
+    eq(log.rows[1].entry.title,'Event 102')
+    log.scripts.OnMouseWheel(log,-150);eq(log.rows[#log.rows].entry.title,'Event 7')
+    eq(calls('search'),1);eq(calls('startPurchase'),0)
+end)
+A.SniperMaxQuotedUnit=aggregateBound
+
+test('Buy all requests a full cheapest tier when a combined quote could hide an over-cap unit',function()
+    local v=open({tier(150,20),tier(200,30)});chooseMode(v,'Buy all within cap');v.cap:SetCopper(300)
+    clickAction(v);response();eq(M.pending.quantity,20);eq(M.pending.previewTotal,3000)
+    local entry=v.activityLog.session.entries[1]
+    check(entry.quoteRequested);eq(entry.quantity,20);eq(entry.total,3000)
+    T.event('COMMODITY_PRICE_UPDATED',150,3000);T.event('COMMODITY_PURCHASE_SUCCEEDED')
+    T.tick(5);check(not M.pending and not M.job);eq(calls('startPurchase'),1);eq(calls('search'),1)
+end)
+test('Refresh / Buy submits an exact individual auction on detection without another item search',function()
+    local v=open({});T.setupItem(101,2,4,10)
+    T.scan.listings(101,{T.itemOffer(601,100,1),T.itemOffer(602,100,1)},false,true)
+    v.item:SetText('101');v.key=T.key(101);v.keyText='101';v.keyScope=M.scope
+    clickAction(v);eq(calls('search'),1);eq(calls('buyItem'),0)
+    T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101));eq(calls('buyItem'),1)
+    spamAction(v);T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101));eq(calls('search'),1);eq(calls('buyItem'),1)
+end)
+test('aggregate-only quotes bound every paid unit, including equal-total mixed-price stacks',function()
+    for cap=1,10 do
+        for a=1,9 do for b=a,12 do for c=b,14 do
+            if A.SniperMaxQuotedUnit(a+b+c,3)<=cap then check(c<=cap) end
+        end end end
+    end
+    local v=open({tier(200,3)});chooseMode(v,'Buy all within cap');v.cap:SetCopper(300)
+    clickAction(v);response();clickAction(v);eq(M.pending.quantity,3)
+    -- Server now has 2 at 1s and 1 at 4s. The three-unit total is still 6s.
+    T.scan.listings(id,{tier(100,2),tier(400,1)},true,true)
+    T.event('COMMODITY_PRICE_UPDATED',200,600);check(not M.pending and not M.job);eq(calls('confirmPurchase'),0)
+    clickAction(v);T.scan.listings(id,{tier(100,1),tier(400,1)},true,true);response()
+    eq(M.pending.quantity,1);T.event('COMMODITY_PRICE_UPDATED',100,100)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(calls('confirmPurchase'),1);check(not M.pending)
+end)
+test('Leave two requests the displayed surplus immediately after the refresh button has been released',function()
+    for _,count in ipairs({2,3,4,5,45,50,87}) do
+        local v=open({tier(159,1),tier(159,count-1),tier(500,90)})
+        chooseMode(v,'Leave two at each price');v.cap:SetCopper(300)
+        clickAction(v);eq(calls('startPurchase'),0);response();eq(v.request.plan.quantity,count-2)
+        if count==2 then eq(calls('startPurchase'),0)
+        else
+            local n=count-2;eq(M.pending.quantity,n);eq(calls('startPurchase'),1);eq(calls('confirmPurchase'),0)
+            T.event('COMMODITY_PRICE_UPDATED',159,n*159);eq(M.pending.state,'waiting')
+            spamAction(v);eq(calls('search'),1);eq(calls('cancelQuote'),0)
+            eq(calls('startPurchase'),1);eq(#v.activityLog.session.entries,2);eq(v.activityLog.session.entries[1].title,'Buy submitted')
+            eq(v.activityLog.session.entries[2].title,'Stack found');check(v.activityLog.session.entries[2].quoteRequested)
+            T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(calls('confirmPurchase'),1)
+            eq(#v.purchaseLog.entries,1);eq(v.purchaseLog.entries[1].quantity,n);eq(v.purchaseLog.entries[1].total,159*n)
+            check(not M.pending and not M.job)
+        end
+    end
+end)
+test('synchronous and delayed matching results both request the surplus once during a held press',function()
+    for _,synchronous in ipairs({true,false}) do
+        local v=open({tier(159,50)});chooseMode(v,'Leave two at each price');v.cap:SetCopper(300)
+        local api=C_AuctionHouse;local send=api.SendSearchQuery
+        if synchronous then
+            api.SendSearchQuery=function(...) send(...);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);return true end
+        end
+        local ok,err=pcall(function()
+            press(v,true)
+            if not synchronous then T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id) end
+            eq(v.request.plan.quantity,48);eq(calls('startPurchase'),1)
+            press(v,false);eq(calls('startPurchase'),1)
+            press(v,true);eq(M.pending.quantity,48);eq(calls('startPurchase'),1)
+            T.event('COMMODITY_PRICE_UPDATED',159,48*159);eq(calls('confirmPurchase'),1)
+            press(v,false);spamAction(v);eq(calls('search'),1);eq(calls('cancelQuote'),0);eq(calls('confirmPurchase'),1)
+        end)
+        api.SendSearchQuery=send;check(ok,err)
+    end
+end)
+test('only a current Refresh / Buy press can start a purchase from incoming Leave two listings',function()
+    for _,reason in ipairs({'read only','pointer left','different target','cap edited','expired','tab closed'}) do
+        local v=open({tier(159,50)});chooseMode(v,'Leave two at each price');v.cap:SetCopper(300)
+        if reason=='read only' then A.SniperCheck() else clickAction(v) end
+        if reason=='pointer left' then v.action.scripts.OnLeave(v.action)
+        elseif reason=='different target' then v.item:SetText('Linen Cloth')
+        elseif reason=='cap edited' then v.cap:SetCopper(299)
+        elseif reason=='expired' then T.advance(31)
+        elseif reason=='tab closed' then A.OpenSuite('Home') end
+        T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id+1);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+        eq(calls('startPurchase'),0,reason);eq(calls('confirmPurchase'),0,reason)
+    end
+end)
+test('a throttled click starts its purchase after a synchronous item lookup has unwound',function()
+    local v=open({tier(159,50)});chooseMode(v,'Leave two at each price');v.cap:SetCopper(300)
+    local api=C_AuctionHouse;local send,start=api.SendSearchQuery,api.StartCommoditiesPurchase
+    local inRead,overlap=false,false
+    api.SendSearchQuery=function(...)
+        inRead=true;send(...);T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);inRead=false;return true
+    end
+    api.StartCommoditiesPurchase=function(...) overlap=inRead;return start(...) end
+    local ok,err=pcall(function()
+        T.scan.ready(false);clickAction(v);eq(calls('startPurchase'),0)
+        T.scan.ready(true);T.event('AUCTION_HOUSE_THROTTLED_SYSTEM_READY')
+        eq(calls('search'),1);eq(calls('startPurchase'),1);eq(M.pending.quantity,48);check(not overlap)
+    end)
+    api.SendSearchQuery,api.StartCommoditiesPurchase=send,start;check(ok,err)
+end)
+test('a rejected event-side purchase can use the next physical click without refreshing again',function()
+    local v=open({tier(159,50)});chooseMode(v,'Leave two at each price');v.cap:SetCopper(300)
+    clickAction(v);response();eq(M.pending.quantity,48)
+    T.event('ADDON_ACTION_BLOCKED','SWMG','StartCommoditiesPurchase')
+    check(not M.pending and v.request.blockedBuy);eq(calls('confirmPurchase'),0)
+    clickAction(v);spamAction(v);eq(calls('search'),1);eq(calls('startPurchase'),2);eq(M.pending.quantity,48)
+    T.event('COMMODITY_PRICE_UPDATED',159,48*159);T.event('COMMODITY_PURCHASE_SUCCEEDED')
+    eq(calls('confirmPurchase'),1);eq(#v.purchaseLog.entries,1)
+end)
+test('a bulk quote cannot spend 43 if the unit, total, current tier or complete book no longer matches',function()
+    for _,change in ipairs({'unit','total','tier','incomplete','over cap'}) do
+        local v=open({tier(159,45)});chooseMode(v,'Leave two at each price');v.cap:SetCopper(300)
+        clickAction(v);response();clickAction(v)
+        eq(M.pending.quantity,43);local unit,total=159,43*159
+        if change=='unit' then unit=160
+        elseif change=='total' then unit,total=160,total+1
+        elseif change=='tier' then
+            -- The same total can now come from 1 at 158, 41 at 159 and 1 at 160.
+            T.scan.listings(id,{tier(158,1),tier(159,41),tier(160,3)},true,true)
+        elseif change=='incomplete' then T.scan.listings(id,{tier(159,45)},true,false)
+        else unit,total=301,43*301 end
+        T.event('COMMODITY_PRICE_UPDATED',unit,total);eq(calls('confirmPurchase'),0)
+    end
+end)
+test('Leave two rejects a fully higher-tier quote for 28 without guessing 27 and accepts the next fresh stack',function()
+    local v=open({tier(159,30),tier(500,50)});chooseMode(v,'Leave two at each price');v.cap:SetCopper(300)
+    clickAction(v);response();clickAction(v);eq(M.pending.quantity,28)
+    T.event('COMMODITY_PRICE_UPDATED',500,28*500)
+    local e=v.activityLog.session.entries[1]
+    eq(e.title,'Quoted unit above cap');eq(e.quotedUnit,500);eq(e.total,28*500);eq(e.previewTotal,28*159)
+    check(not M.pending and not M.job);check(v.action.enabled);eq(calls('search'),1)
+    eq(calls('startPurchase'),1);eq(calls('confirmPurchase'),0);eq(calls('cancelQuote'),1)
+    T.event('COMMODITY_PRICE_UPDATED',159,27*159);eq(calls('confirmPurchase'),0)
+    spamAction(v);eq(calls('startPurchase'),1);eq(calls('search'),2)
+    T.scan.listings(id,{tier(159,29),tier(500,50)},true,true);response();clickAction(v)
+    eq(M.pending.quantity,27);T.event('COMMODITY_PRICE_UPDATED',159,27*159)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(calls('confirmPurchase'),1);eq(v.purchaseLog.entries[1].quantity,27)
+end)
+test('a repriced single in every mode submits at the actual quoted price on its first reply',function()
+    for _,mode in ipairs(buyModes) do
+        local v=open({tier(194,mode.keep+1)});chooseMode(v,mode.name);v.cap:SetCopper(300)
+        clickAction(v);response();eq(M.pending.quantity,1)
+        T.event('COMMODITY_PRICE_UPDATED',193,193);eq(calls('confirmPurchase'),1)
+        T.event('COMMODITY_PURCHASE_SUCCEEDED')
+        eq(v.purchaseLog.entries[1].total,193);eq(calls('startPurchase'),1);eq(calls('search'),1)
+    end
+end)
+test('Leave two skips the 20 Runecloth quote above cap and buys the cheaper single on the next matching listing',function()
+    local v=open({tier(194,22),tier(990,90)});chooseMode(v,'Leave two at each price');v.cap:SetCopper(300)
+    clickAction(v);response();eq(M.pending.quantity,20);eq(M.pending.previewTotal,3880)
+    T.event('COMMODITY_PRICE_UPDATED',524,10480)
+    check(not M.job and not M.pending);eq(calls('search'),1);eq(calls('startPurchase'),1);eq(calls('confirmPurchase'),0)
+    eq(v.activityLog.session.entries[1].title,'Quoted unit above cap')
+    clickAction(v);T.scan.listings(id,{tier(194,3)},true,true);response();eq(M.pending.quantity,1)
+    T.event('COMMODITY_PRICE_UPDATED',193,193)
+    eq(M.pending.state,'waiting');eq(calls('search'),2);eq(calls('startPurchase'),2);eq(calls('confirmPurchase'),1)
+    spamAction(v);T.event('COMMODITY_PRICE_UPDATED',193,193);T.event('COMMODITY_PURCHASE_SUCCEEDED')
+    eq(calls('confirmPurchase'),1);eq(#v.purchaseLog.entries,1);eq(v.purchaseLog.entries[1].total,193)
+end)
+test('Leave two accepts repriced stock only within the visible surplus and provable per-item cap',function()
+    for _,scenario in ipairs({'provable','at cap','hidden expensive unit','reserve only','incomplete','inconsistent single','own units'}) do
+        local single=scenario~='provable' and scenario~='hidden expensive unit'
+        local v=open({tier(194,single and 3 or 4)});chooseMode(v,'Leave two at each price');v.cap:SetCopper(300)
+        clickAction(v);response()
+        if scenario=='reserve only' then T.scan.listings(id,{tier(194,2)},true,true)
+        elseif scenario=='incomplete' then T.scan.listings(id,{tier(194,3)},true,false)
+        elseif scenario=='own units' then T.scan.listings(id,{tier(194,3,1)},true,true) end
+        if scenario=='provable' then
+            T.event('COMMODITY_PRICE_UPDATED',150,300);eq(calls('confirmPurchase'),1);eq(M.pending.quantity,2)
+        elseif scenario=='at cap' then
+            T.event('COMMODITY_PRICE_UPDATED',300,300);eq(calls('confirmPurchase'),1);eq(M.pending.quantity,1)
+        else
+            local total=scenario=='hidden expensive unit' and 386 or 193
+            T.event('COMMODITY_PRICE_UPDATED',scenario=='inconsistent single' and 194 or 193,total)
+            eq(calls('confirmPurchase'),0,scenario);check(not M.pending and not M.job,scenario)
+        end
+        eq(calls('search'),1);eq(calls('startPurchase'),1)
+    end
+end)
+test('the direct surplus quote is limited to the remaining shopping budget',function()
+    local v=open({tier(100,20)});v.cap:SetCopper(300);chooseMode(v,'Leave two at each price')
+    A.options.budget=350;A.budgetSpent=50
+    clickAction(v);response();clickAction(v);eq(M.pending.quantity,3);eq(calls('startPurchase'),1)
+    T.event('COMMODITY_PRICE_UPDATED',100,300);T.event('COMMODITY_PURCHASE_SUCCEEDED')
+    response();eq(A.budgetSpent,350);eq(calls('confirmPurchase'),1);check(not M.pending and not M.job)
+end)
+test('a late purchase is credited at its own cost and cannot complete another pending order',function()
+    local v=open({tier(10,10)});chooseMode(v,'Buy all within cap');v.cap:SetCopper(300)
+    clickAction(v);response();clickAction(v);T.event('COMMODITY_PRICE_UPDATED',10,100)
+    T.tick(46);check(not M.pending);eq(#v.purchaseLog.entries,0)
+    T.scan.listings(id,{tier(50,3)},true,true);clickAction(v);response();clickAction(v)
+    T.event('COMMODITY_PRICE_UPDATED',50,150);eq(M.pending.state,'waiting')
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');eq(M.pending.state,'waiting');eq(#v.purchaseLog.entries,0)
+    T.event('COMMODITY_PURCHASED',id,10);T.event('COMMODITY_PURCHASED',id,10)
+    eq(#v.purchaseLog.entries,1);eq(v.purchaseLog.entries[1].total,100);eq(M.pending.quantity,3)
+    T.event('COMMODITY_PURCHASE_FAILED');check(not M.pending);eq(#v.purchaseLog.entries,1)
+end)
+test('a synchronous receipt leaves the order idle after the confirmation returns',function()
+    local v=open({tier(159,4)});chooseMode(v,'Buy all within cap')
+    clickAction(v);response();clickAction(v)
+    local api=C_AuctionHouse;local confirm=api.ConfirmCommoditiesPurchase
+    api.ConfirmCommoditiesPurchase=function(...)
+        confirm(...);T.event('COMMODITY_PURCHASE_SUCCEEDED');check(not M.job)
+    end
+    local ok,err=pcall(T.event,'COMMODITY_PRICE_UPDATED',159,636)
+    api.ConfirmCommoditiesPurchase=confirm;check(ok,err)
+    eq(#v.purchaseLog.entries,1);check(not M.job and not M.pending);eq(calls('search'),1)
+    T.tick(.1);check(not M.job and not M.pending);eq(calls('search'),1);eq(calls('confirmPurchase'),1)
+    M:Stop('Stop split test');T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id);eq(calls('startPurchase'),1)
+end)
+test('a late generic receipt still settles a single timed-out order if nothing else was submitted',function()
+    local v=open({tier(10,3)});chooseMode(v,'Buy all within cap');clickAction(v);response();clickAction(v)
+    T.event('COMMODITY_PRICE_UPDATED',10,30);T.tick(46);eq(#v.purchaseLog.entries,0)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');T.event('COMMODITY_PURCHASED',id,3);T.event('COMMODITY_PURCHASE_SUCCEEDED')
+    eq(#v.purchaseLog.entries,1);eq(v.purchaseLog.entries[1].total,30)
+end)

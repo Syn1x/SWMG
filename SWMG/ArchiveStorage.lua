@@ -72,6 +72,26 @@ function A.ArchiveCount(record, section)
     local p = record.packed
     return p and p.schema==3 and p[section].count or #(p and p[section].rows or record[section] or {})
 end
+-- An older save can build its item locator without decoding prices, equipment
+-- metadata or any of the other fields in each row.
+local keyColumns=setmetatable({},{__mode="k"})
+function A.ArchiveMarketKey(record,index)
+    local p=record.packed
+    if not p then return record.market[index].key end
+    local s=p.market
+    local column=keyColumns[s]
+    if not column then
+        for i,field in ipairs(s.columns) do if field=="key" then column=i;break end end
+        assert(column,"Missing market item key");keyColumns[s]=column
+    end
+    local cells=p.schema==3 and blockRows(s,index) or s.rows[index]
+    if p.schema~=2 and p.schema~=3 then return p.values[cells[column]] end
+    local start=1
+    for i=2,column do start=cells:find(";",start,true)+1 end
+    local stop=cells:find(";",start,true)
+    local localID=tonumber(cells:sub(start+1,stop-1))
+    return A.db.archivePool.values[p.values[localID]]
+end
 function A.ArchiveRow(record, section, index)
     local p = record.packed
     if not p then return (record[section] or {})[index] end

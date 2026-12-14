@@ -32,6 +32,9 @@ function A.CaptureProfile()
     end
     return p
 end
+-- Preferences added after the first profile format. Preserve the player's
+-- current choice when importing a profile that predates one of these fields.
+local optionalPreferences={"farmTransparency","fontSize","craftSafePrices"}
 function A.ValidateProfile(p)
     if not fields(p, allowed) or p.schema ~= 1 then return false, "Unsupported profile format." end
     for k in pairs(allowed) do if k ~= "schema" and type(p[k]) ~= "table" then return false, "Missing section: " .. k end end
@@ -40,12 +43,16 @@ function A.ValidateProfile(p)
         local hi = (k == "cut" or k == "haircut") and 99 or 1e12
         if type(v) ~= "number" or v ~= v or v < 0 or v > hi then return false, "Invalid DE value: " .. k end
     end
-    if not fields(p.options, A.OptionDefaults) or count(p.options) ~= count(A.OptionDefaults) then return false, "Invalid preferences." end
-    local bounds={uiScale={.7,1},glowSpeed={.25,3},glowBrightness={.1,1},minDESamples={5,1000},budget={0,1e12}}
+    local expectedOptions = count(A.OptionDefaults)
+    for _,name in ipairs(optionalPreferences) do
+        if p.options[name] == nil then expectedOptions = expectedOptions - 1 end
+    end
+    if not fields(p.options, A.OptionDefaults) or count(p.options) ~= expectedOptions then return false, "Invalid preferences." end
+    local bounds=A.OptionBounds
     for k,v in pairs(p.options) do
         if type(v) ~= type(A.OptionDefaults[k]) then return false, "Invalid preference: " .. k end
         local b=bounds[k]; if b and (v ~= v or v < b[1] or v > b[2]) then return false, "Preference out of range: " .. k end
-        if (k=="minDESamples" or k=="budget") and v~=math.floor(v) then return false,"Use a whole value for "..k end
+        if (k=="minDESamples" or k=="budget" or k=="farmTransparency" or k=="fontSize") and v~=math.floor(v) then return false,"Use a whole value for "..k end
     end
     if count(p.priceCaps)>500 or count(p.lists)>100 or count(p.profiles)>1000 or count(p.rules)>100 or count(p.sellGroups)>100 or count(p.craftRestock)>1000 then return false,"Too many profile entries." end
     for id,v in pairs(p.priceCaps) do if not whole(id,1,1e8) or not whole(v,1,1e12) then return false,"Invalid material cap." end end
@@ -62,7 +69,8 @@ function A.ValidateProfile(p)
         end
     end
     for k,r in pairs(p.profiles) do
-        if not keyString(k) or not fields(r,{quantity=true,price=true,floor=true,duration=true})
+        if not keyString(k) or not fields(r,{quantity=true,price=true,floor=true,duration=true,fixedDuration=true})
+            or (r.fixedDuration~=nil and type(r.fixedDuration)~="boolean")
             or (r.quantity~=nil and not whole(r.quantity,1,100000)) or (r.price~=nil and not whole(r.price,1,1e12))
             or not whole(r.floor,0,1e12) or not whole(r.duration,1,3) then return false,"Invalid item selling settings." end
     end
@@ -158,6 +166,9 @@ function A.SaveNamedProfile(name)
 end
 local function install(p)
     p=copy(p);local s=A.Profession:State()
+    for _,name in ipairs(optionalPreferences) do
+        if p.options[name] == nil then p.options[name] = A.Option(name) end
+    end
     A.db.settings,A.db.options,A.options,A.db.priceCaps,A.db.lists=p.settings,p.options,p.options,p.priceCaps,p.lists
     A.db.lists.Default=A.db.lists.Default or {};M.listName="Default"
     s.profiles,s.rules,s.sellGroups,s.craftRestock=p.profiles,p.rules,p.sellGroups,p.craftRestock
@@ -170,6 +181,8 @@ local function install(p)
         if A.suite.listName then A.suite.listName:SetText("Default") end
         for _,field in ipairs(A.suite.optionFields or {}) do field:SetText(tostring(A.Option(field.key)*field.factor)) end
     end
+    A.GoldSession:ApplyTransparency()
+    A.ApplyFontSize()
     if A.SyncSettingsFields then A.SyncSettingsFields() end
     if A.SyncQualityUI then A.SyncQualityUI() end
     A.RelayoutWindows()
@@ -177,7 +190,7 @@ end
 function A.StageProfile(p, name)
     local ok,why=A.ValidateProfile(p);if not ok then A.profilePreview=nil;return false,why end
     A.profilePreview={data=copy(p),name=name or "Imported profile",scope=M.scope}
-    return true,why.."\nApplying replaces preferences, DE settings, caps and shared shopping lists; selling/search/restock rules and quality filters change on this character. Histories, ledger, recipes and queues are kept."
+    return true,why.."\nApplying replaces preferences, DE settings, caps and shared shopping lists; selling/search/restock rules and quality filters change on this character. Histories, ledger and recipes are kept."
 end
 function A.ApplyProfile()
     local preview=A.profilePreview

@@ -6,6 +6,24 @@ local A, M = T.A, T.M
 T.reset(); time = os.time
 A.BuiltinRecipes = T.builtinRecipes
 A.db = A.DecodeSavedData(assert(sandbox.ForeverDisenchantDB, 'SavedVariables table not found'))
+do
+    local store=A.db.deItemCache
+    if store and store.items and store.format~=2 and store.interface==select(4,GetBuildInfo()) then
+        local before=A.EncodeSavedData({deItemCache=store}).bytes
+        local originals,count={},0
+        for token,row in pairs(store.items) do originals[token]=row;count=count+1 end
+        while store.format~=2 do A.CompactDECacheWork(A.WorkBudget(1000,3)) end
+        for token,old in pairs(originals) do
+            if old.item and old.at>=time()-A.HISTORY_SECONDS and old.at<=time()+60 then
+                local restored=assert(A.SavedDEItem(A.KeyFromHistoryToken(token)))
+                for field,value in pairs(old.item) do assert(restored[field]==value,'DE metadata mismatch: '..field) end
+                assert(store.items[token][1]==old.at,'DE cache timestamp changed')
+            end
+        end
+        local after=A.EncodeSavedData({deItemCache=store}).bytes
+        print(string.format('DE cache replay: %d entries, %.2f to %.2f MiB (%.1f%% smaller)',count,before/1048576,after/1048576,100*(1-after/before)))
+    end
+end
 local chosen, stamp
 for scope, archive in pairs(A.db.scanArchive or {}) do
     for _, record in ipairs(archive.scans or {}) do
@@ -16,6 +34,10 @@ for scope, archive in pairs(A.db.scanArchive or {}) do
     end
 end
 assert(chosen, 'No retained compatible scan in this file')
+if A.CharacterIdentity(chosen) then
+    local region,realm,faction,guid=chosen:match("^([^/]+)/([^/]*)/([^/]+)/([^/]+)$")
+    chosen=A.ResolveCharacterScope(region,realm,faction,guid,select(4,GetBuildInfo()))
+end
 M.scope, M.history = chosen, (A.db.history or {})[chosen] or {}
 A.features, A.options, A.suite, A.window = nil, nil, nil, nil
 A.InitFeatures(); A.archiveIndex, A.recoveredArchives, A.linkKeyIndex = nil, nil, nil
@@ -35,5 +57,11 @@ local loaded, offers, rows = A.snapshot.archiveID, #A.offers, #A.rows
 assert(A.UseLatestDEScan()); assert(A.snapshot.archiveID == loaded and #A.offers == offers and #A.rows == rows)
 assert(#T.calls() == count, 'Reopening DE unexpectedly queried the AH')
 local materials = 0; for _ in pairs(A.prices) do materials = materials + 1 end
+local changes=A.HomeScanChanges()
+for _=1,20000 do
+    if changes.ready then break end
+    A.HomeScanWork(A.WorkBudget(500,2))
+end
+assert(changes.ready and #T.calls()==count,'Offline Home scan comparison did not finish locally')
 print(string.format('READ-ONLY SAVED-DATA REPLAY: old complete-only load=%s; saved scans=%d; loaded=%s; offers=%d; materials=%d; filtered DE deals=%d; AH requests=0',
     tostring(oldRestored), #A.ScanLog(), A.snapshot.complete and 'Complete' or 'Partial', offers, materials, rows))

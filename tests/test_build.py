@@ -41,6 +41,23 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("SWMG/Data.lua", files)
         self.assertNotIn("SWMG/UI.lua", files)
 
+    def test_farm_chest_texture_is_packaged(self):
+        path = "SWMG/Art/FarmChest.tga"
+        _, files = builder.release_files(self.root)
+        self.assertEqual(files[path], (self.root / path).read_bytes())
+        (self.root / path).write_bytes(b"broken texture")
+        with self.assertRaisesRegex(ValueError, "Invalid chest texture"):
+            builder.release_files(self.root)
+
+    def test_ui_font_and_license_are_packaged(self):
+        _, files = builder.release_files(self.root)
+        font = "SWMG/Fonts/BarlowSemiCondensed-SemiBold.ttf"
+        self.assertEqual(files[font], (self.root / font).read_bytes())
+        self.assertIn(b"SIL OPEN FONT LICENSE", files["SWMG/Fonts/OFL.txt"])
+        (self.root / font).unlink()
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            builder.release_files(self.root)
+
     def test_project_license_is_required(self):
         (self.root / "LICENSE.txt").unlink()
         with self.assertRaisesRegex(ValueError, "Missing"):

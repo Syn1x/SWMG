@@ -131,6 +131,11 @@ function A.ResolveName(key, link, fallback)
 end
 local rarityHex = {[0]="ff9d9d9d", [1]="ffffffff", [2]="ff1eff00", [3]="ff0070dd",
     [4]="ffa335ee", [5]="ffff8000", [6]="ffe6cc80", [7]="ff00ccff", [8]="ff00ccff"}
+function A.ItemQualityHex(quality)
+    local color=ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+    local code=color and color.hex
+    return type(code)=="string" and (code:match("^|c(%x%x%x%x%x%x%x%x)") or code:match("^%x%x%x%x%x%x%x%x$")) or rarityHex[quality]
+end
 local function itemReference(row)
     local item, recipe = row.item, row.recipe
     local key = row.key or item and item.key or recipe and recipe.key
@@ -160,9 +165,7 @@ function A.ColorItemText(row, text)
             quality=select(3,C_Item.GetItemInfo(link or id))
         end
         if quality==nil then A.RequestItemData(id); return text end
-        local color=ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
-        local code=color and color.hex
-        hex=type(code)=="string" and (code:match("^|c(%x%x%x%x%x%x%x%x)") or code:match("^%x%x%x%x%x%x%x%x$")) or rarityHex[quality]
+        hex=A.ItemQualityHex(quality)
     end
     if not hex then return text end
     return "|c"..hex..text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","").."|r"
@@ -212,6 +215,7 @@ function A.SetItemIcon(texture, row)
     texture:SetTexture(icon or QUESTION_ICON); texture:Show()
 end
 function A.ItemDataLoaded(id, success)
+    if success and A.GoldSession then A.GoldSession:ItemDataReady(id) end
     if A.SavedBrowseItemDataLoaded then A.SavedBrowseItemDataLoaded(id,success) end
     if A.DEPreviewItemDataLoaded then A.DEPreviewItemDataLoaded(id,success) end
     if A.itemDataSignalDB~=A.db then A.itemDataSignalDB,A.itemDataSignals=A.db,{} end

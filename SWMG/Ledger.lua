@@ -2,6 +2,7 @@ local _, A = ...
 function A.AddLedger(entry)
     local state = A.FeatureState(); if not state then return end
     entry.id, entry.at = state.nextLedgerID, entry.at or time()
+    if entry.kind=="Purchase" and entry.origin=="Sniper" then entry.sniperSession=state.sniperSession end
     state.nextLedgerID = entry.id + 1
     state.ledger[#state.ledger + 1] = entry
     A.ledgerRevision = (A.ledgerRevision or 0) + 1
@@ -45,8 +46,28 @@ end
 
 local function printSaleMessage(message,frame,at)
     -- Stamp receipt time once; hidden chat tabs retain that time when viewed later.
-    local stamp="|cff9a9a9a["..date("%H:%M:%S",at or time()).."]|r "
+    local stamp="|cffa8bde5["..date("%H:%M:%S",at or time()).."]|r "
     A.Print(stamp..message,frame)
+end
+local function chatIcon(icon)
+    if type(icon)=="number" and icon>0 or type(icon)=="string" and icon~="" and not icon:find("|",1,true) then
+        return "|T"..icon..":14:14:0:0:64:64:4:60:4:60|t "
+    end
+    return ""
+end
+local function saleItemText(item,id)
+    if item:find("|T",1,true) then return item end
+    -- Keep the original colored link intact. Plain system notices can also
+    -- identify the item through a matching sold row or WoW's item cache.
+    local getIcon=C_Item and C_Item.GetItemIconByID or GetItemIcon
+    local instant=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    local icon=id and getIcon and getIcon(id)
+    if not icon and instant then icon=select(5,instant(id or item)) end
+    if not icon and C_Item and C_Item.GetItemInfo then icon=select(10,C_Item.GetItemInfo(id or item)) end
+    return chatIcon(icon)..item
+end
+local function quantityText(quantity)
+    return quantity and (" |cffffd166x"..quantity.."|r") or " |cff9a9a9a(quantity unavailable)|r"
 end
 local function playSaleSound()
     -- Native coin sound, also used for confirmed cancellations. Optional
@@ -56,7 +77,7 @@ end
 function A.TestSaleChat()
     local frame,name=A.SaleChatWindow()
     local enabled=A.Option("saleAlerts")
-    printSaleMessage("|cff5fe3a1Test:|r Sale alert chat delivery is working. Quantity example: x5."
+    printSaleMessage("|cff5fe3a1Test:|r "..chatIcon("Interface\\Icons\\INV_Potion_76").."Sale alert preview"..quantityText(5)
         ..(enabled and "" or " Auction sale alerts are currently OFF."),frame)
     if enabled then playSaleSound() end
     return "Test sent to "..name..(enabled and "." or ". Auction sale alerts are OFF.")
@@ -137,14 +158,14 @@ local function saleQuantity(receipt)
             match,quantity=match or part,part.quantity
         end
     end
-    if match then match.remaining=match.remaining-1;return quantity end
+    if match then match.remaining=match.remaining-1;return quantity,match.itemID end
 end
 local function deliverSale(receipt)
     if receipt.printed or receipt.db~=A.db or receipt.scope~=A.Market.scope or not A.Option("saleAlerts") then return end
     receipt.printed=true
-    local quantity=saleQuantity(receipt)
-    local suffix=quantity and (" |cffb7c2cex"..quantity.."|r") or " |cff9a9a9a(quantity unavailable)|r"
-    printSaleMessage("|cff5fe3a1Sold:|r "..receipt.item..suffix,A.SaleChatWindow(),receipt.stamp)
+    local quantity,itemID=saleQuantity(receipt)
+    local ok,item=pcall(saleItemText,receipt.item,receipt.itemID or itemID)
+    printSaleMessage("|cff5fe3a1Sold:|r "..(ok and item or receipt.item)..quantityText(quantity),A.SaleChatWindow(),receipt.stamp)
     playSaleSound()
 end
 
@@ -273,11 +294,12 @@ function A.BudgetAllows(amount)
 end
 function A.RecordTrade(p, auctionID)
     local state = A.FeatureState(); if not state then return end
-    local row = p.row or {key = p.key, name = p.name, quantity = p.quantity}
+    local row = p.row or {key = p.key, name = p.name, link = p.link, quantity = p.quantity}
     if p.kind == "item" or p.kind == "commodity" then
         local quantity = p.kind == "item" and row.quantity or p.quantity
         A.AddLedger({kind = "Purchase", key = A.Market.CopyKey(row.key), name = row.name, link = row.link,
-            quantity = quantity, remaining = quantity, unitCost = p.total / quantity, cash = -p.total, source = "Server confirmed"})
+            quantity = quantity, remaining = quantity, unitCost = p.total / quantity, cash = -p.total, source = "Server confirmed",
+            origin = p.sniperOrder and "Sniper" or nil})
         A.budgetSpent = (A.budgetSpent or 0) + p.total
     elseif p.kind == "post" then
         local entry = A.AddLedger({kind = "Posting", key = A.Market.CopyKey(row.key), name = row.name, link = row.link,
@@ -330,14 +352,19 @@ function A.RecordSale(invoice)
     end
     if invoice.key then cost,knownCost,knownQuantity=A.TakeRecordedCost(invoice.key,invoice.quantity) end
     return A.AddLedger({kind = "Sale", key = invoice.key, name = invoice.name, link = invoice.link,
+        buyer = invoice.buyer,
         quantity = invoice.quantity, cash = invoice.gross + invoice.deposit - invoice.fee,
         proceeds = invoice.gross - invoice.fee, fee = invoice.fee, refund = invoice.deposit,
         cost = cost, knownCost = knownCost, knownQuantity = knownQuantity,
         profit = cost and invoice.gross - invoice.fee - cost,
         source = cost and "Settled invoice; recorded FIFO cost" or "Settled invoice; cost basis unknown"})
 end
+function A.CanSetLedgerCost(entry)
+    return entry and entry.kind=="Sale" and type(entry.proceeds)=="number"
+        and entry.proceeds>=0 and entry.proceeds<math.huge
+end
 function A.SetLedgerCost(entry, total)
-    if not entry or entry.kind ~= "Sale" or type(total) ~= "number" or total ~= total or total < 0 or total >= 1e14 then return false end
+    if not A.CanSetLedgerCost(entry) or type(total) ~= "number" or total ~= total or total < 0 or total >= 1e14 then return false end
     entry.cost, entry.profit, entry.source = total, entry.proceeds - total, "Settled invoice; your cost basis"
     A.ledgerRevision = (A.ledgerRevision or 0) + 1
     return true
@@ -351,89 +378,171 @@ A.MailSubjectMatches = subjectMatches
 local function mailNumber(value)
     return type(value) == "number" and value == value and value >= 0 and value < 1e14
 end
-function A.ScanMailbox()
+function A.SaleMailSignature(kind, sender, subject, name, bid, deposit, fee, quantity)
+    if kind == "seller" and type(name) == "string" and name ~= "" and mailNumber(bid)
+        and mailNumber(deposit) and mailNumber(fee) and A.TooltipQuantity(quantity) then
+        return table.concat({kind, sender, subject, name, tostring(bid), tostring(deposit), tostring(fee), tostring(quantity)}, "\031")
+    end
+end
+local function readMailboxReceipt(index,activeSubjects)
+    local _,_,sender,subject,money,_,days=GetInboxHeaderInfo(index)
+    if not sender or not subject or not mailNumber(days) then return nil,false end
+    local kind,name,player,bid,_,deposit,fee,_,_,_,quantity,commerce=GetInboxInvoiceInfo(index)
+    local sale=A.SaleMailSignature(kind,sender,subject,name,bid,deposit,fee,quantity)
+    local expired=not kind and subjectMatches(subject,AUCTION_EXPIRED_MAIL_SUBJECT)
+    local signature,link=sale
+    if expired and GetInboxItemLink then
+        link=GetInboxItemLink(index,1)
+        if link then
+            local info=C_Item and C_Item.GetItemInfo or GetItemInfo
+            name=info and info(link)
+            quantity=GetInboxItem and select(4,GetInboxItem(index,1))
+            if name and A.TooltipQuantity(quantity) then
+                signature=table.concat({"Expired",sender,subject,name,tostring(bid or 0),tostring(deposit or 0),tostring(fee or 0),tostring(quantity)},"\031")
+            end
+        end
+    end
+    if signature then
+        return {index=index,signature=signature,sale=sale,name=name,gross=bid,deposit=deposit,fee=fee,quantity=quantity,
+            buyer=sale and A.AuctionBuyerName(player,commerce) or nil,link=link,
+            money=money,expires=time()+days*86400,sender=sender,subject=subject},true
+    end
+    if kind=="seller" or expired or not kind and subjectMatches(subject,AUCTION_SOLD_MAIL_SUBJECT) then return nil,false end
+    if activeSubjects[sender] and activeSubjects[sender][subject] then return nil,false end
+    return nil,true
+end
+local function matchMailboxReceipt(letter,bucket,used,exact)
+    local best,score
+    for _,seen in ipairs(bucket) do
+        if not used[seen] and (not seen.goldCollected or letter.money==0)
+            and (letter.buyer==seen.buyer or not exact and (not letter.buyer or not seen.buyer)) then
+            -- Days left can stay frozen until the next server refresh. Among
+            -- outstanding copies use expiry to break ties, not as a mail ID.
+            local distance=math.abs(seen.expires-letter.expires)
+            if not letter.sale and distance>=120 then distance=nil end
+            if distance and (not letter.sale or seen.expires+120>=time() or distance<120) then
+                local rank=(letter.money==0 and not seen.goldCollected and 1e10 or 0)+distance
+                if not score or rank<score then best,score=seen,rank end
+            end
+        end
+    end
+    return best
+end
+local function recordMailboxReceipt(state,letter)
+    local entry
+    if letter.sale then
+        entry=A.RecordSale(letter)
+    else
+        local key=A.KeyForLink(letter.link)
+        local matched
+        for _,post in ipairs(state.posts) do
+            if post.status=="Active" and A.Key(post.key)==A.Key(key) and post.remaining==letter.quantity then
+                if matched then matched=nil;break end
+                matched=post
+            end
+        end
+        local lost=matched and matched.deposit
+        if matched then matched.status,matched.deposit="Expired",0 end
+        A.AddLedger({kind="Expiration",key=key,name=letter.name,quantity=letter.quantity,cash=0,
+            lostDeposit=lost,profit=lost and -lost,source=lost and "Returned auction; deposit lost" or "Returned auction; deposit unknown"})
+    end
+    local seen={signature=letter.signature,sender=letter.sender,subject=letter.subject,expires=letter.expires,
+        active=true,at=time(),buyer=letter.buyer,ledgerID=entry and entry.id or nil}
+    state.mailSeen[#state.mailSeen+1]=seen
+    return seen
+end
+function A.ScanMailbox(collectIndex)
     if not A.mailOpen or not GetInboxNumItems or not GetInboxInvoiceInfo or not GetInboxHeaderInfo then return false end
-    local state, used, completeRead = A.FeatureState(), {}, true
+    local state=A.FeatureState()
     if not state then return false end
-    local count, total = GetInboxNumItems()
-    if not mailNumber(count) or count ~= math.floor(count) then return false end
-    local bySignature = {}
-    for i, seen in ipairs(state.mailSeen) do
-        if seen.active and type(seen.signature) == "string" and mailNumber(seen.expires) then
-            local matches = bySignature[seen.signature] or {}
-            bySignature[seen.signature] = matches
-            matches[#matches + 1] = i
-        end
-    end
-    for index = 1, count do
-        local _, _, sender, subject, _, _, days = GetInboxHeaderInfo(index)
-        if not sender or not subject or not mailNumber(days) then
-            -- A loading unrelated letter must not hide a ready sale. Preserve
-            -- every fingerprint until the whole inbox is readable, however.
-            completeRead = false
-        else
-            local kind, name, _, bid, _, deposit, fee, _, _, _, quantity = GetInboxInvoiceInfo(index)
-            local expired = not kind and subjectMatches(subject, AUCTION_EXPIRED_MAIL_SUBJECT)
-            local itemLink = expired and GetInboxItemLink and GetInboxItemLink(index, 1)
-            if expired and itemLink then
-                local itemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
-                name = itemInfo and itemInfo(itemLink)
-                quantity = GetInboxItem and select(4, GetInboxItem(index, 1))
+    local count,total=GetInboxNumItems()
+    if not mailNumber(count) or count~=math.floor(count) then return false end
+    local bySignature,used,letters,activeSubjects={},{},{},{}
+    for _,seen in ipairs(state.mailSeen) do
+        if seen.active then
+            if seen.sender and seen.subject then
+                local subjects=activeSubjects[seen.sender]
+                if not subjects then subjects={};activeSubjects[seen.sender]=subjects end
+                subjects[seen.subject]=true
             end
-            local saleReady = kind == "seller" and type(name) == "string" and name ~= ""
-                and mailNumber(bid) and mailNumber(fee) and mailNumber(deposit) and A.TooltipQuantity(quantity)
-            local expiredReady = expired and itemLink and name and A.TooltipQuantity(quantity)
-            if saleReady or expiredReady then
-                local signature = table.concat({kind or "Expired", sender, subject, name, tostring(bid or 0),
-                    tostring(deposit or 0), tostring(fee or 0), tostring(quantity)}, "\031")
-                local expires = time() + days * 86400
-                local existing
-                for _, i in ipairs(bySignature[signature] or {}) do
-                    local seen = state.mailSeen[i]
-                    if not used[i] and math.abs(seen.expires - expires) < 120 then existing = i; break end
-                end
-                if not existing then
-                    if saleReady then
-                        A.RecordSale({name = name, quantity = quantity, gross = bid, deposit = deposit, fee = fee})
-                    else
-                        local key = A.KeyForLink(itemLink)
-                        local matched
-                        for _, post in ipairs(state.posts) do
-                            if post.status == "Active" and A.Key(post.key) == A.Key(key) and post.remaining == quantity then
-                                if matched then matched = nil; break end
-                                matched = post
-                            end
-                        end
-                        local lost = matched and matched.deposit
-                        if matched then matched.status, matched.deposit = "Expired", 0 end
-                        A.AddLedger({kind = "Expiration", key = key, name = name, quantity = quantity, cash = 0,
-                            lostDeposit = lost, profit = lost and -lost, source = lost and "Returned auction; deposit lost" or "Returned auction; deposit unknown"})
-                    end
-                    -- Do not mark a receipt as imported before it reaches the ledger.
-                    state.mailSeen[#state.mailSeen + 1] = {signature = signature, sender = sender, subject = subject, expires = expires, active = true, at = time()}
-                    existing = #state.mailSeen
-                end
-                used[existing] = true
-            else
-                if kind == "seller" or expired or not kind and subjectMatches(subject, AUCTION_SOLD_MAIL_SUBJECT) then completeRead = false end
-                for _, seen in ipairs(state.mailSeen) do
-                    if seen.active and seen.sender == sender and seen.subject == subject then completeRead = false; break end
-                end
+            if type(seen.signature)=="string" and mailNumber(seen.expires) then
+                local bucket=bySignature[seen.signature] or {}
+                bySignature[seen.signature]=bucket
+                bucket[#bucket+1]=seen
             end
         end
     end
-    -- Paging or unresolved invoices must not retire unseen receipts: reopening
-    -- the same mail would otherwise create duplicate income.
-    if completeRead and (not total or count == total) then
-        for i, seen in ipairs(state.mailSeen) do if not used[i] then seen.active = false end end
+    local completeRead=true
+    -- Reserve exact buyer matches first. An anonymous invoice at a lower
+    -- inbox index must not take the receipt for a later named invoice.
+    local copies,paid={},{}
+    for index=1,count do
+        local letter,ready=readMailboxReceipt(index,activeSubjects)
+        if not ready then completeRead=false end
+        if letter then
+            letters[#letters+1]=letter
+            local key=letter.signature
+            copies[key]=(copies[key] or 0)+1
+            if letter.sale and letter.money and letter.money>0 then paid[key]=(paid[key] or 0)+1 end
+        end
     end
-    return completeRead
+    local completeInbox=completeRead and (not total or count==total) and not A.Mailbox.awaitingInbox
+    local pending=A.Mailbox.nativeCollection
+    if pending and (pending.state~=state or GetTime()-pending.at>12) then
+        A.Mailbox.nativeCollection=nil
+    elseif pending and completeInbox and (paid[pending.key] or 0)<pending.copies then
+        pending.receipt.goldCollected=true
+        A.Mailbox.nativeCollection=nil
+    end
+    for _,letter in ipairs(letters) do
+        local bucket=bySignature[letter.signature]
+        if bucket then
+            letter.seen=matchMailboxReceipt(letter,bucket,used,true)
+            if letter.seen then used[letter.seen]=true end
+        end
+    end
+    local selected,selectedExpiry,selectedPaid,ledgerByID
+    for _,letter in ipairs(letters) do
+        local bucket=bySignature[letter.signature]
+        local seen=letter.seen or bucket and matchMailboxReceipt(letter,bucket,used,false)
+        if not seen then
+            seen=recordMailboxReceipt(state,letter)
+        elseif letter.buyer and not seen.buyer and seen.ledgerID and completeRead and (not total or count==total)
+            and #bucket==1 and copies[letter.signature]==1 then
+            -- The client can load the buyer after the amount. Backfill only
+            -- this receipt's linked sale when the invoice is unambiguous.
+            if not ledgerByID then
+                ledgerByID={}
+                for _,entry in ipairs(state.ledger) do if entry.id then ledgerByID[entry.id]=entry end end
+            end
+            local entry=ledgerByID[seen.ledgerID]
+            if entry and entry.kind=="Sale" and not entry.buyer then
+                entry.buyer,seen.buyer=letter.buyer,letter.buyer
+                A.ledgerRevision=(A.ledgerRevision or 0)+1
+            end
+        end
+        used[seen]=true
+        if letter.sale and letter.money==0 then seen.goldCollected=true end
+        if letter.index==collectIndex and letter.sale then
+            selected,selectedExpiry=seen,letter.expires
+            if letter.money and letter.money>0 then selectedPaid=paid[letter.signature] end
+        end
+    end
+    -- Partial inbox reads cannot retire receipts from an unread page.
+    if completeInbox then
+        for _,seen in ipairs(state.mailSeen) do if not used[seen] then seen.active=false end end
+    end
+    return completeRead,selected and selected.signature,selectedExpiry,selected,selectedPaid
 end
 -- A cancellation fee is known even if the original deposit was not recorded.
 -- Unknown sale costs never turn the sale's entire proceeds into profit.
 function A.RealizedResult(entry)
     if entry.kind ~= "Sale" and entry.kind ~= "Expiration" and entry.kind ~= "Cancellation" and entry.kind ~= "Service" then return end
     if entry.profit ~= nil then return entry.profit, true end
+    if entry.mageService then
+        local profit=A.MageTrades.Profit(entry)
+        if profit~=nil then return profit,true end
+    end
     local fee = entry.kind == "Cancellation" and math.max(0, -(entry.cash or 0)) or 0
     return fee > 0 and -fee or nil, false
 end
@@ -465,7 +574,19 @@ function A.LedgerTotals()
     end
     return result
 end
-function A.NewProfitReport(days, stamp)
+function A.LocalMidnight(stamp, daysAhead)
+    local day = date("*t", stamp)
+    day.hour, day.min, day.sec, day.isdst = 0, 0, 0, nil
+    day.day = day.day + (daysAhead or 0)
+    return time(day)
+end
+
+local function profitBucket(first,last)
+    return {from=first,to=last,profit=0,gains=0,losses=0,cash=0,purchases=0,
+        unknown=0,outcomes=0,valued=0,cashEvents=0}
+end
+
+function A.NewProfitReport(days, stamp, calendar)
     local result = {days = days, from = stamp - days * 86400, to = stamp, buckets = {},
         gains = 0, losses = 0, profit = 0, cash = 0, purchases = 0, saleNet = 0, soldCost = 0,
         saleFees = 0, cancelFees = 0, deposits = 0, refunds = 0, lostDeposits = 0,
@@ -474,10 +595,31 @@ function A.NewProfitReport(days, stamp)
     result.step = days == 1 and 3600 or 86400
     local count = days == 1 and 24 or days
     for i = 1, count do
-        result.buckets[i] = {from = result.from + (i - 1) * result.step, to = result.from + i * result.step,
-            profit = 0, gains = 0, losses = 0, cash = 0, purchases = 0, unknown = 0, outcomes = 0, valued = 0}
+        result.buckets[i] = profitBucket(result.from+(i-1)*result.step,result.from+i*result.step)
+    end
+    if calendar then
+        result.daily,result.byDate={},{}
+        local first=A.LocalMidnight(result.from)
+        while first<=stamp do
+            local following=A.LocalMidnight(first,1)
+            local bucket=profitBucket(math.max(first,result.from),math.min(following,stamp))
+            bucket.date=first
+            bucket.partial=bucket.from>first or bucket.to<following
+            result.daily[#result.daily+1]=bucket
+            result.byDate[date("%Y-%m-%d",first)]=bucket
+            first=following
+        end
     end
     return result
+end
+local function addOutcome(bucket,profit,complete)
+    bucket.outcomes=bucket.outcomes+1
+    if not complete then bucket.unknown=bucket.unknown+1 end
+    if profit~=nil then
+        bucket.profit=bucket.profit+profit
+        bucket.valued=bucket.valued+1
+        if profit>0 then bucket.gains=bucket.gains+profit else bucket.losses=bucket.losses-profit end
+    end
 end
 function A.AccumulateProfit(result, entry)
     local stamp, count = result.to, #result.buckets
@@ -488,25 +630,20 @@ function A.AccumulateProfit(result, entry)
             local bucket = result.buckets[math.min(count, math.floor((entry.at - result.from) / result.step) + 1)]
             local kind = entry.kind
             local profit, complete = A.RealizedResult(entry)
+            local day=result.byDate and result.byDate[date("%Y-%m-%d",entry.at)]
             if complete ~= nil then
-                result.outcomes, bucket.outcomes = result.outcomes + 1, bucket.outcomes + 1
-                if not complete then result.unknown, bucket.unknown = result.unknown + 1, bucket.unknown + 1 end
-                if profit ~= nil then
-                    result.profit, bucket.profit = result.profit + profit, bucket.profit + profit
-                    result.valued, bucket.valued = result.valued + 1, bucket.valued + 1
-                    if profit > 0 then
-                        result.gains, bucket.gains = result.gains + profit, bucket.gains + profit
-                        result.wins = result.wins + 1
-                    elseif profit < 0 then
-                        result.losses, bucket.losses = result.losses - profit, bucket.losses - profit
-                        result.lossesCount = result.lossesCount + 1
-                    else result.even = result.even + 1 end
-                end
+                addOutcome(result,profit,complete)
+                addOutcome(bucket,profit,complete)
+                if day then addOutcome(day,profit,complete) end
+                if profit and profit>0 then result.wins=result.wins+1
+                elseif profit and profit<0 then result.lossesCount=result.lossesCount+1
+                elseif profit==0 then result.even=result.even+1 end
             end
             if kind == "Sale" or kind == "Purchase" or kind == "Posting" or kind == "Cancellation" or kind == "Expiration" or kind == "Service" or kind == "Transfer in" or kind == "Transfer out" then
                 local cash = entry.cash or 0
                 result.cash, bucket.cash = result.cash + cash, bucket.cash + cash
                 result.cashEvents = result.cashEvents + 1
+                if day then day.cash,day.cashEvents=day.cash+cash,day.cashEvents+1 end
             end
             if kind == "Sale" then
                 result.sales, result.units = result.sales + 1, result.units + (entry.quantity or 0)
@@ -522,6 +659,7 @@ function A.AccumulateProfit(result, entry)
         end
 end
 function A.FinishProfitReport(result)
+    result.byDate=nil
     local cumulative, cash = 0, 0
     for _, bucket in ipairs(result.buckets) do
         cumulative, cash = cumulative + bucket.profit, cash + bucket.cash
@@ -547,10 +685,6 @@ function A.PruneFeatureHistory(cutoff)
         if not saved.bags and not saved.bank and not saved.mail and not saved.auctions then A.db.inventory[scope] = nil end
     end
     for _, state in pairs(A.db.features or {}) do
-        local queue = state.sellingQueue or {}
-        for i = #queue, 1, -1 do if queue[i].postedAt and queue[i].postedAt < cutoff then table.remove(queue, i) end end
-        local repost = state.repostQueue or {}
-        for i = #repost, 1, -1 do if repost[i].completedAt and repost[i].completedAt < cutoff then table.remove(repost, i) end end
         for key, depth in pairs(state.depth or {}) do if depth.at < cutoff then state.depth[key] = nil end end
         for _, field in ipairs({"ledger", "mailSeen", "posts", "serviceLog", "gatherSessions", "walletHistory"}) do
             local kept = {}

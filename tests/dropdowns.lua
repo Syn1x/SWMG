@@ -107,10 +107,8 @@ test('account scope and transfer dropdowns select the named character and clear 
     t.fromButton.scripts.OnClick();choose(A.CharacterLabel(alt));eq(t.from,alt);check(not t.confirm.enabled);eq(#T.calls(),0)
 end)
 
-test('material source and sales view menu actions offer explicit choices instead of toggling',function()
-    reset();A.OpenProfessions('Materials');local v=A.professionPanel;P:State().sourceMode='Best'
-    v.options.scripts.OnClick();choose('Material sources');eq(P:State().sourceMode,'Best');choose('Buy materials');eq(P:State().sourceMode,'Buy')
-    A.OpenProfessions('Sales');v.personalSales=false;v.actions[2].scripts.OnClick();eq(v.personalSales,false)
+test('sales view offers explicit choices',function()
+    reset();A.OpenProfessions('Sales');local v=A.professionPanel;v.personalSales=false;v.actions[2].scripts.OnClick();eq(v.personalSales,false)
     choose('Personal sales');eq(v.personalSales,true);v.actions[2].scripts.OnClick();choose('Opportunities');eq(v.personalSales,false);eq(#T.calls(),0)
 end)
 

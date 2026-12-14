@@ -3,12 +3,18 @@ A.WorkflowParents.GoldOverview = "Ledger"
 
 -- Keep the first and most recent observation in each 15-minute slot. Money
 -- events never trigger a ledger rebuild or an auction request.
-function A.RecordWallet()
-    local state = A.FeatureState()
-    if not state or not A.MarketGroup(A.Market.scope) or not GetMoney then return end
+function A.WalletBalance()
+    if not GetMoney then return end
     local balance = GetMoney()
     if (issecretvalue and issecretvalue(balance)) or type(balance) ~= "number"
         or balance < 0 or balance >= 1e15 or balance ~= math.floor(balance) then return end
+    return balance
+end
+function A.RecordWallet()
+    local state = A.FeatureState()
+    if not state or not A.MarketGroup(A.Market.scope) then return end
+    local balance = A.WalletBalance()
+    if not balance then return end
     local stamp = time()
     local history = state.walletHistory or {}
     local last = history[#history]
@@ -39,53 +45,76 @@ local function lastSample(history, stamp)
     return high
 end
 
--- Old realm labels may refer to the same character. Take the latest known
--- balance per identity at each point and only sum wallets observed by then.
 function A.WalletChart(report, now)
     local from, cutoff = now - report.days * 86400, now - A.HISTORY_SECONDS
-    local owners, tracked = {}, {}
+    local owners, streams = {}, {}
     local result = {from=from, to=now, points={}, tracked=0, characters=0}
     local start = from
     for _, character in ipairs(report.characters) do
         local id = character.identity or character.scope
-        if not owners[id] then owners[id] = true; result.characters = result.characters + 1 end
+        local owner = owners[id]
+        if not owner then
+            owner = {gold=0}; owners[id] = owner
+            result.characters = result.characters + 1
+        end
         local history = character.state.walletHistory
         if history and #history > 0 then
             local first = history[lastSample(history, cutoff - 1) + 1]
             if first and first.at <= now then
-                local owner = tracked[id]
-                if not owner then
-                    owner = {first=first.at, histories={}}
-                    tracked[id] = owner
-                    result.tracked = result.tracked + 1
-                end
-                owner.first = math.min(owner.first, first.at)
-                owner.histories[#owner.histories + 1] = history
+                if not owner.first then result.tracked = result.tracked + 1 end
+                owner.first = math.min(owner.first or first.at, first.at)
+                streams[#streams + 1] = {history=history, owner=owner}
             end
         end
     end
     if result.tracked == 0 then return result end
-    for _, owner in pairs(tracked) do start = math.max(start, owner.first) end
-    local function addPoint(at)
-        local amount = 0
-        for _, owner in pairs(tracked) do
-            local newest
-            for _, history in ipairs(owner.histories) do
-                local sample = history[lastSample(history, at)]
-                if sample and (not newest or sample.at >= newest.at) then newest = sample end
-            end
-            amount = amount + newest.gold
+    for _, owner in pairs(owners) do start = math.max(start, owner.first or start) end
+    result.from, result.to = A.LocalMidnight(start), A.LocalMidnight(now)
+
+    -- Seed the combined balance before the range. Only real observations
+    -- within the range count towards a day's average.
+    local balance, at = 0, math.huge
+    for _, stream in ipairs(streams) do
+        local index = lastSample(stream.history, start - 1)
+        local prior, owner = stream.history[index], stream.owner
+        if prior and prior.at >= cutoff and prior.at >= (owner.at or 0) then
+            balance = balance + prior.gold - owner.gold
+            owner.at, owner.gold = prior.at, prior.gold
         end
-        result.points[#result.points + 1] = {at=at, amount=amount}
-        result.low = math.min(result.low or amount, amount)
-        result.high = math.max(result.high or amount, amount)
-        result.balance = amount
+        stream.index = index + 1
+        local sample = stream.history[stream.index]
+        if sample then at = math.min(at, sample.at) end
     end
-    result.from = start
-    addPoint(start)
-    for i = 1, 96 do
-        local at = start + math.floor((now - start) * i / 96)
-        if at > result.points[#result.points].at then addPoint(at) end
+
+    -- Merge the chronological histories. Aliases and characters updated in
+    -- the same second contribute one observation of the combined balance.
+    local point, nextDay
+    while at <= now do
+        local nextAt = math.huge
+        for _, stream in ipairs(streams) do
+            local sample = stream.history[stream.index]
+            while sample and sample.at == at do
+                balance = balance + sample.gold - stream.owner.gold
+                stream.owner.gold = sample.gold
+                stream.index = stream.index + 1
+                sample = stream.history[stream.index]
+            end
+            if sample then nextAt = math.min(nextAt, sample.at) end
+        end
+        if not nextDay or at >= nextDay then
+            point = {at=A.LocalMidnight(at), amount=0, samples=0}
+            result.points[#result.points + 1] = point
+            nextDay = A.LocalMidnight(at, 1)
+        end
+        point.amount = point.amount + balance
+        point.samples = point.samples + 1
+        at = nextAt
+    end
+    result.balance = balance
+    for _, daily in ipairs(result.points) do
+        daily.amount = math.floor(daily.amount / daily.samples + .5)
+        result.low = math.min(result.low or daily.amount, daily.amount)
+        result.high = math.max(result.high or daily.amount, daily.amount)
     end
     return result
 end
@@ -199,7 +228,7 @@ end
 local function pointTip(self)
     if not self.data then return end
     GameTooltip:SetOwner(self,"ANCHOR_TOP"); GameTooltip:ClearLines()
-    GameTooltip:AddLine(date("%b %d %H:%M",self.data.at))
+    GameTooltip:AddLine(date(self.data.samples and "%b %d" or "%b %d %H:%M",self.data.at))
     GameTooltip:AddDoubleLine(self.legend,A.Money(self.data.amount))
     GameTooltip:Show()
 end
@@ -214,9 +243,10 @@ local function drawChart(v, points, low, high, start, finish)
     local padding=math.max(1,(high-low)*.08)
     low,high=math.max(0,low-padding),high+padding
     for i,axis in ipairs(v.axis) do axis:SetText(A.MoneyText(low+(high-low)*(i-1)/2)) end
-    v.from:SetText(date("%b %d %H:%M",start));v.to:SetText(date("%b %d %H:%M",finish))
-    local previousX,previousY
     local spending=v.mode=="Spending"
+    local dateFormat=spending and "%b %d %H:%M" or "%b %d"
+    v.from:SetText(date(dateFormat,start));v.to:SetText(finish~=start and date(dateFormat,finish) or "")
+    local previousX,previousY
     for i,p in ipairs(points) do
         local mark=v.marks[i]
         if not mark then
@@ -225,7 +255,7 @@ local function drawChart(v, points, low, high, start, finish)
             mark.line=v.plot:CreateLine(nil,"ARTWORK");mark.line:SetTexture("Interface\\Buttons\\WHITE8X8");mark.line:SetThickness(2)
             mark:SetScript("OnEnter",pointTip);mark:SetScript("OnLeave",function()GameTooltip:Hide()end)
         end
-        local x=finish>start and (p.at-start)/(finish-start)*v.width or v.width
+        local x=finish>start and (p.at-start)/(finish-start)*v.width or v.width/2
         local y=(p.amount-low)/(high-low)*v.height
         mark:ClearAllPoints()
         if spending then
@@ -241,7 +271,7 @@ local function drawChart(v, points, low, high, start, finish)
                 mark.line:SetVertexColor(.47,.83,.73,.9);mark.line:Show()
             end
         end
-        mark.data,mark.legend=p,spending and "Recorded purchases" or "Observed player gold"
+        mark.data,mark.legend=p,spending and "Recorded purchases" or "Average player gold"
         mark:Show();previousX,previousY=x,y
     end
 end
@@ -334,10 +364,10 @@ function A.RefreshGoldOverview()
     else
         local wallet=A.WalletChart(report,time())
         v.head:SetText("Player gold  "..A.MoneyText(wallet.balance,"value","No balance yet"))
-        v.empty:SetText(wallet.tracked==0 and "Log in on a character to start recording its gold." or "")
-        v.chartNote:SetText("Chart high  "..A.MoneyText(wallet.high).."   |   Low  "..A.MoneyText(wallet.low)
+        v.empty:SetText(wallet.tracked==0 and "Log in on a character to start recording its gold."
+            or #wallet.points==0 and "No balances recorded in this range." or "")
+        v.chartNote:SetText("Daily averages   |   High  "..A.MoneyText(wallet.high).."   |   Low  "..A.MoneyText(wallet.low)
             .."   |   Wallets recorded  "..wallet.tracked.."/"..wallet.characters)
-        if #wallet.points==1 then v.chartNote:SetText("First balance recorded  |  Wallets recorded  "..wallet.tracked.."/"..wallet.characters) end
         drawChart(v,wallet.points,wallet.low,wallet.high,wallet.from,wallet.to)
     end
 end

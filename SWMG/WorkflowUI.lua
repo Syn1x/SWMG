@@ -46,7 +46,7 @@ function A.WorkflowData(tab)
                 or "Bag gear appears here with known purchase costs and DE estimates. Keep / protect marks an exact item variant."
     elseif tab == "SaleHistory" then
         local rows,pending=A.SaleHistoryRows()
-        return rows,{"Item sold","Qty","Unit sale","Net proceeds","Recorded"},pending and "Preparing auction sales..."
+        return rows,{"Item sold","Qty","Unit sale","Net proceeds","Profit","Recorded"},pending and "Preparing auction sales..."
             or "No recorded auction sales in this range.\nOpen your mailbox to import settled sales, or choose a longer range."
     elseif tab == "Performance" then return A.AccountingSalesRows(), {"Item", "Sold", "Net proceeds", "Known profit", "Cost coverage"}, "No recorded auction outcomes in this range.\nCollect auction mail or choose a longer range; a market scan is not needed."
     end
@@ -73,7 +73,7 @@ function A.WorkflowDetails(row, pane)
         pane.context:SetText(e.outputs and outputsText(e.outputs, 3) or "This older entry did not record its material breakdown.")
     elseif row.workflow == "saleHistory" then
         local e=row.entry
-        pane.summary:SetText(row.quantity.." sold | Unit sale: "..money(row.price).."\nSale total: "..money(row.gross)
+        pane.summary:SetText(row.quantity.." sold | Buyer: "..(e.buyer or "Unavailable").."\nUnit sale: "..money(row.price).."\nSale total: "..money(row.gross)
             .." | Net proceeds: "..money(row.proceeds))
         pane.stats:SetText("AH fee: "..money(e.fee,"cost").." | Deposit returned: "..money(e.refund)
             .."\nCost basis: "..money(e.cost,"cost").." | Realized profit: "..money(row.profit,"profit"))
@@ -240,9 +240,137 @@ local function profitPointTooltip(self)
     GameTooltip:AddLine(b.outcomes .. " outcomes | " .. A.WarningText(b.unknown .. " with incomplete costs",b.unknown), 1, .8, .35)
     GameTooltip:Show()
 end
+local function dailyBarTooltip(bar)
+    local b=bar.data
+    if not b then return end
+    GameTooltip:SetOwner(bar,"ANCHOR_RIGHT");GameTooltip:ClearLines()
+    GameTooltip:AddLine(date("%A, %B %d",b.date),1,1,1)
+    if bar.cash then
+        GameTooltip:AddDoubleLine("Recorded cash change",signed(b.cash))
+        GameTooltip:AddLine(b.cashEvents.." recorded cash transactions")
+    else
+        if b.valued>0 then
+            GameTooltip:AddDoubleLine("Known realized P/L",signed(b.profit))
+            GameTooltip:AddDoubleLine("Gains",signed(b.gains))
+            GameTooltip:AddDoubleLine("Losses",signed(-b.losses))
+        elseif b.unknown>0 then GameTooltip:AddLine(A.WarningText("Profit unknown"))
+        else GameTooltip:AddLine("No settled outcomes") end
+        if b.unknown>0 then GameTooltip:AddLine(A.WarningText(b.unknown.." outcomes with incomplete costs")) end
+    end
+    if b.partial then GameTooltip:AddLine("Selected hours: "..date("%H:%M",b.from).." to "..date("%H:%M",b.to)) end
+    GameTooltip:Show()
+end
+
+local function dailyBars(v,buckets,field,y)
+    local count=#buckets
+    local width=v.width/count
+    local zero=y(0)
+    local labels=math.min(8,count)
+    local nextLabel,labelIndex=1,1
+    for i,b in ipairs(buckets) do
+        local bar=v.bars[i]
+        if not bar then
+            bar=CreateFrame("Frame",nil,v.plot);v.bars[i]=bar
+            bar:EnableMouse(true)
+            bar.fill=bar:CreateTexture(nil,"ARTWORK")
+            bar:SetScript("OnEnter",dailyBarTooltip);bar:SetScript("OnLeave",function() GameTooltip:Hide() end)
+        end
+        local cash=field=="cash"
+        local value=b[field]
+        local valued=cash and b.cashEvents>0 or not cash and b.valued>0
+        local unknown=not cash and b.unknown>0
+        local role=valued and A.ProfitRole(value) or unknown and "warning" or "muted"
+        bar.data,bar.cash=b,cash
+        bar:ClearAllPoints();bar:SetPoint("BOTTOMLEFT",v.plot,"BOTTOMLEFT",(i-1)*width,0);bar:SetSize(width,v.height)
+        local top=y(value)
+        bar.fill:ClearAllPoints();bar.fill:SetPoint("BOTTOM",bar,"BOTTOM",0,math.min(zero,top))
+        bar.fill:SetSize(math.max(1,math.min(58,width*.75)),math.max(2,math.abs(top-zero)))
+        bar.fill:SetColorTexture(A.ValueRGB(role));bar.fill:SetAlpha(.78);bar.fill:SetShown(valued)
+        bar:Show()
+        if i==nextLabel then
+            local tick=v.dayLabels[labelIndex]
+            if not tick then
+                tick=v.plot:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+                tick:SetJustifyH("CENTER");tick:SetWordWrap(false);A.Style(tick,"Font");v.dayLabels[labelIndex]=tick
+            end
+            tick:ClearAllPoints();tick:SetPoint("TOP",bar,"BOTTOM",0,-6);tick:SetSize(66,18)
+            tick:SetText(date("%b %d",b.date));tick:Show()
+            nextLabel=labels>1 and math.floor(labelIndex*(count-1)/(labels-1)+.5)+1 or nil
+            labelIndex=labelIndex+1
+        end
+        if count<=8 then
+            if not bar.value then
+                bar.value=bar:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+                bar.value:SetPoint("BOTTOM",bar,"TOP",0,2);bar.value:SetJustifyH("CENTER")
+                bar.value:SetWordWrap(false);A.Style(bar.value,"Font")
+            end
+            bar.value:SetSize(width,17)
+            bar.value:SetText(valued and (A.CompactChartMoney(value,role)..(unknown and "*" or ""))
+                or unknown and A.WarningText("Unknown") or "--")
+            bar.value:Show()
+        elseif bar.value then bar.value:Hide() end
+    end
+end
+
+local function clearProfitPlot(v)
+    for _,line in ipairs(v.lines) do line:Hide() end
+    for _,dot in ipairs(v.dots) do dot:Hide() end
+    for _,bar in ipairs(v.bars) do bar:Hide();bar.data=nil end
+    for _,label in ipairs(v.dayLabels) do label:Hide() end
+end
+
+local function drawProfitPlot(v,result,daily,cashMode)
+    clearProfitPlot(v)
+    local low, high = 0, 0
+    local buckets=daily and result.daily or result.buckets
+    local field=daily and (cashMode and "cash" or "profit") or (cashMode and "cumulativeCash" or "cumulative")
+    for _,b in ipairs(buckets) do low,high=math.min(low,b[field]),math.max(high,b[field]) end
+    local pad = math.max(1, (high - low) * .08); low, high = low - pad, high + pad
+    local function y(value) return (value - low) / (high - low) * v.height end
+    v.zero:ClearAllPoints(); v.zero:SetPoint("BOTTOMLEFT", 0, y(0))
+    for i, axis in ipairs(v.axis) do axis:SetText(A.MoneyText(low + (high - low) * (i - 1) / 2,"profit")) end
+    local haveData = cashMode and result.cashEvents > 0 or not cashMode and result.valued > 0
+    v.empty:SetText(haveData and "" or (cashMode and "No recorded cash activity in this range." or "No outcomes with known profit or loss in this range.\nOpen your mailbox to import sales. Select a sale in Transactions to enter its cost."))
+    if daily then
+        dailyBars(v,buckets,field,y)
+        return
+    end
+    if not haveData then return end
+    local previousX, previousY = 0, y(0)
+    for i, bucket in ipairs(result.buckets) do
+        local x, value = i / #result.buckets * v.width, bucket[field]
+        local red, green, blue = A.ValueRGB(A.ProfitRole(value))
+        local line = v.lines[i] or v.plot:CreateLine(nil, "ARTWORK"); v.lines[i] = line
+        line:SetTexture("Interface\\Buttons\\WHITE8X8"); line:SetThickness(2); line:SetVertexColor(red, green, blue, 1)
+        line:SetStartPoint("BOTTOMLEFT", v.plot, previousX, previousY); line:SetEndPoint("BOTTOMLEFT", v.plot, x, y(value)); line:Show()
+        local dot = v.dots[i]
+        if not dot then
+            dot = CreateFrame("Button", nil, v.plot); dot:SetSize(9, 9)
+            dot.fill = dot:CreateTexture(nil, "OVERLAY"); dot.fill:SetAllPoints(dot)
+            dot:SetScript("OnEnter", profitPointTooltip); dot:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            v.dots[i] = dot
+        end
+        dot.data = bucket; dot:ClearAllPoints(); dot:SetPoint("CENTER", v.plot, "BOTTOMLEFT", x, y(value))
+        dot.fill:SetColorTexture(red, green, blue, 1); dot:Show()
+        previousX, previousY = x, y(value)
+    end
+end
+
+local function resizeProfitPlot(v)
+    local height=155+A.CanvasExtraHeight(A.suite)
+    if v.height==height then return false end
+    v.height=height;v.plot:SetHeight(height)
+    return true
+end
+function A.ResizeProfitChart(v)
+    if resizeProfitPlot(v) and v.result then
+        drawProfitPlot(v,v.result,v.lastStyle=="daily",v.lastMode=="cash")
+    end
+end
+
 function A.BuildProfitLossUI(f)
     local p = f.panels.ProfitLoss
-    local v = {cards = {}, days = A.FeatureState().pnlDays or 30, mode = "profit", lines = {}, dots = {}}
+    local v = {cards = {}, days = A.FeatureState().pnlDays or 30, mode = "profit", lines = {}, dots = {}, bars = {}, dayLabels = {}}
     if v.days ~= 1 and v.days ~= 7 and v.days ~= 30 and v.days ~= 90 then v.days = 30 end
     f.profitLoss = v
     v.scope = button(p, "Current character", 205, -65, 290, function()
@@ -260,55 +388,75 @@ function A.BuildProfitLossUI(f)
         local card = CreateFrame("Frame", nil, p); card:SetPoint("TOPLEFT", 25 + (i - 1) * 262, -108); card:SetSize(244, 83)
         local background = card:CreateTexture(nil, "BACKGROUND"); background:SetAllPoints(card); background:SetColorTexture(1, 1, 1, .045)
         label(card, title, 11, -9, 222, 20)
-        card.value = label(card, "", 11, -34, 222, 25); card.value.faFontSize=17; A.Style(card.value,"Font"); card.value:SetWordWrap(false)
-        card.note = label(card, "", 11, -63, 222, 17)
+        card.value = label(card, "", 11, -34, 222, 25); card.value:SetWordWrap(false)
+        card.note = label(card, "", 11, -61, 222, 20)
         v.cards[i] = card
     end
     v.status = label(p, "", 25, -201, 1030, 32)
     v.trading = label(p, "", 25, -242, 510, 59)
     v.charges = label(p, "", 555, -242, 500, 59)
-    v.chartTitle = label(p, "", 25, -315, 775, 23)
-    v.toggle = button(p, "Profit / loss", 825, -310, 230, function()
+    v.chartTitle = label(p, "", 25, -315, 595, 23)
+    v.toggle = button(p, "Profit / loss", 645, -310, 195, function()
         A.ChoiceMenu(p,v.toggle,{{text="Profit / loss",value="profit"},{text="Cash flow",value="cash"}},v.mode,function(value)
             v.mode=value;A.SaveViewChoice("pnlMode",value);A.RefreshProfitLossUI()
         end,"ForeverProfitChoices")
     end)
     A.MarkDropdown(v.toggle);v.toggle.faMenuAlignRight=true
+    v.chartStyle=button(p,"Cumulative",855,-310,200,function()
+        local choices={{text="Cumulative",value="cumulative"},{text="Daily",value="daily"}}
+        A.ChoiceMenu(p,v.chartStyle,choices,A.ViewChoice("pnlChartStyle","cumulative"),function(value)
+            A.SaveViewChoice("pnlChartStyle",value);A.RefreshProfitLossUI()
+        end,"ForeverProfitChoices")
+    end)
+    A.MarkDropdown(v.chartStyle);v.chartStyle.faMenuAlignRight=true
+    A.HelpTip(v.chartStyle,"Chart view","Daily groups the selected range by local date. The first and last dates can be partial. Hover a bar for its exact amount. Cumulative shows the running total.")
     local plot = CreateFrame("Frame", nil, p); plot:SetPoint("TOPLEFT", 105, -355); plot:SetSize(940, 155)
     v.plot, v.width, v.height, v.axis = plot, 940, 155, {}
     for i = 0, 2 do
         local grid = plot:CreateTexture(nil, "BACKGROUND"); grid:SetColorTexture(1, 1, 1, .1)
-        grid:SetPoint("BOTTOMLEFT", 0, i * 155 / 2); grid:SetSize(940, 1)
-        v.axis[i + 1] = label(p, "", 20, -501 + i * 155 / 2, 77, 20)
-        v.axis[i + 1]:SetJustifyH("RIGHT")
+        grid:SetPoint(i==0 and "BOTTOMLEFT" or i==1 and "LEFT" or "TOPLEFT",plot,0,0);grid:SetSize(940,1)
+        local axis=label(p,"",0,0,95,38);v.axis[i+1]=axis
+        axis:ClearAllPoints();axis:SetPoint("RIGHT",grid,"LEFT",-8,0)
+        axis:SetJustifyH("RIGHT");axis:SetJustifyV("MIDDLE")
     end
     v.zero = plot:CreateTexture(nil, "ARTWORK"); v.zero:SetColorTexture(1, 1, 1, .28); v.zero:SetSize(940, 1)
     v.empty = label(plot, "", 100, -48, 740, 55)
     v.start = label(p, "", 105, -521, 280, 20)
     v.finish = label(p, "", 765, -521, 280, 20); v.finish:SetJustifyH("RIGHT")
     v.coverage = label(p, "", 25, -553, 1030, 40)
-    label(p, "Open your mailbox to import settled sales.", 350, -606, 640, 44)
+    local note=label(p,"Open your mailbox to import settled sales.",350,-606,640,44)
+    v.empty:ClearAllPoints();v.empty:SetPoint("CENTER",plot,"CENTER",0,0);v.empty:SetJustifyH("CENTER")
+    v.start:ClearAllPoints();v.start:SetPoint("TOPLEFT",plot,"BOTTOMLEFT",0,-11)
+    v.finish:ClearAllPoints();v.finish:SetPoint("TOPRIGHT",plot,"BOTTOMRIGHT",0,-11)
+    v.coverage:ClearAllPoints();v.coverage:SetPoint("TOPLEFT",plot,"BOTTOMLEFT",-80,-43)
+    note:ClearAllPoints();note:SetPoint("TOPLEFT",plot,"BOTTOMLEFT",245,-96)
 end
 function A.RefreshProfitLossUI()
     local v = A.suite and A.suite.profitLoss; if not v then return end
     v.range:SetText(A.RangeLabel(v.days))
+    local resized=resizeProfitPlot(v)
+    local style=A.ViewChoice("pnlChartStyle","cumulative")
+    local daily=style=="daily"
+    local cashMode=v.mode=="cash"
+    v.toggle:SetText(cashMode and "Cash flow" or "Profit / loss")
+    v.chartStyle:SetText(daily and "Daily" or "Cumulative")
     local account=A.AccountingReport()
     local result=account and account.totals
     v.scope:SetText(A.AccountScopeText(v.accountSelection))
     if not result then
         v.result=nil
         for _,c in ipairs(v.cards)do c.value:SetText("Preparing...");c.note:SetText("")end
-        for _,line in ipairs(v.lines)do line:Hide()end;for _,dot in ipairs(v.dots)do dot:Hide()end
+        clearProfitPlot(v)
         for _,field in ipairs({v.status,v.trading,v.charges,v.chartTitle,v.start,v.finish,v.coverage})do field:SetText("")end
         for _,axis in ipairs(v.axis)do axis:SetText("")end
         v.zero:Hide();v.empty:SetText("Preparing account activity in small background steps...");return
     end
     v.zero:Show()
-    if v.result == result and v.lastMode == v.mode then return end
-    v.result, v.lastMode = result, v.mode
+    if v.result==result and v.lastMode==v.mode and v.lastStyle==style and not resized then return end
+    v.result,v.lastMode,v.lastStyle=result,v.mode,style
     local values = {result.profit, result.gains, -result.losses, result.cash}
     local notes = {result.unknown > 0 and "Subtotal; incomplete costs" or "Recorded outcomes only",
-        result.wins .. " positive outcomes", result.lossesCount .. " negative outcomes", "Includes purchases and deposits"}
+        result.wins .. " positive outcomes", result.lossesCount .. " negative outcomes", "With purchases and deposits"}
     for i, card in ipairs(v.cards) do
         card.value:SetText(i ~= 4 and result.valued == 0 and A.WarningText("No valued outcomes") or signed(values[i]))
         pnlColor(card.value, values[i]); card.note:SetText(notes[i])
@@ -322,43 +470,13 @@ function A.RefreshProfitLossUI()
         .. "\nUnsold purchases are excluded from realized P/L")
     v.charges:SetText("AH sale fees: " .. money(result.saleFees,"cost") .. " | Cancel fees: " .. money(result.cancelFees,"cost")
         .. "\nDeposits paid: " .. money(result.deposits,"cost") .. " | Refunded: " .. money(result.refunds)
-        .. "\nKnown deposits lost: " .. money(result.lostDeposits,"cost") .. " | Fees already included; do not subtract again")
-    local cashMode = v.mode == "cash"
-    v.chartTitle:SetText((cashMode and "Cumulative recorded cash change" or "Cumulative known realized P/L")
-        .. (result.step == 3600 and " | 1-hour intervals" or " | 24-hour intervals"))
-    v.toggle:SetText(cashMode and "Cash flow" or "Profit / loss")
-    v.start:SetText(date("%m/%d %H:%M", result.from)); v.finish:SetText(date("%m/%d %H:%M", result.to))
+        .. "\nKnown deposits lost: " .. money(result.lostDeposits,"cost") .. " | Fees included")
+    v.chartTitle:SetText((daily and "Daily " or "Cumulative ")..(cashMode and "recorded cash change" or "known realized P/L")
+        ..(daily and " | Local dates" or result.step==3600 and " | 1-hour intervals" or " | 24-hour intervals"))
+    v.start:SetText(daily and "" or date("%m/%d %H:%M",result.from))
+    v.finish:SetText(daily and "" or date("%m/%d %H:%M",result.to))
     v.coverage:SetText(A.AccountScopeText(v.accountSelection)..": SWMG trades and imported mailbox outcomes only. "
         .. (result.oldest and ("Oldest retained entry: " .. date("%m/%d/%Y", result.oldest) .. ".") or "No retained activity yet.")
         .. " | 90-day retention.")
-    for _, line in ipairs(v.lines) do line:Hide() end
-    for _, dot in ipairs(v.dots) do dot:Hide() end
-    local low, high = 0, 0
-    local function amount(b) return cashMode and b.cumulativeCash or b.cumulative end
-    for _, b in ipairs(result.buckets) do low, high = math.min(low, amount(b)), math.max(high, amount(b)) end
-    local pad = math.max(1, (high - low) * .08); low, high = low - pad, high + pad
-    local function y(value) return (value - low) / (high - low) * v.height end
-    v.zero:ClearAllPoints(); v.zero:SetPoint("BOTTOMLEFT", 0, y(0))
-    for i, axis in ipairs(v.axis) do axis:SetText(A.MoneyText(low + (high - low) * (i - 1) / 2,"profit")) end
-    local haveData = cashMode and result.cashEvents > 0 or not cashMode and result.valued > 0
-    v.empty:SetText(haveData and "" or (cashMode and "No recorded cash activity in this range." or "No outcomes with known profit or loss in this range.\nOpen your mailbox to import sales. Select a sale in Transactions to enter its cost."))
-    if not haveData then return end
-    local previousX, previousY = 0, y(0)
-    for i, bucket in ipairs(result.buckets) do
-        local x, value = i / #result.buckets * v.width, amount(bucket)
-        local red, green, blue = A.ValueRGB(A.ProfitRole(value))
-        local line = v.lines[i] or v.plot:CreateLine(nil, "ARTWORK"); v.lines[i] = line
-        line:SetTexture("Interface\\Buttons\\WHITE8X8"); line:SetThickness(2); line:SetVertexColor(red, green, blue, 1)
-        line:SetStartPoint("BOTTOMLEFT", v.plot, previousX, previousY); line:SetEndPoint("BOTTOMLEFT", v.plot, x, y(value)); line:Show()
-        local dot = v.dots[i]
-        if not dot then
-            dot = CreateFrame("Button", nil, v.plot); dot:SetSize(9, 9)
-            dot.fill = dot:CreateTexture(nil, "OVERLAY"); dot.fill:SetAllPoints(dot)
-            dot:SetScript("OnEnter", profitPointTooltip); dot:SetScript("OnLeave", function() GameTooltip:Hide() end)
-            v.dots[i] = dot
-        end
-        dot.data = bucket; dot:ClearAllPoints(); dot:SetPoint("CENTER", v.plot, "BOTTOMLEFT", x, y(value))
-        dot.fill:SetColorTexture(red, green, blue, 1); dot:Show()
-        previousX, previousY = x, y(value)
-    end
+    drawProfitPlot(v,result,daily,cashMode)
 end

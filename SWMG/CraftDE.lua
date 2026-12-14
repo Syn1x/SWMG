@@ -162,7 +162,7 @@ function P:RecipeMatchesRange(entry,ranges)
     return true
 end
 P.CraftDEMatchesRange=P.RecipeMatchesRange
-function P:CraftDEQuote(recipe, count, preparedItem)
+function P:CraftDEQuote(recipe, count, preparedItem, listJob)
     if not recipe or not recipe.itemID or not recipe.key or recipe.service or recipe.ambiguous or recipe.disabled then
         return nil, "Unsupported / ambiguous recipe"
     end
@@ -171,6 +171,10 @@ function P:CraftDEQuote(recipe, count, preparedItem)
     item.key = recipe.key
     local yields, why = A.GetYields(item)
     if not yields then return nil, "Unsupported DE output (" .. tostring(why) .. ")" end
+    if listJob then
+        self:AddRefreshMaterials(listJob,recipe.reagents)
+        self:AddRefreshMaterials(listJob,yields)
+    end
     local q = A.CraftQuote(recipe, count, true)
     if not q then return nil, "Enter 1-10000 whole crafts" end
     if not q.cost or q.loadingPrices then return nil, "Missing ingredient prices / recipe data" end
@@ -179,8 +183,7 @@ function P:CraftDEQuote(recipe, count, preparedItem)
         -- Learned outcomes can contain a Forever material absent from the
         -- baseline table. Resolve only that saved quote, without AH queries.
         if not prices[output.id] then
-            local s = A.MarketEstimate(A.BasicKey(output.id))
-            if s.price then prices[output.id] = {price = s.price, at = s.at, complete = s.complete, starting = s.starting, checked = s.checked, savedFallback=s.historical} end
+            prices[output.id]=A.SavedMaterialQuote(output.id)
         end
     end
     local gross, source, breakdown, historyPending = A.Value(item, prices, A.db.priceCaps)
@@ -304,8 +307,8 @@ function P:CraftDERows(query, mode)
         local catalogue = self.craftDECatalogue
         if not catalogue or catalogue.revision ~= self:DECatalogueRevision() then catalogue = self:NewDECatalogue() end
         job = {state = state, revision = rev, query = query, mode = mode, profession=profession,names={},ranges=ranges,rangeKey=rangeKey,rows = {}, waitingRows = {}, catalogue = catalogue, cursor = 1,
-            itemRevision = A.itemDataRevision or 0,
-            summary = {learned = 0, recipes = 0, priced = 0, profitable = 0, missing = 0, loading = 0, unsupported = 0, unprofitable = 0,
+            itemRevision = A.itemDataRevision or 0, materialSeen={},
+            summary = {refreshMaterials={}, learned = 0, recipes = 0, priced = 0, profitable = 0, missing = 0, loading = 0, unsupported = 0, unprofitable = 0,
                 rangeFiltered=0,requirementsMissing=0,professions={},reasons={},fullCatalogue = catalogue.source ~= nil}}
         self.craftDEJob = job
     end
@@ -335,6 +338,7 @@ function A.CraftDEWork(budget, preload)
                 for name in pairs(job.names)do job.summary.professions[#job.summary.professions+1]=name end
                 table.sort(job.summary.professions)
                 job.summary.fullCatalogue = job.catalogue.sourceCount > 0
+                job.materialSeen=nil
                 P.craftDECache, P.craftDEJob = job, nil
                 if A.CraftDEVisible() then A.RefreshProfessions() end
                 return
@@ -353,7 +357,7 @@ function A.CraftDEWork(budget, preload)
                     or (recipe.profession or ""):lower():find(job.query, 1, true) then
                     local matches,requirement,item,excluded=P:CraftDEMatchesRange(entry,job.ranges)
                     local q,reason
-                    if matches then q,reason=A.WithPriceExpiry(job,P.CraftDEQuote,P,recipe,1,item) end
+                    if matches then q,reason=A.WithPriceExpiry(job,P.CraftDEQuote,P,recipe,1,item,job) end
                     if not matches then
                         P:RecipeExcluded(s,excluded)
                         if requirement=="range" then s.rangeFiltered=s.rangeFiltered+1
@@ -418,12 +422,4 @@ function P:RefreshCraftDEPrices(recipe)
         A.RefreshProfessions()
     end)
     A.RefreshProfessions()
-end
-function P:QueueDECraft(recipe, count)
-    recipe = recipe and self:KnownRecipe(recipe.id)
-    if not A.ActiveCraftRecipe(recipe or {}, A.OwnCraftingProfessions()) then return false, "Import a recipe learned by this character first." end
-    local quote, reason = self:CraftDEQuote(recipe, count)
-    if not quote then return false, reason end
-    if quote.deProfit <= 0 then return false, "This recipe no longer has a positive saved DE profit." end
-    return self:AddQueue(recipe.id, count)
 end

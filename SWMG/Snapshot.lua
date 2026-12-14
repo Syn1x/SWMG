@@ -7,7 +7,7 @@ local function copy(value)
 end
 local function validScope(scope)
     scope = scope or A.Market.scope
-    return type(scope)=="string" and not scope:find("?", 1, true) and scope
+    return type(scope)=="string" and (not scope:find("?",1,true) or A.db and A.db.marketAliases and A.db.marketAliases[scope]) and scope
 end
 local function recordByID(archive, id)
     if not archive or not id then return end
@@ -36,7 +36,7 @@ function A.PrunePriceHistory(force)
         archive.nextID = highest + 1
         if #kept ~= #archive.scans then archive.scans = kept end
         local latest = A.db.scans and A.db.scans[scope]
-        if latest and latest.schema == 2 and not ids[latest.archiveID] then A.db.scans[scope] = nil end
+        if latest and latest.schema == 2 and not latest.sharedMarket and not ids[latest.archiveID] then A.db.scans[scope] = nil end
     end
     -- Also expire legacy snapshots before migration and observations from every
     -- character scope, including characters that have not logged in recently.
@@ -148,6 +148,7 @@ function A.SaveScan()
     A.db.scans = A.db.scans or {}
     -- A pointer avoids serializing the last complete scan twice.
     A.db.scans[scope] = {schema = 2, archiveID = record.id, interface = record.interface}
+    A.RequestHistoryRetention()
 end
 local function loadRecord(saved, force, disenchant)
     if A.Scanner:Busy() or A.Market:Busy() or A.Market.pending then return false end
@@ -191,10 +192,29 @@ function A.LoadWork(budget)
     end
 end
 function A.LoadScan()
-    local archive = A.InitScanArchive()
-    local saved = A.db.scans and A.db.scans[A.Market.scope]
-    if saved and saved.schema == 2 then saved = recordByID(archive, saved.archiveID) end
-    if not saved or not saved.meta or not saved.meta.complete then return false end
+    local current=A.Market.scope
+    local saved,latest
+    local function consider(scope)
+        local archive=A.InitScanArchive(scope)
+        local pointer=A.db.scans and A.db.scans[scope]
+        local record
+        if pointer and pointer.schema==2 then
+            if pointer.sharedMarket and pointer.interface==select(4,GetBuildInfo()) then
+                local shared=A.SharedArchive()
+                for i=#shared.scans,1,-1 do
+                    local r=shared.scans[i]
+                    if r.interface==pointer.interface and r.meta.fullMarket and r.meta.complete and r.meta.status~="Running" then record=r;break end
+                end
+            elseif pointer.archiveID then record=recordByID(archive,pointer.archiveID) end
+        end
+        if record and record.interface==select(4,GetBuildInfo()) and record.meta and record.meta.complete then
+            local stamp=record.meta.completedAt or record.meta.startedAt or 0
+            if not saved or stamp>latest then saved,latest=record,stamp end
+        end
+    end
+    consider(current)
+    for scope,owner in pairs(A.db.marketAliases or {}) do if owner==current then consider(scope) end end
+    if not saved then return false end
     return loadRecord(saved,true)
 end
 
@@ -289,8 +309,37 @@ function A.ScanLog()
     for i = #(archive and archive.scans or {}), 1, -1 do if not archive.scans[i].meta.daily then rows[#rows + 1] = archive.scans[i] end end
     return rows
 end
--- Keep extrema while limiting rendering work; every original observation is
--- retained for seven days, then represented by daily averages through 90 days.
+-- Input is already time-sorted and filtered to one price basis. Daily archive
+-- rows carry the number of priced observations used to calculate their mean.
+function A.AddChartPrice(buckets, point, interval)
+    if point.daily and interval<86400 then return end
+    local start=math.floor(point.at/interval)*interval
+    local b=buckets[#buckets]
+    if not b or b.at~=start then
+        b={at=start,interval=interval,samples=0,sum=0}
+        buckets[#buckets+1]=b
+    end
+    local price=point.price
+    if type(price)=="number" and price>0 and price<math.huge then
+        local weight=point.samples or 1
+        if weight>0 then
+            b.sum=b.sum+price*weight
+            b.samples=b.samples+weight
+            b.price=b.sum/b.samples
+            if point.complete==false then b.complete=false end
+        end
+    else
+        -- Keep the average visible, but do not draw a continuous price line
+        -- through a period with a recorded no-offer observation.
+        b.gap=true
+    end
+end
+function A.ChartPrices(points,interval)
+    local buckets={}
+    for _,point in ipairs(points)do A.AddChartPrice(buckets,point,interval) end
+    return buckets
+end
+-- Keep extrema while limiting rendering work for stock observations.
 function A.ChartSample(points, limit)
     if #points <= limit then return points end
     local buckets, selected = math.max(1, math.floor(limit / 5)), {}

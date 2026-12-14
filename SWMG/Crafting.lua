@@ -414,14 +414,19 @@ function A.CraftQuote(recipe, crafts, materialsOnly, preparedItem)
     quote.historical=quote.historical or output.historical
     quote.starting=quote.starting or output.mayBeBid
     quote.loadingPrices=quote.loadingPrices or output.pending
-    quote.historyPending=output.historyPending and A.Option("conservative")
     quote.stale = quote.stale or output.stale
     quote.partial = quote.partial or output.partial
     if output.at then quote.priceAt = math.min(quote.priceAt or output.at, output.at) end
     local item = preparedItem or A.ReadItem(recipe.link, recipe.itemID)
     quote.requiredLevel=item and item.requiredLevel
     quote.loading, quote.bound = not item, item and item.bindType == 1
-    quote.price = not outputUnclear and output.price and A.ConservativePrice(recipe.itemID, output.price,true) or nil
+    -- Only the estimated sale price changes. Keep the original observation
+    -- intact for the tooltip, material purchases and other market views.
+    quote.price = not outputUnclear and output.price or nil
+    if quote.price and A.Option("craftSafePrices") then
+        quote.price,quote.historyPending=A.HistoryCappedPrice(recipe.itemID,quote.price,true)
+        quote.capped=quote.price<output.price
+    end
     if quote.price and not quote.incomplete and not quote.loading and not quote.bound then
         local gross = quote.price * quote.quantity
         quote.cutRate = A.db.settings.cut
@@ -432,7 +437,7 @@ function A.CraftQuote(recipe, crafts, materialsOnly, preparedItem)
     end
     quote.status = quote.loadingPrices and "Preparing saved market" or quote.incomplete and "Missing prices / recipe data" or quote.loading and "Loading output item"
         or quote.bound and "Binds on pickup" or outputUnclear and "Output variant unclear" or not quote.price and "Output not priced"
-        or quote.historyPending and "Latest prices; history checks loading" or quote.historical and "Historical estimate; check live prices" or quote.stale and "Stale estimates" or quote.partial and "Partial scan prices"
+        or quote.historyPending and "Safe price pending history" or quote.historical and "Historical estimate; check live prices" or quote.stale and "Stale estimates" or quote.partial and "Partial scan prices"
         or quote.starting and "Saved starting ask; may be a bid" or quote.savedEstimate and "Saved market estimate" or "Estimate before lost deposits"
     if plan then
         if plan.excluded then quote.status=quote.status .. " | Not checked live"
@@ -448,6 +453,79 @@ function A.CraftQuote(recipe, crafts, materialsOnly, preparedItem)
     end
     if quote.incomplete then quote.cost = nil end
     return quote
+end
+-- Depth books are replaced on every successful item check. Reuse their
+-- cumulative quantities when the player edits the requested batch size.
+local batchBooks=setmetatable({}, {__mode="k"})
+local function batchBook(book,needed)
+    local whole=not book.commodity and not book.individualListings
+    if whole and not book.lots then return end
+    local index=batchBooks[book] or {whole=whole,units=0,total=0}
+    local levels=whole and book.lots or book.levels
+    while index.units<needed and #index<#levels do
+        local level=levels[#index+1]
+        index.units=index.units+level.quantity
+        index.total=index.total+(whole and level.total or level.quantity*level.price)
+        index[#index+1]={units=index.units,total=index.total,price=level.price}
+    end
+    batchBooks[book]=index
+    return index
+end
+local function materialCost(material,crafts)
+    local units=crafts*material.perCraft
+    if units==0 then return 0 end
+    local index=material.depth
+    if not index then return material.price*units end
+    local lo,hi=1,#index
+    while lo<hi do
+        local mid=math.floor((lo+hi)/2)
+        if index[mid].units<units then lo=mid+1 else hi=mid end
+    end
+    local level=index[lo]
+    return index.whole and level.total or level.total-(level.units-units)*level.price
+end
+function A.CraftBatchMargin(recipe,target)
+    local crafts,yield=A.CraftsForItems(recipe,target)
+    if not crafts then return nil,yield end
+    local quote=A.CraftQuote(recipe,crafts)
+    if not quote or quote.profit==nil then return nil,quote and quote.status end
+    local batch={crafts=crafts,output=crafts*yield,available=crafts,cutRate=quote.cutRate,
+        starting=quote.outputQuote and quote.outputQuote.mayBeBid,historical=quote.historical,
+        capped=quote.capped,historyPending=quote.historyPending}
+    for _,m in ipairs(quote.materials) do
+        m.perCraft=m.quantity/crafts
+        local book=A.Market:ShoppingDepth(m.key)
+        if book and book.at>=(m.priceAt or 0) then
+            m.depth=batchBook(book,m.quantity)
+            if not m.depth then batch.unknownLots=true;return batch end
+            batch.available=math.min(batch.available,math.floor(m.depth.units/m.perCraft))
+            batch.whole=batch.whole or m.depth.whole
+        else batch.estimate=true end
+    end
+    local function cost(n)
+        local sum=0
+        for _,m in ipairs(quote.materials) do sum=sum+materialCost(m,n) end
+        return sum
+    end
+    local gross=quote.price*yield
+    local net=gross*(100-quote.cutRate)/100
+    if batch.available==crafts then
+        batch.cost=math.ceil(cost(crafts))
+        batch.proceeds=math.floor(gross*crafts*(100-quote.cutRate)/100)
+        batch.profit=batch.proceeds-batch.cost
+        batch.saleFee=math.floor(gross*crafts)-batch.proceeds
+    end
+    -- Divisible, ordered tiers have non-decreasing marginal material cost.
+    -- Whole lots can fund several subsequent crafts, so have no such cutoff.
+    if not batch.estimate and not batch.whole then
+        local lo,hi=0,batch.available
+        while lo<hi do
+            local mid=math.ceil((lo+hi)/2)
+            if math.floor(net)>cost(mid)-cost(mid-1) then lo=mid else hi=mid-1 end
+        end
+        batch.profitable=lo
+    end
+    return batch
 end
 function A.RefreshCraftPrices(recipe)
     local M = A.Market
@@ -705,6 +783,7 @@ function A.ShopRecipe(recipe, crafts)
     local quote = A.CraftQuote(recipe, crafts)
     if recipe.incomplete then A.Market:Status("Recipe data is incomplete; reopen the profession and import again."); return false end
     A.db.lists["Crafting reagents"] = quote.missing
+    A.homeWatchRevision=(A.homeWatchRevision or 0)+1
     A.Market.listName = "Crafting reagents"
     A.OpenSuite("Shopping")
     A.suite.listName:SetText("Crafting reagents")

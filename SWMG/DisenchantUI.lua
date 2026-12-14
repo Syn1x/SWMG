@@ -130,7 +130,7 @@ function A.ShowDetails(row, offset)
         A.SetItemIcon(display.icon, output)
         if output then
             local values = {materialName(output.id), A.ValueText(chanceText(output.chance),"value",output.chance), amount(output.average),
-                A.ValueText(preciseMoney(output.price) .. (output.capped and " (cap)" or ""),"value",output.price),
+                A.ValueText(A.UnitAskText(output.price) .. (output.capped and " (cap)" or ""),"value",output.price),
                 amount(output.expected * row.quantity), A.ValueText(preciseMoney(output.value * row.quantity),"value",output.value)}
             for j, value in ipairs(values) do display.cells[j]:SetText(value) end
             display:Show()
@@ -272,9 +272,9 @@ function A.BuildUI()
         row.fields = {}
         for j, c in ipairs(columns) do
             local inset = j == 1 and 26 or 0
-            local field = label(row, "", c[2] - 20 + inset, -7, c[3] - inset)
-            field:SetHeight(20)
-            field:SetWordWrap(false)
+            local field = label(row, "", c[2] - 20 + inset, -1, c[3] - inset)
+            field:SetHeight(HEIGHT-2)
+            A.SingleLineItemCell(field)
             if j>1 then A.TextRole(field,"number");field:SetJustifyH("RIGHT") end
             row.fields[#row.fields + 1] = field
         end
@@ -293,6 +293,7 @@ function A.BuildUI()
                 end
                 if self.data.savedEstimate then GameTooltip:AddLine("Saved starting ask; may be a bid. Verify current listings before buying.", 1, .75, .25, true) end
                 GameTooltip:AddLine(self.data.source .. "; verify disenchantability.", 1, .75, .25)
+                A.AddItemOverflow(GameTooltip,self.fields,f.columns)
                 GameTooltip:Show()
             end
         end)
@@ -374,7 +375,7 @@ function A.BuildUI()
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetItemByID(output.id)
             GameTooltip:AddLine("Chance per disenchant: " .. chanceText(output.chance), 1, .8, .3)
             GameTooltip:AddLine("Average quantity when this material drops: " .. amount(output.average), 1, 1, 1)
-            GameTooltip:AddLine(A.ValueText("Scanned unit ask: " .. preciseMoney(output.marketPrice),"value",output.marketPrice), 1, 1, 1)
+            GameTooltip:AddLine(A.ValueText("Scanned unit ask: " .. A.UnitAskText(output.marketPrice),"value",output.marketPrice), 1, 1, 1)
             if output.capped then GameTooltip:AddLine(A.ValueText("Valuation capped at " .. preciseMoney(output.price) .. " per unit","cost",output.price), 1,1,1) end
             GameTooltip:AddLine("Expected per disenchant: " .. amount(output.expected) .. " = " .. A.ValueText(preciseMoney(output.value),"value",output.value), 1, 1, 1)
             GameTooltip:AddLine("Expected values are probability-weighted averages, before fees and buffer.", .7, .7, .7, true)
@@ -434,14 +435,21 @@ function A.DEPageSize()
     local f=A.window
     local extra=A.CanvasExtraHeight(A.suite)
     local details=f and f.deDetailsExpanded and A.selected~=nil
-    return math.min(80,ROWS+math.floor((extra+(details and 0 or 196))/HEIGHT))
+    return A.ItemListSize(HEIGHT,ROWS*HEIGHT+extra+(details and 0 or 196))
 end
 function A.LayoutDEList()
     local f=A.window;if not f or not f.breakdown then return false end
-    local extra=A.CanvasExtraHeight(A.suite);local count=A.DEPageSize()
-    local changed=f.visibleRows~=count
+    local extra=A.CanvasExtraHeight(A.suite);local count,step=A.DEPageSize()
+    local changed=f.visibleRows~=count or f.listStep~=step
     f:EnsureRows(count);f.visibleRows=count
-    local shift=(count-ROWS)*HEIGHT
+    if changed then
+        f.listStep=step
+        for i,row in ipairs(f.rows) do
+            row:SetHeight(step);row:ClearAllPoints();row:SetPoint("TOPLEFT",20,-228-(i-1)*step)
+            for _,field in ipairs(row.fields) do field:SetHeight(step-2) end
+        end
+    end
+    local shift=count*step-ROWS*HEIGHT
     if f.listShift~=shift then
         f.listShift=shift
         for _,cell in ipairs({{f.previousPage,20,-375},{f.nextPage,60,-375},{f.count,108,-382},
@@ -503,6 +511,7 @@ function A.Refresh()
                 A.MoneyText(row.buyout,"cost"), A.MoneyText(row.net), A.MoneyText(row.profit,"profit"),
                 A.ProfitText(string.format("%.1f%%", row.roi),row.roi),A.DEBatchCell(row,A.FrameVisible(f))}
             for j, value in ipairs(values) do A.UpdateText(display.fields[j],value) end
+            A.FitItemName(display.fields[1],display.fields[2],152)
             display:Show()
         else display:Hide() end
     end

@@ -62,21 +62,19 @@ test('empty item panels hide unused charts and restore selected history without 
     reset();A.OpenSuite('Shopping');local pane=A.suite.itemPane
     A.RefreshItemPane(nil);check(not pane.plot:IsShown());check(not pane.history:IsShown());check(not pane.marketToggle:IsShown())
     T.setupItem(101,1,7,1);T.archivePrice(1000);A.SelectItemRow({key=T.key(101),name='Linen',price=1000})
-    check(pane.history:IsShown());check(pane.insights:IsShown())
-    A.RefreshItemPane(nil);check(not pane.insights:IsShown());check(not pane.history:IsShown());eq(#T.calls(),0)
+    check(pane.history:IsShown());check(pane.shoppingCard:IsShown())
+    A.RefreshItemPane(nil);check(not pane.shoppingCard:IsShown());check(not pane.history:IsShown());eq(#T.calls(),0)
     A.OpenSuite('Disenchant');A.RefreshDEMini(nil);local mini=A.window.itemPane
     check(not mini.plot:IsShown());check(not mini.history:IsShown())
     A.RefreshDEMini({key=T.key(101)});check(not mini.plot:IsShown());check(mini.history:IsShown());eq(#T.calls(),0)
 end)
-test('report ranges and selling queue filters use explicit choices without auction requests',function()
+test('report ranges use explicit choices without auction requests',function()
     reset();A.OpenSuite('ProfitLoss');local pnl=A.suite.profitLoss
     pnl.range.scripts.OnClick();T.choose('90 days');eq(pnl.days,90);eq(pnl.range:GetText(),'90 days');eq(A.FeatureState().pnlDays,90)
     A.OpenSuite('Accounts');local accounts=A.suite.accountsUI
     accounts.range.scripts.OnClick();T.choose('7 days');eq(accounts.days,7);eq(accounts.range:GetText(),'7 days')
     A.OpenSuite('Performance');A.suite.performanceRange.scripts.OnClick();T.choose('24 hours');eq(A.suite.performanceDays,1);eq(A.suite.performanceRange:GetText(),'24 hours')
-    A.OpenSuite('SellQueue');local q=A.suite.savedQueue;q.filter='All';q.selected={id=999}
-    q.filterButton.scripts.OnClick();eq(q.filter,'All');T.choose('Needs price');eq(q.filter,'Needs price');eq(q.selected,nil);eq(q.offset,0)
-    eq(q.filterButton:GetText(),'Needs price');eq(#T.calls(),0);check(not M.pending)
+    eq(#T.calls(),0);check(not M.pending)
 end)
 test('scan recovery stays local and delayed scan-mode menu actions respect busy work',function()
     reset();A.OpenSuite('Settings');local f=A.suite

@@ -123,6 +123,108 @@ test('legacy bag setter adds AH and DE stack totals after the item event without
         eq(#T.calls(), 0)
     end)
 end)
+test('a pattern and its crafted gear show independent saved AH prices without duplicating a preview', function()
+    reset(); A.BuiltinRecipes=T.builtinRecipes
+    setup(14513,4,9,1);setup(14152,4,4,62)
+    archive(140000,{key=key(14513)})
+    local gear=key(14152);gear.itemLevel=62
+    archive(830000,{key=gear})
+    tooltip(true,function(tip,show,callback)
+        local f=show("GetHyperlink",{"item:14513"},"item:14513")
+        eq(f["Pattern (AH)"],A.PlainMoney(140000));eq(f["Crafted item (AH)"],A.PlainMoney(830000))
+        check(not f["AH last unit price"]);check(not f["DE estimate / item"])
+        local count=#tip.lines
+        callback(tip,{id=14513});eq(#tip.lines,count)
+        tip.link="item:14152";tip.processingInfo=nil
+        callback(tip,{id=14152});eq(#tip.lines,count)
+        f=show("GetHyperlink",{"item:14152"},"item:14152")
+        eq(f["AH last unit price"],A.PlainMoney(830000));check(not f["Pattern (AH)"])
+        eq(#T.calls(),0)
+    end)
+end)
+test('bag and hyperlink source identities override the result preview only for a matching plan',function()
+    reset();A.BuiltinRecipes=T.builtinRecipes
+    archive(10010,{key=key(22389)});archive(90123,{key=key(22383)})
+    tooltip(true,function(tip,show,callback)
+        T.bag({hyperlink="item:22389",stackCount=3})
+        local f=show("GetBagItem",{0,1},"item:22383")
+        eq(f["Plans (AH)"],A.PlainMoney(10010));eq(f["Plans stack (3)"],A.PlainMoney(30030))
+        eq(f["Crafted item (AH)"],A.PlainMoney(90123))
+        f=show("GetHyperlink",{"item:22389"},"item:22383")
+        eq(f["Plans (AH)"],A.PlainMoney(10010));check(not f["Plans stack (3)"])
+        tip.scripts.OnTooltipCleared(tip);tip.lines={};tip.processingInfo=nil
+        callback(tip,{id=22389})
+        eq(fields(tip.lines)["Plans (AH)"],A.PlainMoney(10010))
+        f=show("GetBagItem",{0,1},"item:2447")
+        check(not f["Plans (AH)"]);check(not f["Crafted item (AH)"])
+        eq(#T.calls(),0)
+    end)
+end)
+test('a cold scroll with no quote never borrows its product price and legacy stack callbacks do not double it',function()
+    reset();A.BuiltinRecipes=T.builtinRecipes
+    archive(nil,{key=key(13510),checked=false,browsePrice=43210})
+    tooltip(false,function(tip,show)
+        T.bag({hyperlink="item:13519",stackCount=2})
+        show(nil,nil,"item:13519");tip:SetBagItem(0,1)
+        local f=fields(tip.lines)
+        eq(f["Recipe (AH)"],"No recorded price")
+        eq(f["Crafted item (AH)"],"From "..A.PlainMoney(43210))
+        eq(#tip.lines,4);check(not f["Recipe stack (2)"])
+        T.advance(2);M:Remember(key(13519),"Recipe",8300,2)
+        show(nil,nil,"item:13519");tip:SetBagItem(0,1);tip:SetBagItem(0,1)
+        f=fields(tip.lines);eq(f["Recipe (AH)"],A.PlainMoney(8300))
+        eq(f["Recipe stack (2)"],A.PlainMoney(16600));eq(#tip.lines,6)
+        eq(#T.calls(),0)
+    end)
+end)
+test('missing or ambiguous outputs are not priced as the recipe and services have no product line',function()
+    reset()
+    A.BuiltinRecipes={Test={{ri=50001,i=50002,rn="Pattern: Test"},{ri=50003,rn="Formula: Service"},
+        {ri=50004,i=40001},{ri=50004,i=40002},{ri=50005,i=50005}}}
+    archive(12345,{key=key(50001)})
+    local f=fields(A.EstimateLines({key=key(50001)}))
+    eq(f["Pattern (AH)"],A.PlainMoney(12345));eq(f["Crafted item (AH)"],"No recorded price")
+    local a,b=key(50002),key(50002);a.itemLevel=10;b.itemLevel=20
+    M:Remember(a,"Gear",1300,1);M:Remember(b,"Gear",2000,1)
+    f=fields(A.EstimateLines({key=key(50001)}))
+    eq(f["Crafted item (AH)"],"Exact variant not identified")
+    for _,id in ipairs({50003,50004,50005}) do check(not A.Profession:RecipeItemOutput(id)) end
+    eq(#T.calls(),0)
+end)
+test('Learn Recipes and Favor row hovers use the actual scroll once even if GetItem returns its output',function()
+    reset();A.OpenSuite("Crafting");A.BuiltinRecipes=T.builtinRecipes
+    archive(34210,{key=key(14513)});archive(84210,{key=key(14152)})
+    local display=A.suite.rows[1]
+    local original=display.data
+    tooltip(true,function(tip,show)
+        tip.SetHyperlink=function(self,link)
+            eq(link,"item:14513")
+            show("GetHyperlink",{link},"item:14152")
+        end
+        for _,favor in ipairs({false,true}) do
+            display.data={learnItemID=14513,favorMeta=favor,key=key(14152),link="item:14152"}
+            display.scripts.OnEnter(display)
+            local f=fields(tip.lines)
+            eq(f["Pattern (AH)"],A.PlainMoney(34210));eq(f["Crafted item (AH)"],A.PlainMoney(84210))
+            eq(#tip.lines,5);eq(tip.faValueSignature,A.Key(key(14513)))
+        end
+    end)
+    display.data=original
+end)
+test('the compact tooltip index agrees with every bundled scroll with an item output',function()
+    reset();A.BuiltinRecipes=T.builtinRecipes
+    local count=0
+    for _,list in pairs(T.builtinRecipes) do
+        for _,raw in ipairs(list) do
+            local r=A.Profession:DecodeDERecipe(raw)
+            if r and r.i and r.ri and r.i~=r.ri then
+                eq(A.Profession:RecipeItemOutput(r.ri),r.i)
+                count=count+1
+            end
+        end
+    end
+    check(count>1000);eq(#T.calls(),0)
+end)
 test('disabled tooltips suppress both unit and stack prices', function()
     reset(); archive(1000, {key = key(2447)}); A.options.tooltips = false
     tooltip(true, function(tip, show)

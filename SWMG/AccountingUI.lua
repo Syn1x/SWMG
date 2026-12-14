@@ -29,7 +29,7 @@ function A.AccountingReport()
     local scope,days=A.AccountingFilters()
     scope=scope=="character" and M.scope or scope
     local r=A.AccountReport(days,scope)
-    if not r and A.accountJob then A.AccountWork(A.WorkBudget(100,1));r=A.AccountReport(days,scope)end
+    if not r and A.accountJob then A.AccountWork(A.WorkBudget(100,1));r=A.AccountReport(days,scope,true)end
     return r
 end
 -- Accumulated by AccountWork under its existing frame budget; no second ledger pass.
@@ -72,6 +72,7 @@ local transactionTypes={
     {text="Auction listings",value="listing",kinds={Posting=true,Cancellation=true,Expiration=true}},
     {text="Crafting & DE",value="craft",kinds={["Craft output"]=true,Disenchant=true,["DE output"]=true}},
     {text="Services",value="service",kinds={Service=true}},
+    {text="Mage services",value="mage",kinds={Service=true}},
     {text="Transfers",value="transfer",kinds={["Transfer in"]=true,["Transfer out"]=true}},
 }
 local function transactionType()
@@ -89,16 +90,18 @@ function A.AccountingLedgerRows()
     local source=report.ledgerRows or {}
     if query=="" and not category.kinds then return source,false,report.totals.cash end
     local cached=report.filteredLedger
-    if cached and cached.query==query and cached.category==category then return cached.rows,false,cached.cash end
+    if cached and cached.query==query and cached.category==category then return cached.rows,false,cached.cash,cached.mage end
     local rows,cash={},0
+    local mage=category.value=="mage" and {Water=0,Portal=0} or nil
     for _,row in ipairs(source) do
-        if (not category.kinds or category.kinds[row.entry.kind]) and (query=="" or row.name:lower():find(query,1,true)) then
+        if (not category.kinds or category.kinds[row.entry.kind]) and (query=="" or row.name:lower():find(query,1,true))
+            and (not mage or A.MageTrades.AddIncome(mage,row.entry)) then
             rows[#rows+1]=row
             cash=cash+(row.entry.cash or 0)
         end
     end
-    report.filteredLedger={query=query,category=category,rows=rows,cash=cash}
-    return rows,false,cash
+    report.filteredLedger={query=query,category=category,rows=rows,cash=cash,mage=mage}
+    return rows,false,cash,mage
 end
 function A.SaleHistoryRows()
     local r=A.AccountingReport()
@@ -182,7 +185,7 @@ local function chartLabel(p,x,y,w,text)
     label:SetPoint("TOPLEFT",x,y);label:SetSize(w,18);label:SetJustifyH("LEFT");label:SetWordWrap(false)
     label:SetText(text or "");A.Style(label,"Font");return label
 end
-local function dailyMoney(value,role)
+function A.CompactChartMoney(value,role)
     local n=math.abs(value);local sign=value<0 and "-" or ""
     local text=n>=10000 and string.format(n>=10000000 and "%.0fg" or "%.1fg",n/10000)
         or n>=100 and string.format("%.1fs",n/100) or string.format("%.0fc",n)
@@ -251,7 +254,7 @@ function A.RefreshSaleProfitChart(report)
         local plotted = proceedsOnly and b.sales>0 or b.valued>0
         bar.role = proceedsOnly and "value" or b.valued>0 and A.ProfitRole(b.profit) or b.unknown>0 and "warning" or "muted"
         local partial = not proceedsOnly and b.unknown>0 and "*" or ""
-        bar.value:SetText(plotted and dailyMoney(b[field],bar.role)..partial or b.unknown>0 and A.WarningText("Unknown") or A.ValueText("--","muted",true))
+        bar.value:SetText(plotted and A.CompactChartMoney(b[field],bar.role)..partial or b.unknown>0 and A.WarningText("Unknown") or A.ValueText("--","muted",true))
         bar.day:SetText(i==7 and "Today" or date("%a %d",b.at))
         local y=(b[field]-low)/span*76
         bar.height=math.max(1,math.abs(y-zero));bar.base=math.min(zero,y)

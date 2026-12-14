@@ -9,11 +9,43 @@ end
 function P.Whole(n, low, high)
     return type(n) == "number" and n == n and n >= (low or 0) and n <= (high or 10000) and n == math.floor(n)
 end
+local function recipeSpellID(recipe)
+    return tonumber(recipe.spellID) or tonumber(recipe.id) or tonumber(tostring(recipe.id):match("enchant:(%d+)"))
+        or tonumber(tostring(recipe.id):match("spell:(%d+)"))
+end
+P.RecipeSpellID = recipeSpellID
+local function positive(n)
+    return type(n)=="number" and n>0 and n<math.huge
+end
+local function baseCooldown(recipe)
+    local id=recipeSpellID(recipe)
+    -- The first return is the spell's own cooldown. The second is the GCD.
+    local ms=id and P.Call(GetSpellBaseCooldown,id)
+    return not (issecretvalue and issecretvalue(ms)) and positive(ms)
+end
+local function provenCooldown(cd)
+    return cd and (cd.hasCooldown==true or cd.readyAt>cd.at or positive(cd.maxCharges))
+end
+local checkedCooldowns=setmetatable({}, {__mode="k"})
+local function cleanSavedCooldowns(s)
+    if not s.cooldowns or checkedCooldowns[s.cooldowns] then return end
+    for key,cd in pairs(s.cooldowns) do
+        local recipe=s.recipes and s.recipes[key]
+        if type(cd)=="table" and type(cd.at)=="number" and type(cd.readyAt)=="number"
+            and (provenCooldown(cd) or recipe and recipe.ownerVerified and baseCooldown(recipe)) then
+            cd.hasCooldown=true
+        else
+            s.cooldowns[key]=nil
+        end
+    end
+    checkedCooldowns[s.cooldowns]=true
+end
 function P:State()
     local s = A.FeatureState()
-    for _, field in ipairs({"recipeBook", "professionInfo", "cooldowns", "craftQueue", "craftRestock", "sellGroups", "vendorQuotes", "recipeNotes", "serviceLog", "gatherSessions"}) do
+    for _, field in ipairs({"recipeBook", "professionInfo", "cooldowns", "craftRestock", "sellGroups", "vendorQuotes", "recipeNotes", "serviceLog", "gatherSessions"}) do
         if type(s[field]) ~= "table" then s[field] = {} end
     end
+    cleanSavedCooldowns(s)
     s.characterName = P.Call(UnitName, "player") or s.characterName or "Current character"
     s.interface = select(4, GetBuildInfo())
     return s
@@ -24,7 +56,7 @@ function P:Changed()
     -- the bounded worker prepares their replacement, avoiding blank tab returns.
 end
 function P:SameMarket(scope, state)
-    return state.interface == select(4, GetBuildInfo()) and scope:match("^(.*)/[^/]+$") == A.Market.scope:match("^(.*)/[^/]+$")
+    return state.interface == select(4, GetBuildInfo()) and A.SameMarketScope(scope)
 end
 function P:KnownRecipe(id)
     local r = self:State().recipes[tostring(id)]
@@ -37,7 +69,7 @@ function P:QueueMetadata(recipe)
 end
 function P:Observe(recipe, info, index)
     local s = self:State()
-    recipe.spellID = type(recipe.id) == "number" and recipe.id or tonumber(tostring(recipe.id):match("enchant:(%d+)"))
+    recipe.spellID = recipeSpellID(recipe)
     recipe.legacyIndex = index
     recipe.difficulty = info and info.relativeDifficulty or recipe.difficulty
     recipe.skillUps = info and info.numSkillUps or 1
@@ -89,6 +121,33 @@ function P:ReadUnknown(id, profession)
     recipe.incomplete = recipe.incomplete or not schematic or #recipe.reagents == 0
     self:Observe(recipe, info)
 end
+local function observeCooldown(s,r,api)
+    if not r.ownerVerified then return end
+    local fn, arg=api.GetRecipeCooldown,r.spellID
+    if r.legacyIndex and type(GetTradeSkillCooldown)=="function" then
+        -- A legacy index can move when a profession is filtered or reopened.
+        local index=r.legacyIndex
+        local identity=P.Call(GetTradeSkillRecipeLink,index) or P.Call(GetTradeSkillItemLink,index) or P.Call(GetTradeSkillInfo,index)
+        if identity==r.id and A.CurrentCraftingProfession()==r.profession then
+            fn,arg=GetTradeSkillCooldown,index
+        end
+    end
+    if type(fn)~="function" or not arg then return end
+    local ok,seconds,daily,charges,maxCharges=pcall(fn,arg)
+    if not ok or issecretvalue and (issecretvalue(seconds) or issecretvalue(daily) or issecretvalue(charges) or issecretvalue(maxCharges)) then return end
+    if seconds~=nil and (type(seconds)~="number" or not (seconds>=0 and seconds<math.huge)) then return end
+    local id,now=tostring(r.id),time()
+    local previous=s.cooldowns[id]
+    local resetsDaily=daily==true or daily==1
+    if seconds==nil and not resetsDaily and not positive(maxCharges)
+        and (maxCharges==nil or previous and previous.readyAt>now) then return end
+    if not (positive(seconds) or resetsDaily or positive(maxCharges) or provenCooldown(previous) or baseCooldown(r)) then
+        s.cooldowns[id]=nil
+        return
+    end
+    s.cooldowns[id]={id=r.id,name=r.name,profession=r.profession,at=now,readyAt=now+(seconds or 0),
+        charges=charges,maxCharges=maxCharges,hasCooldown=true}
+end
 function P:MetadataTick()
     local c, q = self.catalogue, self.metadata
     if c then
@@ -100,6 +159,7 @@ function P:MetadataTick()
     q = self.metadata
     if not q then return end
     local api, s = C_TradeSkillUI or {}, self:State()
+    local ownBook=A.CanReadOwnRecipes()
     for _ = 1, 20 do
         local r = q.rows[q.head]; if not r then self.metadata = nil; break end
         q.head = q.head + 1
@@ -111,16 +171,7 @@ function P:MetadataTick()
                 r.requirements = {}; for _, item in ipairs(req) do r.requirements[#r.requirements + 1] = item.name end
             end
         end
-        local seconds, daily, charges, maxCharges, ok
-        local fn = r.legacyIndex and GetTradeSkillCooldown or api.GetRecipeCooldown
-        if type(fn) == "function" then ok, seconds, daily, charges, maxCharges = pcall(fn, r.legacyIndex or r.spellID) end
-        local previous = s.cooldowns[tostring(r.id)]
-        if r.ownerVerified and ((type(seconds) == "number" and seconds > 0) or previous or maxCharges) then
-            if ok and (seconds == nil or type(seconds) == "number") then
-                s.cooldowns[tostring(r.id)] = {id = r.id, name = r.name, profession = r.profession,
-                    readyAt = time() + (seconds or 0), at = time(), charges = charges, maxCharges = maxCharges}
-            end
-        end
+        if ownBook then observeCooldown(s,r,api) end
     end
     if self.metadata == q and q.head > 100 and q.head > #q.rows / 2 then
         local pending = {}; for i = q.head, #q.rows do pending[#pending + 1] = q.rows[i] end
@@ -174,21 +225,28 @@ function P:Returns(recipe, count)
     return q
 end
 function P:CooldownRows()
-    local rows = {}
+    local rows,now = {},time()
     for scope, s in pairs(A.db.features or {}) do
         if self:SameMarket(scope, s) then
+            cleanSavedCooldowns(s)
             for _, cd in pairs(s.cooldowns or {}) do
                 local recipe = s.recipes and s.recipes[tostring(cd.id)]
-                if recipe and recipe.ownerVerified and cd.at >= time() - A.HISTORY_SECONDS then
-                    local ready = math.max(0, cd.readyAt - time())
-                    rows[#rows + 1] = {name = cd.name, recipe = recipe, key = recipe.key or A.BasicKey(0), seconds = ready,
+                if recipe and recipe.ownerVerified and cd.at >= now - A.HISTORY_SECONDS then
+                    local ready = math.max(0, cd.readyAt - now)
+                    rows[#rows + 1] = {name = recipe.name or cd.name or tostring(cd.id), recipe = recipe, key = recipe.key or A.BasicKey(0), seconds = ready,
                         character = s.characterName or "Alt", scope = scope, at = cd.at, charges = cd.charges,
                         status = ready == 0 and "Ready (last observed)" or math.ceil(ready / 60) .. "m remaining"}
                 end
             end
         end
     end
-    table.sort(rows, function(a, b) return a.seconds < b.seconds end); return rows
+    table.sort(rows, function(a,b)
+        if (a.seconds>0)~=(b.seconds>0) then return a.seconds>0 end
+        if a.seconds~=b.seconds then return a.seconds<b.seconds end
+        if a.name~=b.name then return a.name<b.name end
+        return a.scope<b.scope
+    end)
+    return rows
 end
 function P:LevelPlan(profession, target, yellow, green)
     local s = self:State(); local skill = s.professionInfo[profession]
@@ -272,8 +330,7 @@ function P:Tick()
     self:KnownRecipesTick()
     self:MetadataTick()
     self:ResaleTick()
-    if self.TransactionTick then self:TransactionTick() end
-    if self.TransferTick then self:TransferTick() end
+    if self.craftRun then self:TransactionTick() end
     if time() >= (self.nextReminder or 0) then
         self.nextReminder = time() + 30
         for id, cd in pairs(self:State().cooldowns) do

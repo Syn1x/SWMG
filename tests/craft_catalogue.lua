@@ -34,7 +34,7 @@ test('regular crafting includes unlearned white-quality consumables and reagents
     eq(#A.professionPanel.data,0);eq(#P.craftDECatalogue.entries,0)
     eq(next(state.recipes),nil);eq(next(state.recipeBook),nil);eq(#T.calls(),0)
 end)
-test('regular crafting merges known alts and current recipes and never queues an unlearned catalogue entry',function()
+test('regular crafting merges known alts and current recipes without requiring the recipe to be learned',function()
     local state=reset();local known=own('|Henchant:11|h[Potion]|h')
     local scope=M.scope:match('^(.*)/[^/]+$')..'/Needle'
     A.db.features[scope]={interface=16001,characterName='Needle',recipes={['12']={id=12,itemID=101,key=T.key(101),name='Alt potion',
@@ -42,11 +42,9 @@ test('regular crafting merges known alts and current recipes and never queues an
     A.BuiltinRecipes={Alchemy={raw(11),raw(12),raw(13)}}
     local v=view();eq(#v.data,3)
     for _,row in ipairs(v.data)do if row.craftAccess.spellID==13 then
-        A.SelectItemRow(row);check(not v.craftQueueAdd:IsShown());v.craftQueueAdd.scripts.OnClick();eq(#state.craftQueue,0)
+        A.SelectItemRow(row);check(not v.craftQueueAdd)
         check(v.itemPane.stats:GetText():find('Request a crafter',1,true));check(v.craftShop.enabled)
     end end
-    for _,row in ipairs(v.data)do if row.craftAccess.currentRecipe then A.SelectItemRow(row);v.craftCount:SetText('2');v.craftQueueAdd.scripts.OnClick()end end
-    eq(#state.craftQueue,1);eq(state.craftQueue[1].recipeID,known.id)
     state.filters.craftAccess='Known alts';refresh();eq(#v.data,1);check(P:DECrafterText(v.data[1]):find('Needle',1,true))
     state.filters.craftAccess='This character';refresh();eq(#v.data,1);eq(v.data[1].recipe,known);eq(#T.calls(),0)
 end)
@@ -114,7 +112,7 @@ test('optional candidate checks cover profitable unlearned crafts but skip unpri
     end
     check(not M:Busy());refresh();eq(#A.suite.data,290);eq(A.suite.data[1].profit,750);eq(A.suite.data[2].profit,-105)
     local searches=0;for i=before+1,#T.calls()do local c=T.calls()[i];check(c.name~='browse' and c.name~='replicate' and c.name~='buyItem');if c.name=='search'then searches=searches+1 end end
-    eq(searches,2);eq(#P:State().craftQueue,0)
+    eq(searches,2);eq(P:State().craftQueue,nil)
     A.RefreshCraftPrices()
     for _=1,1000 do A.BackgroundTick();T.tick();if M.sequence and M.sequence.phase=='queries' then break end end
     P:Changed()
@@ -149,7 +147,7 @@ test('all-loss regular crafting displays red losses and labels selected and batc
     for i,row in ipairs(v.data)do eq(row.recipe.id,i);eq(row.profit,950-(20+i)*100)end
     A.SelectItemRow(v.data[1]);check(T.plain(v.itemPane.summary:GetText()):find('Loss / craft: '..A.PlainMoney(1150),1,true))
     v.craftCount:SetText('2');A.RefreshSuite()
-    check(T.plain(v.craftMaterials.status:GetText()):find('Loss '..A.PlainMoney(2300),1,true))
+    check(T.plain(v.craftMaterials.batchSummary:GetText()):find('Loss '..A.PlainMoney(2300),1,true))
     v.craftMode.scripts.OnClick();T.choose('Profitable');finish();eq(#v.data,0);eq(v.craftMode:GetText(),'Profitable')
     v.craftMode.scripts.OnClick();T.choose('All margins');finish();eq(#v.data,45);eq(v.craftMode:GetText(),'All margins');eq(#T.calls(),0)
 end)
@@ -255,9 +253,9 @@ end)
 test('complete crafting list scrolls through losses without revaluing or creating row frames',function()
     reset();local list={};for i=1,80 do local r=raw(i);r.r={{201,i}};list[i]=r end;A.BuiltinRecipes={Alchemy=list}
     local v=view();local cache=A.craftCache;eq(#v.data,80)
-    local rows=#v.rows;local quote=A.CraftQuote;local calls=0;A.CraftQuote=function(...)calls=calls+1;return quote(...)end
+    local rows,pool=v.visibleRows,#v.rows;local quote=A.CraftQuote;local calls=0;A.CraftQuote=function(...)calls=calls+1;return quote(...)end
     v.tablePanel.scripts.OnMouseWheel(v.tablePanel,-100)
-    eq(v.offset,80-rows);eq(v.rows[rows].data.recipe.id,80);check(v.rows[rows].data.profit<0);eq(#v.rows,rows);eq(A.craftCache,cache);eq(calls,0)
+    eq(v.offset,80-rows);eq(v.rows[rows].data.recipe.id,80);check(v.rows[rows].data.profit<0);eq(#v.rows,pool);eq(A.craftCache,cache);eq(calls,0)
     v.previousPage.scripts.OnClick();check(v.offset<80-rows);v.nextPage.scripts.OnClick();eq(v.offset,80-rows)
     v.tablePanel.scripts.OnMouseWheel(v.tablePanel,100);eq(v.offset,0);eq(v.rows[1].data.recipe.id,1)
     A.CraftQuote=quote;eq(#T.calls(),0)

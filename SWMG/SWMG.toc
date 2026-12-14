@@ -3,8 +3,8 @@
 ## Notes: Auction and profession suite: saved prices, trading, crafting, disenchant estimates, history and Merchant's Favor.
 ## Author: Syn1x
 ## X-License: GPL-3.0-or-later
-## Version: 0.9.192
-## OptionalDeps: EllesmereUI, EllesmereUIBlizzardSkin, Auctionator
+## Version: 0.9.358
+## OptionalDeps: EllesmereUI, EllesmereUIBlizzardSkin, Auctionator, BootyBayBroker
 ## SavedVariables: ForeverDisenchantDB
 
 # Core data and valuation
@@ -15,7 +15,9 @@ Metadata.lua
 Persistence.lua
 # Auction transport, archives and saved prices
 Scanner.lua
+CharacterScope.lua
 Market.lua
+ShoppingListings.lua
 Performance.lua
 LibDeflate.lua
 ArchiveStorage.lua
@@ -24,6 +26,7 @@ Snapshot.lua
 DECache.lua
 DEPreview.lua
 SharedMarket.lua
+ItemHistoryLookup.lua
 HistoryIndex.lua
 Economy.lua
 SavedMarket.lua
@@ -32,6 +35,8 @@ Inventory.lua
 DEBatch.lua
 Quality.lua
 Ledger.lua
+MageTrades.lua
+MageRequests.lua
 Accounts.lua
 Mailbox.lua
 Operations.lua
@@ -57,17 +62,20 @@ AuctionStock.lua
 VendorTrade.lua
 ProfessionActions.lua
 # Shared workflows, derived views and trading
-SellingQueue.lua
-Reposting.lua
+SellingSelection.lua
+OwnedAuctions.lua
 Tooltips.lua
 Workflow.lua
 Profiles.lua
 Home.lua
+HomeScanChanges.lua
 Preload.lua
 TradeProgress.lua
 TradeUpdates.lua
 Cancellation.lua
 Trading.lua
+Sniper.lua
+SniperActivity.lua
 ListRefresh.lua
 # Integration and presentation; initialization loads last
 Integration.lua
@@ -75,13 +83,23 @@ Windowing.lua
 Navigation.lua
 DisenchantUI.lua
 SuiteUI.lua
+AuctionMailUI.lua
+EnchantValue.lua
 EnhancedUI.lua
+BagCrafting.lua
 RecipeSettingsUI.lua
 MarketInsights.lua
+ItemInformation.lua
 WorkflowUI.lua
 ProfessionUI.lua
 HomeUI.lua
 AccountUI.lua
 AccountingUI.lua
 GoldOverview.lua
+FarmPinData.lua
+FarmPins.lua
+FarmPinsUI.lua
+GoldSession.lua
+LootRolls.lua
+LootRollsUI.lua
 Main.lua

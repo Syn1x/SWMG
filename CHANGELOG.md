@@ -1,5 +1,760 @@
 # Changelog
 
+## 0.9.358
+
+- Selling defaults to 2 hours and remembers your character's duration. Selecting an item no longer restores the duration from an old auction. Saved prices and minimums stay intact.
+- To give an item its own duration, choose **Options > Advanced settings > Save item settings**. Older item records stored automatic and manual durations together, so any previous item-specific exceptions need to be saved once again. Selling groups and multi-selection durations still apply.
+
+## 0.9.357
+
+- Switch between Current and Safe prices above Options in Professions > Crafting. Current remains the default. Safe caps the estimated sale price at 125% of the 30-day median when prices are available for at least three days.
+- SWMG remembers the choice for recipe profits, batches and Home. Hover over a recipe to compare the observed and capped prices. Material costs, purchase limits and disenchant settings stay the same.
+
+## 0.9.356
+
+- Crafting and batch profit now use the latest observed sale price less the AH fee. Loading older price history no longer lowers the sale price used for crafting.
+- Recipe tooltips show the sale price before fees. Batch details flag estimates that rely on older observations when a current price is missing.
+
+## 0.9.355
+
+- Material orders now show “Not enough gold” with the remaining cost and your balance when you cannot afford the order. Missing and expired quotes keep their own messages.
+
+## 0.9.354
+
+- Hover over ETA beside Total on Auctions for estimated after-fee gold due within 5, 15 and 30 minutes. Scroll through upcoming payouts by local arrival time, with a countdown, item, quantity and estimated gold for each sale.
+- Sales without a delivery timer appear last and stay in the overall estimate. Older snapshots show combined amounts until the next auction update.
+
+## 0.9.353
+
+- From bags keeps recipes, quantities and scroll position in place when the profession window opens. Newly available recipes appear at the bottom, and temporarily unavailable crafts stay disabled in their original slots.
+- Craft and Craft all ignore clicks if the button switches recipes while the mouse is held down.
+
+## 0.9.352
+
+- Check prices and Check & undercut now use the same live, lowest-first search. The posting click checks WoW's current listings again and requests a new price if the lowest competitor changed or the results are incomplete.
+- Selling shows the lowest competitor and proposed undercut together. The preview total and after-fee amount use the proposed unit price.
+
+## 0.9.351
+
+- Sale alerts now show a small item icon when available, a soft blue timestamp and a gold quantity. Preview the new colors and icon with Send test message in Settings.
+
+## 0.9.350
+
+- Shortened the chat prefix to SWMG. Sale alerts still show the timestamp, item link and quantity.
+
+## 0.9.349
+
+- Selling checks live listings for the current item before each undercut, including each item in a multi-selection. Click again within two seconds of the reply to post. An expired check or failed post requires a fresh lookup.
+- Advanced price suggestions also refresh the selected item. Checking a batch no longer replaces your manual price with a suggested undercut.
+
+## 0.9.348
+
+- Pattern, plan, schematic and recipe tooltips show separate saved AH prices for the recipe itself and one crafted item. Learn Recipes and Merchant's Favor use the recipe's own tooltip.
+
+## 0.9.347
+
+- SW Loot’s thin top border now uses the same slow RGB wave as the progress bars. It follows the Rainbow accents, Glow speed and Glow brightness settings.
+
+## 0.9.346
+
+- Added SW Loot, a movable tracker that opens automatically for group loot rolls in dungeons. See each player's choice and reported roll, the winner or an all-pass result, and scroll between simultaneous drops. Results stay visible for 30 seconds. SWMG remembers the window position.
+
+## 0.9.345
+
+- Item lists keep one line per row at every font size. Longer names use spare space before the next value, with full item names available on hover.
+
+## 0.9.344
+
+- Shopping now shows individual pieces of gear with their buyout and seller, including auctions at the same price. Grouped copies share the server's purchase offer. Unavailable seller names are marked Unknown.
+
+## 0.9.343
+
+- All SWMG text uses the font size selected in Settings. Long item names wrap instead of switching to a smaller font.
+- Tables and scrollbars adjust to larger text across Shopping, Selling, Auctions, Professions, Disenchant and Accounting.
+
+## 0.9.342
+
+- Long item and recipe names can use two lines in lists. Shopping quantities, price ranges and Accounting cost information have more room.
+- Buttons, column headings and other labels now shrink individually when space is tight. Shorter text returns to your chosen font size.
+
+## 0.9.341
+
+- Settings now has a **Font size** box with down and up arrows. Enter a size from 9 to 18, or click an arrow to change it by one. The default is 13.
+
+## 0.9.340
+
+- Added a **Font size** slider in Settings. Adjust SWMG text from 11 to 15 independently of window scale. The middle setting, 13, keeps the original size. Changes apply immediately and are saved with your preferences.
+
+## 0.9.339
+
+- Item price history now plots hourly averages in the **24 hours** view and daily averages across longer ranges and item previews. Hover a point to see how many observations contributed. The table still shows the underlying saved prices.
+
+## 0.9.338
+
+- Fixed duplicate auction sales from cached mailbox contents and drifting mail expiry times. Matching receipts across refreshes preserves separate copies of identical invoices, including sales collected through the standard mailbox.
+
+## 0.9.337
+
+- In **Crafting** and **First Aid**, **Review remainder** shows the updated material total and enables **Buy now**. Your original unit limits still apply to future price checks. First Aid also keeps its vendor-profit ceiling.
+
+## 0.9.336
+
+- The **Professions** craft bar follows the cast time of each individual craft and starts over for the next one. Its text continues to show completed crafts and how many are left in the batch.
+
+## 0.9.335
+
+- **Accounting → Profit details** adds a **Daily** bar chart beside the existing **Cumulative** view. Both use your selected scope, range, and Profit / loss or Cash flow metric. Hover a day for its exact amount. SWMG remembers your chart choice.
+
+## 0.9.334
+
+- **Professions** shows a compact progress bar when you use **Craft** or **Craft all** in **From bags**. It tracks completed crafts and the number left as you move between profession pages.
+
+## 0.9.333
+
+- Merchant’s Favor writs use the December 8 rewards and level requirements. Each named writ can be completed once per character.
+- Writs show the maximum Coin Pouch payout. Choose **Best case / rep** to compare costs after the maximum payout. **Lowest cost / rep** continues to rank by upfront spending.
+
+## 0.9.332
+
+- Crafting checks your material limits first. **Review remainder** shows the live cost of the unbought ingredients. If that quote exceeds a limit, the same button switches to **Ignore limits once** and unlocks **Approve & buy** for that quote.
+
+## 0.9.331
+
+- **Professions → Crafting → From bags** now shows the crafted item's icon beside its rarity-colored name. Available craft counts appear in green, with muted gold column headings.
+
+## 0.9.330
+
+- Professions → Crafting adds **From bags** beside **Market details**. See which learned recipes your carried materials cover, enter a number of crafts, or use **Craft all** for one recipe. Counts update when your bags change.
+
+## 0.9.329
+
+- Crafting adds **Ignore limits once** to quote the remaining materials at current market prices. **Approve & buy** uses that quote for the batch and preserves your usual material limits.
+- Crafting keeps the selected recipe open during a material check. If a quote expires or stock is unavailable, the panel explains why and lets you recheck market prices directly.
+
+## 0.9.328
+
+- Crafting now shows the average profit or loss per craft for the selected batch size. Material costs, the AH cut and return use the same price tiers as the batch total. Recipes that produce multiple items also show the profit or loss per item.
+
+## 0.9.327
+
+- Added **More → Enchant value**. Search enchantments by name or spell ID to see the material quantities, unit prices and estimated cost of one enchant. Saved prices work away from the auction house. At the auction house, **Refresh list** updates the materials for the matching enchantments.
+
+## 0.9.326
+
+- Other addons can use SWMG's farm loot valuation to look up an item's auction or vendor price.
+
+## 0.9.325
+
+- Mage alerts recognize short portal requests that name a route and offer a tip. An unanswered popup can alert again when the customer reposts after it expires. Declines and successful invites still suppress repeat alerts.
+
+## 0.9.324
+
+- **Learn recipes** now includes eligible unlearned recipes with a loss or unknown profit. Search by craft or recipe item name or ID. Choose **Options → Profitable only** to narrow the list.
+
+## 0.9.323
+
+- A successful Crafting refresh now shows **List updated**. Recipe outputs and shared ingredients are still checked together in bulk. The status flags unavailable prices when needed.
+
+## 0.9.322
+
+- Fixed **Refresh list** appearing stuck at zero on Crafting, Craft to DE, First Aid, Writs and Crates. Refreshes request the relevant items in batches of up to 50 and retry missing prices together.
+- Refreshes now read browse results when the auction house returns them immediately and retry a dropped request once. Clients that require catalogue paging show how many listings have arrived.
+
+## 0.9.321
+
+- **Writs → Refresh list** checks the writ, the required turn-in items and ingredients for known crafting routes in bulk. Writs default to lowest cost per reputation and keep your selected sort.
+- **Crates → Refresh list** checks the empty crate and each accepted fill, then recalculates cost per Favor. Forged reputation also reprices every level-eligible source of Favor to include the receipt cost in its cost per reputation.
+
+## 0.9.320
+
+- **Craft to DE → Refresh list** bulk-refreshes crafting reagents and possible disenchant drops for all matching recipes before ranking the top 25. Recipes with missing prices can enter the list when listings become available.
+- **First Aid → Refresh list** bulk-refreshes materials for all matching recipes, including bandages hidden by the Profitable filter, and recalculates profit using the vendor payout.
+
+## 0.9.319
+
+- Crafting’s **Refresh list** now uses the same auction catalogue prices as **Update market** for recipe outputs and ingredients. Shared materials are priced once, and only recipe-related prices are saved.
+- **Profitable** and **Learn recipes** now refresh eligible recipes even when their old price showed a loss or a price was missing. Recipes can enter or leave the results after a single refresh.
+- Conservative pricing keeps its last valid ceiling while a new scan rebuilds price history. Hover a crafting recipe to see the latest AH price and the lower price used for profit when the ceiling applies.
+
+## 0.9.318
+
+- Professions' **Refresh list** now requests recipe outputs and shared ingredients together in groups of up to 50. Missing keys share one bulk retry pass. On clients without grouped item searches, SWMG reads the catalogue once and saves prices only for items in the list.
+- The refresh summary identifies starting-price estimates for non-commodities. Use **Check prices** on a selected recipe for exact listings and a quantity-specific quote.
+
+## 0.9.317
+
+- Professions' **Refresh list** checks buyouts for non-commodity recipe outputs and ingredients. Commodities still refresh in batches, with a targeted listing check if an item is missing from the batch. The status shows how many distinct ingredients received a price. A confirmed empty listing clears the old quote before profits are recalculated.
+
+## 0.9.316
+
+- Auctions now estimates **Items ahead** from all competing units at or below your unit price, including grouped listings. One undercut check is enough, even if you posted earlier. Hover a row for the cheaper and same-price counts. Older estimates stay visible, while cancellation still requires a fresh check.
+
+## 0.9.315
+
+- Tightened Mage water alerts and auto-invites to recognize requests for water. Price comparisons and casual questions about water are filtered out, while trade shorthand, quantities, item links and direct requests still work.
+
+## 0.9.314
+
+- **Invite / Decline** still expires after 20 seconds. Sent invites now follow WoW’s party invite window. Once the customer joins, **Leave group** stays available for the life of the party, and **Create portal** stays available while that customer is present. The group preview also stays open until dismissed or a live request arrives.
+
+## 0.9.313
+
+- Fixed **Keep request open** leaving Mage water and portal requests on screen indefinitely. Unanswered requests close after 20 seconds. Sending an invite starts a fresh 20-second wait. Once the customer joins, their location and group controls stay visible until they leave or you dismiss the popup.
+
+## 0.9.312
+
+- With **Keep request open** enabled, the Mage popup shows the customer's current city or zone beside their name once they join your group. The location updates while the popup is open. **Test popup → Invite** shows a sample.
+
+## 0.9.311
+
+- Moved market scan settings to the top of Preferences. The right column now groups Mage services together, with the water and portal auto-invite checkboxes directly beneath the request controls.
+
+## 0.9.310
+
+- Moved the water and portal auto-invite checkboxes exclusively to **Settings → Alerts and appearance**. Mage request popups return to their compact layout.
+
+## 0.9.309
+
+- Added separate **Auto-invite for water** and **Auto-invite for portals** checkboxes to Mage request popups and Settings. Enable either or both per mage. Invites use your existing chat and pickup-city filters.
+
+## 0.9.308
+
+- Click **Invite** in the Mage test popup to preview **Leave group** and **Create portal**. Both buttons are simulated.
+
+## 0.9.307
+
+- Added **Keep request open** to Mage settings. The visible request stays up before and after inviting the customer. Once they join, cast the requested city portal or leave your group directly from the popup. Dismissing the popup keeps you in the party.
+
+## 0.9.306
+
+- Fixed **Check recipe on AH** and **Refresh list** for recipe scrolls such as Recipe: Greater Stoneshield Potion. Shopping uses the scroll's auction-house item level and can find it by name when a saved scan lacks its exact listing key.
+
+## 0.9.305
+
+- Mage alerts check the requested portal destination against your faction's three capitals. Alliance mages see requests for Stormwind, Ironforge and Darnassus. Requests such as “SW to Dalaran” are skipped even when Stormwind is your selected pickup.
+
+## 0.9.304
+
+- Mage request popups show how long ago the chat message arrived and close when it reaches 20 seconds old. Queued requests keep their original message time.
+
+## 0.9.303
+
+- The Mage request popup has a 50% thicker RGB border. The request heading and service type now share its animated wave.
+
+## 0.9.302
+
+- Mage alerts now show destination-only portal requests such as “WTB port to Darn” even with a departure city selected. The popup marks them “Pickup unconfirmed” so you can decide whether to invite.
+
+## 0.9.301
+
+- Mage alerts recognize pickup notes such as “in IF” before or after a portal destination. The selected city also filters water and food requests when the customer names their pickup city.
+
+## 0.9.300
+
+- Added Test popup beside Ports from in Mage settings. Drag the sample to position future Mage requests, even with alerts turned off.
+
+## 0.9.299
+
+- Added a per-Mage departure city filter for portal requests, including routes written destination first and common city abbreviations.
+- The Mage request popup can be dragged and remembers its screen position. A thin RGB wave follows all four edges and uses the existing glow controls.
+
+## 0.9.298
+
+- Mages can see a prompt when a player asks in chat for a portal, conjured water, or food. The prompt shows the sender and their message. Invite sends a group invitation and Decline dismisses it. Repeated requests from one player are suppressed for two minutes.
+- Mage request alerts are enabled by default and can be toggled per Mage in Settings under Alerts and appearance.
+
+## 0.9.297
+
+- Selling’s Alchemy first sort now groups potions, elixirs, flasks, and draughts at the top. Fermenters and other Alchemy tools have their own group below the materials.
+
+## 0.9.296
+
+- Added a sortable Profit column between Net proceeds and Recorded in Accounting’s individual sales. It shows realized profit or loss for the full quantity sold. Click Profit to see the largest gains first, then click again for the largest losses. Sales with unknown costs stay at the bottom in either order.
+
+## 0.9.295
+
+- Fixed the profession cooldown list on Home and in Professions. Ordinary recipes with zero charges no longer appear. Existing saves keep their observed transmute timers, and active cooldowns appear first, soonest to finish first.
+
+## 0.9.294
+
+- Fixed the Crafting details panel so Price history and Market details no longer cover batch profit, material costs, or the AH cut. Longer purchase messages have a separate space below the totals.
+
+## 0.9.293
+
+- Mage water sales now retain the offered stacks when the buyer's gold arrives in a separate update within the same trade. SWMG checks carried water counts from the moment the trade opens and handles empty slots and late acceptance updates.
+- On a mage, **Settings → Runtime checks → Last water trade** shows the latest receipt or the reason SWMG could not verify the sale.
+
+## 0.9.292
+
+- Fixed a missed mage water sale when the trade window cleared its slots or gold before the completion message arrived. SWMG keeps the accepted quantity and payment for the receipt.
+- When the completion message is missing, SWMG can confirm a water sale from the agreed payment entering your wallet and the exact water quantities leaving your bags. Duplicate notifications count once.
+
+## 0.9.291
+
+- In a two-player party, SWMG automatically records a portal tip when your party member pays you in a gold-only trade within two minutes before or after your successful city portal cast. The receipt shows the destination and applies your configured rune cost once.
+- Manual Water and Portal tags take priority. Clicking a selected tag to clear it opts that trade out of tracking.
+
+## 0.9.290
+
+- The mage Home card shows rolling 24-hour, 7-day and 30-day profit, with one bar per 24 hours. Hover a bar to see its period and exact profit or loss.
+- Portal tips deduct 20 silver each by default. Change **Rune cost** on the card for future tips. Older tips without a recorded cost use 20 silver. Water payments count in full.
+
+## 0.9.289
+
+- Home shows mages their water income, portal tips, and combined earnings since local midnight. Click the card to open that character’s mage service receipts in Accounting.
+
+## 0.9.288
+
+- Mages can tag player trades as Water or Portal. Water-only trades select Water automatically. Accounting’s Mage services filter shows completed payments, water quantities, and separate income totals.
+
+## 0.9.287
+
+- Accounting’s Player gold graph shows one average balance per calendar day. The balance above the graph still shows the latest recorded gold.
+
+## 0.9.286
+
+- Clicking a price level or individual stack in Shopping fills the editable Max / unit field with its per-item price.
+
+## 0.9.285
+
+- In every Sniper buy mode, Refresh / Buy makes one purchase attempt when the selected item has eligible stock. A failed quote, missing listing, or completed purchase waits for your next click.
+
+## 0.9.284
+
+- Sniper's Leave two submits a repriced commodity quote immediately when the quoted total proves every unit is within your cap and the displayed stack still has the surplus.
+- An above-cap or conflicting quote ends the attempt without another search. If the client already shows a smaller eligible stack, Sniper can request that quantity immediately.
+
+## 0.9.283
+
+- In Leave two, a Refresh / Buy click requests a commodity quote as soon as its matching listings arrive. Activity marks the request on the Stack found entry. Error 10 recovery still starts with a refresh-only click.
+- When a within-cap quote disagrees with the listed total, Leave two retries a changed listing and stops if the discrepancy persists.
+
+## 0.9.282
+
+- After an internal auction error, the next Sniper press refreshes the selected commodity in the open auction house. The following buy uses the new listings, price cap and reserve.
+- A refresh clicked while the auction house is briefly busy waits for the server to accept the item lookup.
+
+## 0.9.281
+
+- Leave two stops a buy when the whole server quote matches a higher tier above the cap and the visible cheap stack is unchanged. A smaller visible stack can still be bought at its matching price.
+- Activity labels the listing estimate when WoW rejects a request before returning a purchase quote.
+
+## 0.9.280
+
+- In Leave two mode, Refresh shows the eligible stack. The next press requests the surplus directly and submits the buy on WoW's first matching quote.
+
+## 0.9.279
+
+- Leave two can buy the full surplus at one price in one purchase when the live listings and purchase quote agree. The stock check includes the two units to keep.
+
+## 0.9.278
+
+- Repeated Refresh / Buy clicks preserve the current listing check and let a split purchase continue after each receipt. A failed or timed-out price check can still be retried.
+
+## 0.9.277
+
+- A commodity buy can recheck the selected item and continue with the remaining stock on the original click. Leave two verifies two competing units before each purchase.
+- Orders use smaller quotes whenever a bulk total could conceal a unit above the configured cap. Confirmed purchases count toward the original requested quantity and shopping budget.
+- Late item-and-quantity receipts can reconcile timed-out purchases separately from a subsequent order.
+
+## 0.9.276
+
+- Added a **Leave two at each price** buy mode. One owned unit can count toward the two. The listing preview and purchase both adjust when that unit sells or another buyer takes some of the stack.
+
+## 0.9.275
+
+- Commodity buy requests now use the displayed unit price for the quote and enforce the configured spending cap on the response. When a quote moves to a visible higher price tier, a smaller order can be checked immediately.
+- A button press can resume an interrupted partial quote with its quantity and reserve intact. Activity distinguishes an interrupted quote from a submitted purchase.
+
+## 0.9.274
+
+- Added **Reset session** beside Sniper's estimated resale profit. One click clears the character's Sniper purchase list, quantity bought, gold spent and estimated profit for all items. History and Accounting keep every recorded transaction.
+- The session survives a reload or logout. Purchases count when WoW confirms them, including a receipt that arrives just after a reset.
+
+## 0.9.273
+
+- Sniper's Refresh / Buy button can request a fresh purchase quote while an item price recheck is waiting or after it fails. Repeated presses keep one order in flight. The retry respects the original quantity, unit cap, and Leave one setting.
+- Sniper ignores auction errors from an earlier request while its price recheck is still waiting to be sent.
+
+## 0.9.272
+
+- Sniper validates changed commodity quotes in one pass through the game's listings. It now finds newly affordable tiers even if WoW returns them out of price order, and Leave one requires an actual owned unit before counting it as the reserve.
+- Status updates reuse the displayed price rows and resale calculation. Closing Sniper releases the completed trade's listing data while keeping the receipt.
+- Late quote events and Activity log errors no longer discard a submitted purchase. Interrupted quotes release the controls, and delayed quotes use the original Buy click's expiration.
+
+## 0.9.271
+
+- Sniper can buy a smaller quantity on the same click when fresh commodity listings look cheap but WoW still quotes the full stack above your cap. It halves the requested quantity until it can verify a fill. Leave one checks that a spare is available at the protected price and requests a separate quote for the quantity to buy.
+
+## 0.9.270
+
+- Sniper now rechecks the selected commodity once when a purchase quote exceeds your cap while the listings still show the requested quantity within it. The same Buy click uses the refreshed stock and honors Leave one. If the server still quotes above your cap, the listings panel marks the displayed price as an estimate.
+
+## 0.9.269
+
+- One Sniper Buy click now follows repeated drops in commodity stock. Each smaller order uses the current listings, your original unit cap and your Leave one setting. Only the final confirmed purchase is recorded.
+
+## 0.9.268
+
+- Sniper can buy a smaller quantity from the current commodity listings when some units disappear or move above your cap. The same Buy click requests a quote for the remaining eligible units and honors Leave one at each price. If stock shrinks again, the button shows the new quantity for a direct buy.
+
+## 0.9.267
+
+- Sniper reports how much a server quote exceeds the stack maximum and compares it with the latest competing listings for the requested quantity. Activity tooltips show fractional-copper averages between their two neighboring copper amounts.
+
+## 0.9.266
+
+- Sniper shows the listing quantities used to check a changed commodity quote. Activity identifies units above the cap, a protected last unit, or a difference between the server quote and the visible stack total.
+- Leave one can fill across prices when your own listings cover the lower reserves. Each purchased unit must fit your cap, and the order stays within the quantity you clicked.
+
+## 0.9.265
+
+- Sniper shows quantity bought, total spent, the current competing resale price and estimated profit after the AH cut for the selected item.
+- The estimate uses confirmed purchase costs, excludes your own listings and filters unusually cheap offers with little stock. It updates on purchases and listing checks.
+
+## 0.9.264
+
+- Sniper gives live listings, purchases and activity equal space.
+- Sniper purchases now show the average paid per item beside the total for each confirmed purchase, including saved purchases.
+
+## 0.9.263
+
+- Sniper uses the entered maximum per unit for commodity purchases. A higher live quote can fill when the requested quantity is available within the cap and the selected buy mode.
+- Activity shows the quoted unit price beside the cap when that check fails. If WoW's stack total exceeds the allowed total, the row shows the two totals instead. Hover for the original estimate and quote details.
+
+## 0.9.262
+
+- After a rejected Sniper purchase, the next click checks that item directly. An auction error or a busy server releases the controls immediately. An unanswered recheck expires after two seconds, including time spent loading additional price levels.
+- The last price levels stay visible during the check. You can change items, adjust the cap or buy mode, or use Post 1 while it is running. A new purchase requires fresh listings.
+
+## 0.9.261
+
+- One Sniper buy click authorizes the displayed commodity order. SWMG requests the quote as soon as a completed listing check has a match on that click, and submits a qualifying quote on arrival. Extra clicks cannot duplicate an in-flight order.
+- Activity shows the match, submission and server outcome. A more expensive quote shows WoW's offered total and distinguishes a price increase from a quote above the configured cap.
+
+## 0.9.260
+
+- Restored Sniper's ten lowest price levels as individual rows showing unit price, available quantity and buy status. The previous result stays visible during refreshes and purchase attempts.
+- Sniper now submits a ready commodity quote from the same **Refresh / Buy** button and releases its quote after WoW explicitly rejects a purchase. Repeated clicks keep one order in flight, and you can check again from the same page.
+
+## 0.9.259
+
+- Sniper now shows live listings, confirmed purchases, and a scrollable Activity log side by side. Activity keeps the latest 100 events for the session, including matched stacks, submitted orders, changed stock, server rejections and confirmed buys. Hover an event for its price, quantity and available diagnostic details.
+
+## 0.9.258
+
+- Sniper's **Refresh / Buy** button supports repeated manual clicks. It requests a purchase immediately for a qualifying stack already available in the client, or checks the selected item once. A result that arrives during a click can be bought on that same click.
+- Holding the button, finishing a purchase or post, and receiving a rejection no longer start another check. On the next manual refresh after a rejected commodity purchase, Sniper still compares stock before and after.
+
+## 0.9.257
+
+- When the auction house rejects a confirmed Sniper commodity order, Sniper rechecks that item once and shows how many units were available at or below the order price before and after. A new purchase requires a new click.
+
+## 0.9.256
+
+- Hold Sniper's Refresh listings button to keep checking one item. On a match the button shows the quantity and cost. Release to buy, or slide off to cancel. A quick tap still checks once when the result arrives later.
+- Pressing an already-visible Buy submits immediately. Both paths use the selected buy mode, unit cap, budget and live stock checks.
+- Sniper requests additional listing pages as soon as the auction house accepts another request.
+- For stacks covered by the first price tier, Buy requests the quote after reading one listing. Before spending gold it checks the current tiers, including changes to the unit you chose to leave behind.
+- Sniper errors now show whether the failure occurred requesting a price or confirming a purchase, along with elapsed time. A rejected or already-submitted order no longer sends a second cancellation to the auction house.
+
+## 0.9.255
+
+- Sniper releases failed or dropped price checks so you can retry from the same auction house visit. A silent listing request or throttle wait times out after eight seconds without progress.
+- A missing Sniper commodity quote also times out after eight seconds. Submitted purchases continue waiting for their normal server receipt.
+- During a recheck, Sniper labels the previous quantities as the last check. A fresh live result is required before the Buy button returns.
+
+## 0.9.254
+
+- In Selling, Shift-click selects a range of items. Alt-click copies the item name to the main auction house Buy search without changing your selection or draft.
+
+## 0.9.253
+
+- Shopping and market scans count listings correctly when a row has no auction ID. Gear without an ID still contributes to market prices and volume, and other gear listings remain available for disenchant deals.
+- Crafting and disenchant tracking reuse bag observations while waiting for the game to confirm inventory changes. Nearby players' spellcasts no longer trigger auction UI updates.
+- Mailbox accounting checks ordinary letters against active receipts in one pass, reducing work for characters with long sales histories.
+- Sniper now explains when displayed prices have expired and a fresh stock check is needed.
+
+## 0.9.252
+
+- Sold rows in Auctions show the buyer's character name when WoW supplies it. Hover or select a sold row for the full name.
+- New settled sale invoices retain the reported buyer. Hover a sale in History or select it in Accounting's individual sales view to see the name.
+
+## 0.9.251
+
+- Sniper now remembers a buy mode per character. Keep one at each price or buy all eligible stock at or below your unit cap. Switching modes updates the preview immediately.
+- Buy all combines eligible commodity price tiers into one order and includes single remaining listings. Individual auctions still take one Buy click per lot.
+
+## 0.9.250
+
+- Single-item price checks send on click when the auction house is ready. Repeat checks use WoW's native listing refresh when available, including after a confirmed Sniper or Shopping purchase. A throttled lookup resumes when WoW signals readiness.
+- Live listings skip a redundant sort when prices already arrive in order. Sniper checks the reserve once for an individual auction buyout and still rechecks commodity stock when the server returns the quote.
+
+## 0.9.249
+
+- Added a purchase log beside Sniper listings. Scroll through this character's last 50 confirmed Sniper buys, newest first, with item, quantity, total paid and purchase time. Tracking starts with this update and survives a reload.
+
+## 0.9.248
+
+- Fixed Sniper Buy returning to Refresh after the auction house throttled a click. A checked listing stays actionable for 30 seconds and is rechecked at purchase.
+- If stock at the displayed commodity price shrinks, the same click buys the remaining surplus within the displayed quantity and total. A confirmed own listing counts toward the one unit kept at its price.
+- Higher commodity prices now show which cheaper reserve blocks them.
+
+## 0.9.247
+
+- Sniper shows the ten lowest buyout levels. Changing the buy cap keeps those levels visible, grays out higher prices, and highlights surplus within the cap. **Next buy** marks the price a fresh purchase can reach.
+- Added **Post 1** to Sniper. Set a separate posting price in gold, silver and copper to list one copy of the selected item from your bags. The addon remembers the preset and refreshes that item when the auction house confirms the post.
+
+## 0.9.246
+
+- Sniper can look up live listings with the price fields empty. Enter an item and click **Refresh listings** or press Enter to see prices and quantities. Set a positive maximum per unit to enable a purchase.
+- Sniper now shows search feedback below the button. When all buyouts exceed the maximum, it shows the lowest live price.
+
+## 0.9.245
+
+- Added experimental **More → Sniper**. Set an item and a maximum unit buyout in gold, silver and copper. Use the same button to refresh its live listings and buy the surplus. Confirmed purchases update Accounting and refresh the item.
+- Sniper keeps one unit at each price. Commodities stop when the cheapest eligible tier has one unit left. Individual auctions can skip reserved price tiers and keep the smallest whole lot when a stack cannot be split.
+
+## 0.9.244
+
+- Shift-click an item in Selling to fill the main auction house Buy search field with its name. Press Enter to search. Alt-click selects a range for selling, and Ctrl+Shift-click adds a range to the current selection.
+
+## 0.9.243
+
+- Crafting shows material cost, auction fees and estimated profit for the selected batch. Saved price tiers reveal how many crafts are individually profitable and when ingredient stock runs short.
+- DE item metadata now uses a smaller format. Existing entries convert in the background and keep their original timestamps. Market scans and all 90 days of price history keep their existing retention rules.
+- Home compares the last two complete market scans for Shopping list items that returned to stock or reached their target price and favorite crafts that became profitable after fees.
+
+## 0.9.242
+
+- Incomplete auction responses retry once and preserve saved prices if the server still has no result. Material scan retries count each listing once.
+- Crafting and crate price checks use the full quantity of individually listed items at each price. Each purchase still checks the live auction ID and price limit.
+- The Shopping “All at price” column sorts by the displayed total. Repainting the same price levels reuses the existing sort.
+- Profession inventory keeps its last complete mailbox count while mail pages and attachments load. Repeated inbox updates with the same contents reuse the existing profession calculations.
+- Accounting catches changes to a sender's item costs between previewing and recording an alt transfer.
+
+## 0.9.241
+
+- Shopping shows how many individual scrolls are listed at each price, the buyout for one, and the total value of that price level.
+- Enter a quantity and use Buy next after each confirmed individual buyout. Shopping refreshes availability, counts down the remaining copies, and stops when the next auction exceeds the selected price.
+
+## 0.9.240
+
+- Shopping lists the lowest reported bid on the left and the lowest auction buyout on the right. Results sort by buyout. Commodities show the cost of one unit.
+- Previously checked items reuse exact buyouts from saved listings. Refresh list fills in bids from the auction house.
+
+## 0.9.239
+
+- Shopping results show the starting ask on the left and the buyout per unit on the right. The default sort is lowest buyout first.
+
+## 0.9.238
+
+- Shopping shows the lowest recorded buyout per unit alongside the starting ask and sorts by lowest buyout by default. Items without a known buyout appear below priced items.
+- Refresh list checks buyouts for matching items at the auction house, including auctions whose starting ask is a bid.
+
+## 0.9.237
+
+- SW Farm shows the selected mob’s mapped spawn points on the zone map and within minimap range. The Pins menu shows how many spawns are mapped in the current zone.
+- A separate RGB glow follows a living mob when the client reports its position. Mapped spawns stay in place when a mob patrols, is pulled, or dies.
+
+## 0.9.236
+
+- SW Farm shows chest and mob pins only within the visible minimap. Distant chests no longer create a yellow-boxed marker at the edge. Detected chests with a known location still glow in RGB.
+
+## 0.9.235
+
+- Detected chests glow on the zone map and minimap while the client tracks them. The halo cycles through SW Farm’s RGB colors and clears when tracking ends. Hover a glowing chest to see its detection status.
+
+## 0.9.234
+
+- SW Farm chest spots now use a custom gold-banded arcane chest with an amethyst lock on the minimap and zone map. The minimap keeps a thin gold frame around the offscreen guide.
+
+## 0.9.233
+
+- Fixed chest pin artwork on the minimap and zone map. Chest markers have a gold outline and stay inside the visible edges of cropped minimaps.
+- Added support for OpenMap's stitched terrain and a directional chest marker when the client cannot supply minimap measurements.
+
+## 0.9.232
+
+- SW Farm shows looted item counts from epic to common, with the same order in the recent drops tooltip.
+
+## 0.9.231
+
+- **Chest spots** now marks known spawns across the zone map, including zones you have never visited. When no chest spot is in minimap range, a gold-bordered icon points toward the nearest one. Hover for its coordinates and distance.
+- Expanded chest coverage in Eastern Plaguelands, Zephras Isle, Riverglades and other zones. Nearby Solid Chests and footlockers retain their individual locations.
+
+## 0.9.230
+
+- Added a single **Pins** dropdown beside the SW Farm drops arrow with independent minimap checkboxes for chest spots and mob spots.
+- Choose a mob from the current zone or track your target. Bundled outdoor spawn references work with Questie disabled. Personal loot locations and manually marked chests are saved across sessions and characters.
+
+## 0.9.229
+
+- SW Farm shows four colored item counts for common, uncommon, rare, and epic loot. Each item in a stack counts toward its rarity. Hover over the recent drops arrow for labeled counts and the session total.
+
+## 0.9.228
+
+- Selling fills the selected item's price when its saved quote arrives and preserves manually entered prices.
+- Saved searches evaluate the price history of matching deals while older scans are still indexing. Writs, Crates, and vendor bargains update from the same saved prices.
+- Market History shows the latest catalogue and recent checks while older price ranges load.
+- Refresh list can resolve an item variant from its own saved history without waiting for every other item.
+
+## 0.9.227
+
+- Crafting, Craft → DE, Disenchant and other saved-price views share on-demand item lookups while older history loads. Recipes reuse reagent prices across pages and respect exact variants, sold-out observations and the selected price-quality settings.
+
+## 0.9.226
+
+- Shopping finds previously seen items while older prices load. Items absent from the latest complete scan show None listed and open their price history directly. Selected items can read their own saved scan and daily history before market-wide statistics finish indexing. Existing saves build the lookup once in the background and display matches as they are found.
+
+## 0.9.225
+
+- Each market keeps its five newest completed full scans in detail across characters. Older full scans contribute to weighted daily price and supply averages for 90 days. Consolidation runs in the background after a full scan and reuses daily summaries for unaffected dates.
+
+## 0.9.224
+
+- Item price charts show the latest saved scan and live price checks immediately when available. Older observations fill in as the archive loads. Charts reuse decoded observations when changing filters or paging through results.
+
+## 0.9.223
+
+- Gave the SW Farm Running wave richer colors and a lighter blue for readability at small sizes.
+
+## 0.9.222
+
+- SW Farm’s Running label now displays a satin rainbow wave. It follows the rainbow toggle, speed, and brightness in Settings.
+
+## 0.9.221
+
+- Removed the Source column from SW Farm’s recent drops. The compact list shows each item, its quantity, and its stack value.
+
+## 0.9.220
+
+- SW Farm combines Start and Stop into one button. P pauses or resumes the session, and CLR clears it.
+
+## 0.9.219
+
+- Item gold uses vendor sell prices for gray drops. Other drops use their latest saved AH price, falling back to their vendor sell price. Recent drops shows the source beside each stack value.
+- The farm tracker and drop history now default to 20% background transparency. The session controls have even spacing and CLR has extra room on both sides.
+
+## 0.9.218
+
+- The farm tracker uses saved auction prices for dropped items, gold total, and gold per hour. New market prices revalue the whole session, including items that have scrolled out of recent drops. Items without a matching price are marked unpriced.
+- The tracker and its drop history default to 80% background transparency. Adjust the Farm window transparency slider in Settings for a live preview.
+
+## 0.9.217
+
+- The gold tracker’s arrow opens a scrollable history of the last 100 personal item drops. Each entry shows the item, quantity, and vendor value of the stack.
+- The compact controls now include P to pause or resume and CLR to clear the session. Paused sessions keep their drops, gold totals, and elapsed time across reloads.
+
+## 0.9.216
+
+- Added mobs killed to the top of the floating gold tracker. Solo and group kill credit count during a running session.
+- Gold total and gold per hour now combine quest rewards, looted coins, and the vendor value of looted items. Existing sessions keep their elapsed time, quest rewards, and loot values.
+
+## 0.9.215
+
+- Made the floating gold tracker more compact with tighter row spacing and smaller Start, Stop, and Clear buttons. Unpriced loot counts appear beside Items looted.
+
+## 0.9.214
+
+- Added a movable gold session tracker. Use `/swf` anywhere to show or hide it. Start, Stop, and Clear control the current character’s session. The tracker shows elapsed play time, gold gained and spent, quest rewards, net gold per hour, and the vendor value of looted items. Tracking continues while hidden and resumes after a reload.
+
+## 0.9.213
+
+- Unit asks now display in gold, silver, and whole copper. An average below one copper shows as `<1c`. Shopping still compares exact per-item prices and uses the full stack buyout for purchases.
+
+## 0.9.212
+
+- Mailbox collection records a settled sale before taking its gold. Other ready mail can be collected while an invoice is loading, including when several sales look identical.
+- Selling includes items in the reagent bag. Bag and bank stock use separate container ranges, and selling drafts survive a temporarily unavailable auction item key or quantity.
+- Writ costs and reputation rankings use accessible vendor offers with enough stock and compare whole bundles against the AH price.
+- Offline Shopping displays the newest saved price tiers from characters on the same market and identifies who checked them.
+- Accounting keeps completed results visible while updates run. Unchanged ledgers can stay cached across minute boundaries.
+- Full market scans skip preparing the on-demand market history overview. Item price history and charts remain available.
+
+## 0.9.211
+
+- Reunited character records created when the realm name was missing at login. History, purchases, sales, learned recipes and archived prices are available together.
+- Material buying compares whole-stack totals. Large mixed-stack quotes are calculated across frames. First Aid can combine smaller cloth listings into a complete craft within its price limit.
+- Reduced the work required to save and reload large scan histories. Offline prices and the 90-day retention period are preserved.
+- Writs and crates reuse their results when bags and prices are unchanged. They refresh when prices expire, stock changes or a daily writ resets.
+- Single-auction cancellation explains when the fee is unavailable. Accounting shows when a sale is missing its proceeds before a cost basis can be entered.
+
+## 0.9.210
+
+- Simplified History to a full-width chronological list of the current character's last 50 auction purchases and sales combined. Each transaction has its own row, including repeat trades of the same item.
+
+## 0.9.209
+
+- History supports sorting all six columns within the latest 50 matching transactions. Click a heading again to reverse the order.
+- Select a purchase or sale to see its item prices, price chart, stock and sales in the right-hand panel.
+
+## 0.9.208
+
+- Restyled Shopping item details to match SWMG. Prices and trading figures use compact rows, and the price chart uses the same line and price labels as Stock & sales. Both scan medians stay visible when a Companion quote is available.
+
+## 0.9.207
+
+- Shopping shows SWMG's saved price, 7-day median and 30-day median when there is no Companion quote.
+- Added an optional BBB daily market value line to item price charts. Turn on **BBB price history** in Settings to compare a compatible Companion's available history with your own scans. Hover a purple point for its UTC date and value.
+
+## 0.9.206
+
+- Added small arrows beside sortable column names. The active column shows the sort direction, including the default profit order in Accounting’s sales-by-item report. Click a heading to sort or click it again to reverse the order.
+
+## 0.9.205
+
+- Click a Shopping result to see how many units are listed at each unit price. The auction house checks live listings. Away from the AH, Shopping shows the last saved price levels for that item. Open a shared price to choose an exact auction stack. Back restores your place.
+
+## 0.9.204
+
+- Redesigned Shopping's item panel with a price comparison, a gold price chart, and trading statistics. The newest comparable SWMG or BBB quote is highlighted. Stock & sales opens the detailed activity view. BBB report provides the cross-house comparison and market-wide estimates.
+
+## 0.9.203
+
+- Moved History directly after Professions in the main navigation.
+
+## 0.9.202
+
+- Selected items show the latest SWMG observation alongside an optional BootyBayBroker value, with source and age. Click the price for item level, vendor value, observed stock and price history. Open the optional BBB Market in-game or copy the link to its full WoW Forever item report.
+- Shopping shows item details as soon as you open listings, including while the search runs or when it returns no offers.
+
+## 0.9.201
+
+- Crafting and First Aid show how many units of an ingredient you have bought for the requested batch and how many remain. If the price limit cuts the batch short, the buy panel shows the next observed unit price and your limit. Hover an ingredient in Crafting to see its own counts.
+
+## 0.9.200
+
+- Opening SWMG from the auction house, reopening its pop-out, and typing `/sw` now land on Home. An outstanding auction transaction stays on its current page.
+
+## 0.9.199
+
+- Removed saved selling, cancel/repost and crafting queues, their dashboard links, and the material and alt-transfer plans built from queued crafts. Restock suggestions use actual inventory and listings. Selling, bulk cancellation and recipe material purchases work directly from their pages.
+
+## 0.9.198
+
+- Auctions now has one cancellation dropdown and one Cancel button at the top. Undercut + tied is the default. Choose Undercut only, Tied only, or Selected auction for a narrower action. SWMG remembers the choice per character.
+
+## 0.9.197
+
+- Restored a faded gray finish to action buttons across the addon, including disabled and pressed states.
+
+## 0.9.196
+
+- History now shows gold spent and sale proceeds received after AH fees for the latest 50 transactions matching the selected filter. The totals include all rows in the list and flag unknown amounts.
+
+## 0.9.195
+
+- Added a Both, Buys, and Sales dropdown to History. Each choice shows the latest 50 matching transactions and is remembered per character.
+
+## 0.9.194
+
+- Added a History tab for the current character's 50 most recent auction purchases and settled sales. Each receipt shows the item, quantity, unit price, total paid or received, and recorded time. Sales totals exclude the auction fee and returned deposit.
+
+## 0.9.193
+
+- Made item names, prices, tabs, buttons and input fields easier to read with a bundled semibold font. SWMG uses the same font with or without a UI skin. Chinese, Korean and Russian clients continue to use their localized game font.
+
 ## 0.9.192
 
 - SWMG now uses its own flat charcoal buttons, input fields, panel backgrounds and typography in both docked and popped-out windows. The auction-house launcher tab still blends into the host UI and respects Auctionator's shared row.

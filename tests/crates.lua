@@ -43,6 +43,16 @@ test('crate catalogue has 30 unique crates and explicitly unknown Artisan reward
     end
     eq(known,22);eq(options,96)
 end)
+test('unchanged bags and passing a minute reuse the crate list until prices expire',function()
+    reset();A.SaveQuality({fullScan=false,maxAgeHours=1,minDays=0,minSamples=0})
+    A.RefreshProfessions();settle();local cache=P.crateCache
+    local rev=A.inventoryRevision
+    A.CaptureInventory(false,true);eq(A.inventoryRevision,rev)
+    T.advance(61);local rows,_,pending=P:CrateRows('')
+    eq(rows,cache.rows);check(not pending);check(cache.refreshAt)
+    T.advance(cache.refreshAt-time()+1);rows,_,pending=P:CrateRows('')
+    check(pending)
+end)
 test('crate rankings use one cheapest bundle plus one crate per base favor',function()
     local v=reset();local row=v.data[1]
     eq(row.crate.id,501);eq(row.fill.id,201);eq(row.crateCost,100);eq(row.fillCost,150);eq(row.total,250);eq(row.perRep,50)
@@ -204,11 +214,16 @@ test('forged crate buying ignores owned stock and incoming mail and never leaves
     eq(p.entries[1].need,1);check(p.entries[1].owned>=5);check(v.writBuy.buy.enabled)
     v.writBuy.buy.scripts.OnClick();T.event('AUCTION_HOUSE_PURCHASE_COMPLETED',901);settle()
     eq(p.entries[1].need,0);eq(p.entries[1].purchased,1);check(not A.HasCraftMaterialReservation(p.recipe))
+    -- A delayed server row can still expose the ID we just bought. Only a new ID can be submitted.
+    v.writBuy.check.scripts.OnClick();settle();check(not v.writBuy.buy.enabled);eq(calls('buyItem'),1)
+    F.listings(501,{{auctionID=902,buyoutAmount=100,quantity=1,itemLink='item:501'}},false,true)
     v.writBuy.check.scripts.OnClick();settle();local nextPlan=A.craftMaterialOrder
     eq(nextPlan.entries[1].need,1);eq(nextPlan.spent,0);check(v.writBuy.buy.enabled)
     v.writBuy.buy.scripts.OnClick();eq(calls('buyItem'),2)
 end)
 test('forged crate tier counts only the lowest available buyouts and excludes own duplicates and invalid rows',function()
+    local grouped=A.ForgedCrateTier({commodity=false,rows={{price=75,quantity=1,listedQuantity=9,total=75,available=1,auctionID=310}}})
+    eq(grouped.quantity,9);eq(grouped.cost,675)
     local rows={
         {price=100,quantity=1,total=100,available=1,auctionID=1},
         {price=100,quantity=2,total=200,available=2,auctionID=2},

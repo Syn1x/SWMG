@@ -3,11 +3,51 @@ local A,M,S,test,check,eq=T.A,T.M,T.A.Scanner,T.test,T.check,T.eq
 local F=T.scan
 local function reset()T.reset();T.bag(nil);M.history={};A.db.history={[M.scope]=M.history};A.Mailbox.job=nil end
 local function callCount(name)local n=0;for _,c in ipairs(T.calls())do if c.name==name then n=n+1 end end;return n end
+test('material scan retries do not inflate stock or substitute another auction type',function()
+    reset();local api=C_AuctionHouse
+    local commodity,item=api.GetCommoditySearchResultInfo,api.GetItemSearchResultInfo
+    local row,wrong=nil,0
+    api.GetCommoditySearchResultInfo=function()return row end
+    api.GetItemSearchResultInfo=function()wrong=wrong+1;return {quantity=500,unitPrice=1} end
+    local run={current={commodity=true,material=true,key=T.key(10940)},currentQuantity=0,
+        priceSeen={},currentListingPrices={},currentPrices={}}
+    S.run=run
+    local ok,err=pcall(function()
+        check(not S:ReadResult(1));eq(wrong,0)
+        row={unitPrice=65,quantity=8}
+        check(S:ReadResult(1));check(S:ReadResult(1))
+        eq(run.currentQuantity,8);eq(run.currentPrices[10940].quantity,8);eq(run.currentMinimum,65)
+    end)
+    S.run=nil;api.GetCommoditySearchResultInfo,api.GetItemSearchResultInfo=commodity,item
+    check(ok,err)
+end)
 local function beginBulk()
     F.enableBulk();F.start({T.setupItem(10940,1,7,1),T.setupItem(10938,1,7,1),T.setupItem(101,2,4,10)},'bulk')
     F.bulk({F.bulkRow(10940,10,10000),F.bulkRow(10938,10,40000),F.bulkRow(101,1,1000)})
     T.tick();eq(S.run.waiting,'bulk_wait')
 end
+test('live searches and scan retries count anonymous rows independently of identical numeric auction IDs',function()
+    reset()
+    local rows={{unitPrice=150,quantity=8},{auctionID=1,unitPrice=95,quantity=3},{auctionID=1,unitPrice=95,quantity=3}}
+    local result=T.marketSearch(10940,true,rows)
+    eq(result.minimum,95);eq(result.listingUnits,11);eq(#result.rows,2);eq(result.byID[1].quantity,3)
+    local run={current={commodity=true,material=true,key=T.key(10940)},priceSeen={},
+        currentListingPrices={},currentPrices={},currentQuantity=0}
+    S.run=run
+    for i=1,3 do check(S:ReadResult(i));check(S:ReadResult(i)) end
+    S.run=nil;eq(run.currentMinimum,95);eq(run.currentQuantity,11);eq(run.currentPrices[10940].quantity,11)
+end)
+test('a gear row without an auction ID keeps its market value and leaves other offers actionable',function()
+    reset();T.setupItem(101,2,4,10)
+    local rows={T.itemOffer(nil,500,1),T.itemOffer(1,900,1)}
+    F.listings(101,rows,false,true)
+    local run={current={key=T.key(101),gear=true},currentListingPrices={},priceSeen={},
+        currentQuantity=0,currentSeen={},seenAuctions={},currentOffers={}}
+    S.run=run;check(S:ReadResult(1));check(S:ReadResult(2));S.run=nil
+    eq(run.currentMinimum,500);eq(run.currentQuantity,2);eq(#run.currentOffers,1);eq(run.currentOffers[1].auctionID,1)
+    local result=T.marketSearch(101,false,rows)
+    M:Buy(result.rows[1],1,500);check(not M.pending);check(M.status:find('Refresh listings',1,true))
+end)
 test('cold market catalogue goes directly to bulk without loading unrelated metadata',function()
     reset();F.enableBulk();local rows={}
     for i=1,6000 do rows[i]={itemKey=T.key(20000+i),totalQuantity=1,minPrice=100}end

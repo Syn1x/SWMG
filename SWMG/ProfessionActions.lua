@@ -1,42 +1,83 @@
 local _, A = ...
 local P = A.Profession
-function P:Craft(entry)
-    if self.craftRun then return false, "Wait for the current craft and bag update." end
-    local r = entry and self:KnownRecipe(entry.recipeID)
-    if not r or r.disabled or r.incomplete or A.mailOpen or A.bankOpen or InCombatLockdown()
-        or A.Market.pending or A.Market:Busy() or A.Scanner:Busy() then return false, "Finish the AH task, close bank and mail, and open the selected recipe's profession." end
-    local info = P.Call((C_TradeSkillUI or {}).GetBaseProfessionInfo)
-    local api = C_TradeSkillUI or {}
-    if P.Call(IsTradeSkillLinked) or P.Call(IsTradeSkillGuild) or P.Call(api.IsTradeSkillLinked)
-        or P.Call(api.IsTradeSkillGuild) or P.Call(api.IsTradeSkillGuildMember) or P.Call(api.IsNPCCrafting) then
-        return false, "Open your own profession before crafting."
-    end
-    local name = info and info.professionName or P.Call(GetTradeSkillLine)
-    if name ~= r.profession then return false, "Open " .. (r.profession or "the correct profession") .. " before crafting." end
-    local cd = self:State().cooldowns[tostring(r.id)]
-    if cd and cd.readyAt > time() then return false, "That recipe is on its observed cooldown." end
-    local fn, id
-    if r.legacyIndex and DoTradeSkill then
-        local link = P.Call(GetTradeSkillRecipeLink, r.legacyIndex)
-        if link ~= r.id then return false, "Recipe list changed; import the profession again." end
-        fn, id = DoTradeSkill, r.legacyIndex
-    else
-        local ri = P.Call((C_TradeSkillUI or {}).GetRecipeInfo, r.spellID or r.id)
-        if not ri or not ri.learned or ri.disabled then return false, "The client cannot craft this recipe now." end
-        fn, id = (C_TradeSkillUI or {}).CraftRecipe, r.spellID or r.id
-    end
-    if type(fn) ~= "function" then return false, "Crafting is unavailable in this client." end
-    local snapshot = A.BagSnapshot(false, true); local required = {}
-    for _, mat in ipairs(r.reagents) do
-        local k = A.Key(A.KeyForLink(mat.id)); required[k] = (required[k] or 0) + mat.quantity
-    end
-    for k, n in pairs(required) do if (snapshot.counts[k] or 0) < n then return false, "Move the required materials into your bags first." end end
-    self.craftRun = {recipe = r, entry = entry, before = snapshot, required = required, started = GetTime(), initiated = true}
-    self.craftRun.reservationWatch=A.TrackCraftReservation(r,snapshot)
-    local ok, err = pcall(fn, id, 1)
-    if not ok then self.craftRun = nil; return false, tostring(err) end
-    return true, "One craft requested. The queue advances only after the result and bag changes agree."
+-- The requested count is in recipe casts. The accounting observer below
+-- separately verifies inventory and costs for individual outputs.
+function P:RequestCraftBatch(recipe, quantity, fn, id)
+    local previous=self.requestedBatch
+    local batch={recipe=recipe, spell=self.RecipeSpellID(recipe), total=quantity, done=0, spells=0, seenCasts={},
+        db=A.db, scope=A.Market.scope, lastActivity=GetTime()}
+    -- The client can dispatch craft events from inside the API call.
+    self.requestedBatch=batch
+    local ok,result=pcall(fn,id,quantity)
+    if not ok or result==false then self.requestedBatch=previous end
+    A.RefreshCraftBatchBars()
+    return ok and result~=false
 end
+
+local function finishBatch(batch,status)
+    batch.status=status
+    batch.hideAt=GetTime()+4
+    A.RefreshCraftBatchBars()
+end
+
+function P:CraftBatchTick()
+    local b=self.requestedBatch
+    if not b then return end
+    local now=GetTime()
+    if b.db~=A.db or b.scope~=A.Market.scope or (b.hideAt and now>=b.hideAt) then
+        self.requestedBatch=nil
+        A.RefreshCraftBatchBars()
+    elseif not b.status and ((b.stopAt and now>=b.stopAt and not self.Call(UnitCastingInfo,"player")) or now-b.lastActivity>45) then
+        finishBatch(b,b.stopAt and "Stopped" or "Unconfirmed")
+    end
+end
+
+local function batchEvent(b,event,unit,guid,spell)
+    if b.status or b.db~=A.db or b.scope~=A.Market.scope then return end
+    if event=="UPDATE_TRADESKILL_CAST_STOPPED" or event=="TRADE_SKILL_CLOSE" then
+        -- A final receipt can follow the native repeat-stop notification.
+        if unit~=true then b.stopAt=GetTime()+2 end
+        return
+    end
+    if event=="TRADE_SKILL_CRAFT_BEGIN" then
+        if b.spell and unit~=b.spell then finishBatch(b,"Stopped")
+        else b.lastActivity=GetTime(); b.stopAt=nil end
+        return
+    end
+    local done
+    if event=="TRADE_SKILL_ITEM_CRAFTED_RESULT" then
+        -- Some clients report only the item result. Once player spell receipts
+        -- arrive, they identify individual casts even for multi-output recipes.
+        if b.spells>0 or type(unit)~="table" or unit.itemID~=b.recipe.itemID
+            or unit.isEnchant or unit.bonusCraft or unit.firstCraftReward or unit==b.lastResult then return end
+        if b.cast and b.resultCast==b.cast then return end
+        b.lastResult,b.resultCast=unit,b.cast
+        done=b.done+1
+    elseif unit=="player" and spell then
+        if b.spell~=spell then
+            if b.spell or P.Call((C_Spell or {}).GetSpellName or GetSpellInfo,spell)~=b.recipe.name then return end
+            b.spell=spell
+        end
+        if event=="UNIT_SPELLCAST_START" then
+            b.cast,b.lastActivity,b.stopAt=guid,GetTime(),nil
+            return
+        elseif event=="UNIT_SPELLCAST_FAILED" or event=="UNIT_SPELLCAST_INTERRUPTED" then
+            if guid and (b.seenCasts[guid] or b.cast and guid~=b.cast) then return end
+            finishBatch(b,"Stopped")
+            return
+        elseif event~="UNIT_SPELLCAST_SUCCEEDED" then return end
+        if guid then
+            if b.seenCasts[guid] then return end
+            b.seenCasts[guid]=true
+        end
+        if b.cast==guid then b.cast=nil end
+        b.spells=b.spells+1
+        done=math.max(b.done,b.spells)
+    else return end
+    b.done,b.lastActivity=math.min(b.total,done),GetTime()
+    if b.done==b.total then finishBatch(b,"Complete") else A.RefreshCraftBatchBars() end
+end
+
 function P:ObserveCraft(id)
     local r
     for _, candidate in pairs(self:State().recipes) do
@@ -44,7 +85,6 @@ function P:ObserveCraft(id)
     end
     if not r or r.incomplete then return end
     if self.craftRun then
-        if self.craftRun.initiated and tostring(self.craftRun.recipe.id) == tostring(r.id) and not self.craftRun.began then self.craftRun.began = true; return end
         self:TransactionTick()
         if self.craftRun then
             self.craftRun = nil;A.TrackCraftReservation(r)
@@ -54,15 +94,23 @@ function P:ObserveCraft(id)
     local required = {}
     for _, mat in ipairs(r.reagents) do local k = A.Key(A.KeyForLink(mat.id)); required[k] = (required[k] or 0) + mat.quantity end
     local snapshot=A.BagSnapshot(false, true)
-    self.craftRun = {recipe = r, before = snapshot, required = required, started = GetTime(), began = true,
+    self.craftRun = {recipe = r, before = snapshot, required = required, started = GetTime(),
         reservationWatch=A.TrackCraftReservation(r,snapshot)}
 end
 function P:TransactionTick()
     local run = self.craftRun; if not run then return end
-    if GetTime() - run.started > 45 then self.craftRun = nil; self.status = "Craft tracking timed out; no cost or queue change was inferred."; return end
-    if not run.confirmed or not run.bagChanged then return end
-    local after, r = A.BagSnapshot(false, true), run.recipe
-    A.ReconcileCraftReservations(run,after.counts)
+    if GetTime() - run.started > 45 then self.craftRun = nil; self.status = "Craft tracking timed out; no cost was recorded."; return end
+    if not run.confirmed then return end
+    if run.bagChanged then
+        run.after=A.BagSnapshot(false,true)
+        run.bagChanged=nil
+        A.ReconcileCraftReservations(run,run.after.counts)
+    elseif not run.after or run.checkedQuantity==run.quantity then
+        return
+    end
+    -- A later craft receipt can refine the yield without another bag update.
+    run.checkedQuantity=run.quantity
+    local after,r=run.after,run.recipe
     local outputKey = A.Key(r.key)
     local quantity = (after.counts[outputKey] or 0) - (run.before.counts[outputKey] or 0)
     if quantity <= 0 or run.quantity and run.quantity ~= quantity then return end
@@ -90,10 +138,6 @@ function P:TransactionTick()
     local entry = A.AddLedger({kind = "Craft output", key = A.Market.CopyKey(r.key), name = r.name, link = r.link,
         quantity = quantity, remaining = quantity, unitCost = complete and cost / quantity or nil, cost = complete and cost or nil,
         recipeID = r.id, inputs = inputs, cash = 0, source = complete and "Confirmed craft; recorded ingredient costs" or "Confirmed craft; some ingredient costs unknown"})
-    if run.entry then
-        run.entry.count = run.entry.count - 1
-        if run.entry.count <= 0 then self:RemoveQueue(run.entry) end
-    end
     self.status = "Created " .. quantity .. " x " .. A.ItemLabel(r) .. ". " .. entry.source .. "."
     self:QueueMetadata(r)
     self:Changed()
@@ -159,81 +203,6 @@ function P:GatherMap()
     if ToggleWorldMap then ToggleWorldMap(); return true, "Map opened with GatherMate2's existing node display." end
     return false, "Open your world map to use GatherMate2's nodes."
 end
-function P:TransferRows()
-    local rows = {}
-    for scope, s in pairs(A.db.features or {}) do
-        if self:SameMarket(scope, s) then
-            local needs, outputs = {}, {}
-            for _, e in ipairs(s.craftQueue or {}) do
-                local r = s.recipes and s.recipes[tostring(e.recipeID)]
-                if r and r.ownerVerified and not r.incomplete then
-                    local k = A.Key(r.key); outputs[k] = (outputs[k] or 0) + e.count * (r.minimumOutput or r.output)
-                    for _, mat in ipairs(r.reagents) do
-                        local key = A.KeyForLink(mat.id); k = A.Key(key)
-                        needs[k] = needs[k] or {key = key, quantity = 0}; needs[k].quantity = needs[k].quantity + mat.quantity * e.count
-                    end
-                end
-            end
-            local inv = (A.db.inventory or {})[scope] or {}
-            local function amount(place, k)
-                local snapshot = inv[place]
-                return snapshot and snapshot.at >= time() - A.HISTORY_SECONDS and (snapshot.counts[k] or 0) or 0
-            end
-            for k, mat in pairs(needs) do
-                local stock = self:Stock(mat.key, true, false)
-                local need = math.max(0, mat.quantity - amount("bags", k) - (outputs[k] or 0))
-                if need > 0 then rows[#rows + 1] = {key = mat.key, name = A.ResolveName(mat.key), quantity = need,
-                    bank = amount("bank", k), mail = amount("mail", k), alts = stock.alts, scope = scope,
-                    recipient = s.characterName, current = scope == A.Market.scope,
-                    status = "For " .. (s.characterName or "Unvisited character") .. "'s queue"} end
-            end
-        end
-    end
-    table.sort(rows, function(a, b) if a.current ~= b.current then return a.current end; return (a.recipient or "") .. a.name < (b.recipient or "") .. b.name end)
-    return rows
-end
-function P:FindStack(key, bank)
-    local first, last = bank and -1 or 0, bank and ((NUM_BAG_SLOTS or 4) + (NUM_BANKBAGSLOTS or 7)) or (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4)
-    for bag = first, last do
-        if not bank or bag == -1 or bag > (NUM_BAG_SLOTS or 4) then
-            for slot = 1, C_Container.GetContainerNumSlots(bag) do
-                local info = C_Container.GetContainerItemInfo(bag, slot)
-                if info and not info.isLocked then
-                    local actual, ambiguous = A.KeyForLink(info.hyperlink or info.itemID)
-                    if ItemLocation and (C_AuctionHouse or {}).GetItemKeyFromItem then
-                        actual = P.Call(C_AuctionHouse.GetItemKeyFromItem, ItemLocation:CreateFromBagAndSlot(bag, slot)) or actual
-                    end
-                    if not ambiguous and actual and A.Key(actual) == A.Key(key) then return bag, slot, info end
-                end
-            end
-        end
-    end
-end
-function P:RetrieveStack(row)
-    if not row or row.current == false or not A.bankOpen or InCombatLockdown() or P.Call(GetCursorInfo) then return false, "Select your own queue and open your bank with an empty cursor to move one whole stack." end
-    local bag, slot = self:FindStack(row.key, true)
-    if bag == nil then return false, "No unlocked matching bank stack is available." end
-    local ok, err = pcall(C_Container.UseContainerItem, bag, slot)
-    return ok, ok and "Requested one bank stack. Refreshes when bags update." or tostring(err)
-end
-function P:PrepareMail(row, recipient)
-    if not row or not A.mailOpen or not SendMailNameEditBox or InCombatLockdown() or P.Call(GetCursorInfo)
-        or type(recipient) ~= "string" or not recipient:match("^[^%s]+$") or #recipient > 80 then return false, "Open Send Mail, enter the recipient, and clear your cursor." end
-    if not SendMailFrame or not SendMailFrame:IsShown() or not GetSendMailItem then return false, "Select the mailbox's Send Mail tab first." end
-    if P.Call(GetSendMailCOD) and GetSendMailCOD() > 0 or P.Call(GetSendMailMoney) and GetSendMailMoney() > 0 then return false, "Clear the draft's money / COD before preparing materials." end
-    local free, attached = false, false
-    for i = 1, ATTACHMENTS_MAX_SEND or 12 do if not P.Call(GetSendMailItem, i) then free = true else attached = true end end
-    if not free then return false, "The draft already has the maximum number of attachments." end
-    if attached and SendMailNameEditBox:GetText():lower() ~= recipient:lower() then return false, "This draft has attachments for another recipient. Review it before changing recipients." end
-    local bag, slot, info = self:FindStack(row.key, false)
-    if bag == nil or info.isBound then return false, "No unlocked, unbound matching stack is available in your bags." end
-    if A.IsProtected(row.key) then return false, "This item is marked Keep / protected." end
-    local location = ItemLocation:CreateFromBagAndSlot(bag, slot)
-    if P.Call((C_Item or {}).IsBound, location) then return false, "Soulbound items cannot be mailed." end
-    SendMailNameEditBox:SetText(recipient)
-    local ok, err = pcall(C_Container.UseContainerItem, bag, slot)
-    return ok, ok and "One whole stack attached. Check recipient, quantities and postage, then use the mailbox's Send button." or tostring(err)
-end
 function P:AppendTooltip(tooltip, row)
     if not IsShiftKeyDown or not IsShiftKeyDown() or tooltip.faProfessionAdded then return end
     tooltip.faProfessionAdded = true
@@ -243,17 +212,9 @@ function P:AppendTooltip(tooltip, row)
         tooltip:AddDoubleLine(A.ValueText("Craft cost","cost",q.cost), A.MoneyText(q.cost,"cost","Unknown"), 1, 1, 1, 1, 1, 1)
         tooltip:AddDoubleLine(A.ProfitText("Best craft use",q.best and q.bestProfit), A.ProfitText(q.best and (q.best .. " (" .. A.Money(q.bestProfit) .. ")") or "Unpriced",q.best and q.bestProfit), 1, 1, 1, 1, 1, 1)
     end
-    local queued = 0
-    -- A hover needs only required quantities, not a recursive sourcing plan.
-    for _, entry in ipairs(self:State().craftQueue) do
-        local recipe = self:KnownRecipe(entry.recipeID)
-        for _, mat in ipairs(recipe and recipe.reagents or {}) do
-            if mat.id == row.key.itemID then queued = queued + mat.quantity * entry.count end
-        end
-    end
-    if queued > 0 then tooltip:AddDoubleLine("|cff8be9dfQueue requires|r", tostring(queued), 1, 1, 1, 1, 1, 1) end
 end
 function P:Event(event, arg, arg2, arg3)
+    if self.requestedBatch then batchEvent(self.requestedBatch,event,arg,arg2,arg3) end
     A.CraftReservationEvent(event,arg,arg2,arg3)
     if event == "TRADE_SKILL_CRAFT_BEGIN" then self:ObserveCraft(arg)
     elseif event == "TRADE_SKILL_ITEM_CRAFTED_RESULT" and self.craftRun and type(arg) == "table" then
@@ -277,7 +238,6 @@ function P:Event(event, arg, arg2, arg3)
         self.plan = nil
     elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then self:CaptureVendor()
     elseif event == "MERCHANT_CLOSED" and A.CancelVendorCapture then A.CancelVendorCapture()
-    elseif event == "MAIL_INBOX_UPDATE" then self:CaptureMail()
     elseif event == "OWNED_AUCTIONS_UPDATED" then self:CaptureAuctions()
     elseif event == "LOOT_OPENED" and self.gather and self.gather.resumed and self.gatherSpell and GetTime() < self.gatherSpell then
         self.gatherLoot = {}

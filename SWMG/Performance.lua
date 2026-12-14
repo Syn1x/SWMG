@@ -126,7 +126,7 @@ local function runWork(entry,budget)
     A.RunBackgroundTask(entry.name,entry.token,A[entry.name],budget)
     local worked=A.backgroundWorked
     A.backgroundWorked=previous or worked
-    if worked and entry.priority==1 then A.uiRevision=(A.uiRevision or 0)+1 end
+    if worked and entry.priority==1 and entry.name~="HistoryQuoteWork" then A.uiRevision=(A.uiRevision or 0)+1 end
 end
 local function maintenance(budget)
     local count=workCount
@@ -182,12 +182,19 @@ local function background()
     local storage=A.storageJob or A.storageCleanupNeeded or A.storageQueue and #A.storageQueue>0
     local deals=A.dealJob and (not A.dealJob.preload or suiteVisible and A.suite.tab=="Deals" or A.pendingDealAlerts)
     local home=A.homeJob and (not A.homeJob.preload or suiteVisible and A.suite.tab=="Home")
+    local changes=A.homeScanJob and suiteVisible and A.suite.tab=="Home" and A.suite.home and not A.suite.home.showOpportunities
+    local deCache=A.db.deItemCache
+    local compact=deCache and deCache.items and deCache.format~=2
     if not (A.loadJob or market or savedBrowse or savedPrices or scanView or preview or history or overview or de or batch
-        or A.vendorCapture or vendor or bargains or craftDE or writs or crates or firstAid or crafting or deals or home or A.accountJob or storage or retention or A.pendingDealAlerts or A.tabPreload or insights) then return end
+        or A.vendorCapture or vendor or bargains or craftDE or writs or crates or firstAid or crafting or deals or home or changes or compact or A.accountJob or storage or retention or A.pendingDealAlerts or A.tabPreload or insights) then return end
     workCount=0
     if A.loadJob then queue("LoadWork",A.loadJob,0) end
     if market then queue("SavedMarketWork",A.savedMarketIndex,0) end
-    if history then queue("HistoryWork",A.archiveIndex,0) end
+    if history then
+        queue("HistoryWork",A.archiveIndex,0)
+        local quotes=A.archiveIndex.quotes
+        if quotes and (quotes.dirty or quotes.first<=quotes.last) then queue("HistoryQuoteWork",quotes,1) end
+    end
     if savedBrowse then queue("SavedBrowseWork",savedBrowse,suiteVisible and A.suite.tab=="Shopping" and 1 or 2) end
     if savedPrices then queue("SavedBrowsePriceWork",M.savedPriceJob,suiteVisible and A.suite.tab=="Shopping" and 1 or 2) end
     if scanView then queue("ScanViewWork",A.scanViewJob,1) end
@@ -206,6 +213,8 @@ local function background()
     if crafting then queue("CraftCatalogueWork",A.craftCatalogueJob,1) end
     if deals then queue("DealWork",A.dealJob,suiteVisible and A.suite.tab=="Deals" and 1 or 2) end
     if home then queue("HomeWork",A.homeJob,suiteVisible and A.suite.tab=="Home" and 1 or 2) end
+    if changes then queue("HomeScanWork",A.homeScanJob,1) end
+    if compact then queue("CompactDECacheWork",deCache,2) end
     if A.accountJob then queue("AccountWork",A.accountJob,suiteVisible and (A.AccountingPages[A.suite.tab] or A.suite.tab=="SaleHistory") and 1 or 2) end
     if retention then queue("HistoryRetentionWork",A.retentionJob,2) end
     if storage then queue("StorageWork",A.storageJob,2) end
@@ -230,7 +239,9 @@ local function background()
     -- Do not retain large completed job graphs in dispatch slots. Keep tokens
     -- through both passes so a failed worker retains its normal retry backoff.
     for i=1,#workQueue do workQueue[i].token=nil end
-    if A.pendingDealAlerts and not A.HistoryPending() and not A.dealJob then
+    local waiting=A.dealCache
+    if A.pendingDealAlerts and not A.dealJob and not A.CurrentPricesPending()
+        and not (waiting and waiting.pendingPrices and waiting.revision==A.AnalyticsRevision()) then
         A.pendingDealAlerts = nil; A.RunBackgroundTask("Deal alerts",A.historyRevision,A.CheckDealAlerts)
     end
     if A.backgroundWorked then
@@ -255,7 +266,8 @@ function A.UIRefreshNeeded(owner,live)
         A.marketSnapshot,A.rows,A.snapshot,M.rows,M.owned,M.bags,A.loadJob,A.deJob,A.dePreviewJob,
         A.homeJob,A.accountJob,A.dealJob,A.scanViewJob,A.historyOverviewJob,M.pending,M.job,M.sequence,A.Scanner.run,
         P.importJob,P.resale,P.craftDEJob,P.firstAidJob,P.writJob,P.crateJob,A.craftCatalogueJob,A.profilePreview,A.transferPreview,A.budgetSpent,A.ahOpen,
-        owner.tab,owner.page,math.floor(time()/60))
+        A.dealCache,A.vendorBargainCache,A.vendorFlipCache,owner.tab,owner.page,math.floor(time()/60),
+        owner.tab=="Sniper" and A.SniperPreviewFresh(owner.sniper))
     return live or dirty
 end
 function A.BackgroundTick()

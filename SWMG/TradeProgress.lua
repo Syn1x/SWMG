@@ -1,6 +1,9 @@
 -- Session-only action receipts. Display state never submits or retries a trade.
 local _, A = ...
 local M = A.Market
+-- A displayed receipt outlives the trade. Keep its identity for callers
+-- holding a live plan without retaining that plan or its full listing book.
+local progressOwners=setmetatable({}, {__mode="kv"})
 local function page()
     local f,v=A.suite,A.professionPanel
     if f and A.FrameVisible(f) then return f.tab=="Profession" and v and v.page or f.tab end
@@ -21,7 +24,7 @@ local function start(kind,owner)
     local s=store()
     local g=owner and owner.tradeProgress
     if valid(g) then s.pages[g.page]=g;return g end
-    g={db=A.db,scope=M.scope,page=page(),owner=owner,kind=kind,done=0,total=1,spent=0,
+    g={db=A.db,scope=M.scope,page=page(),kind=kind,done=0,total=1,spent=0,
         state="Ready",detail="",units=0,unitTotal=0,at=time()}
     if kind=="materials" then
         g.entries={};g.total=0
@@ -29,7 +32,7 @@ local function start(kind,owner)
             g.entries[e]={target=e.need,bought=0};g.total=g.total+1;g.unitTotal=g.unitTotal+e.need
         end end
     elseif kind=="cancellations" then g.total=#owner.entries end
-    if owner then owner.tradeProgress=g end
+    if owner then owner.tradeProgress=g;progressOwners[g]=owner end
     s.pages[g.page]=g
     return g
 end
@@ -105,7 +108,7 @@ function A.CaptureTradeProgressStatus(text)
 end
 function A.TradeProgressText(context,fallback,owner)
     local g=store().pages[context or page()]
-    if not valid(g) or owner and g.owner~=owner then return fallback end
+    if not valid(g) or owner and progressOwners[g]~=owner then return fallback end
     local units=g.kind=="materials" and "materials" or (g.kind=="cancellations" or g.kind=="cancellation") and "auctions" or g.kind=="posting" and "listings" or "purchases"
     local role=g.state=="Complete" and "positive"
         or (g.state=="Stopped" or g.state=="Not confirmed" or g.state=="Ready for next click") and "warning" or "value"

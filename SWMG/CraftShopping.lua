@@ -272,10 +272,13 @@ end
 local function credited(plan,entry)
     return (plan.buyFullBatch or plan.forged) and (entry.purchased or 0) or entry.owned
 end
+local function requestedUnits(plan,entry)
+    if not plan.requestedCrafts then return entry.required end
+    return entry.required/plan.crafts*plan.requestedCrafts
+end
 local function unboughtBatch(plan)
     for _,e in ipairs(plan.entries)do
-        local required=e.required/plan.crafts*(plan.requestedCrafts or plan.crafts)
-        if required>(e.purchased or 0) then return true end
+        if requestedUnits(plan,e)>(e.purchased or 0) then return true end
     end
     return false
 end
@@ -345,46 +348,164 @@ function A.CraftMaterialCostText(entry)
     if entry.cost~=nil then return A.MoneyText(entry.cost,"cost") end
     return (entry.estimate~=nil and "~" or "")..A.MoneyText(entry.estimate,"cost")
 end
--- Search results are already sorted by unit buyout. Commodities fill across
--- price levels; indivisible item auctions retain their whole-stack cost.
-function A.CraftMaterialQuote(result, needed, maximum, group, allowExtras)
-    if needed==0 then return {cost=0,quantity=0,extra=0} end
-    if not result then return nil,"Price check unavailable" end
-    if maximum~=nil then
-        if not whole(maximum,1,1e12) or not whole(group or 1,1,100000) then return nil,"Invalid material price limit" end
-        group=group or 1
-        local safe={commodity=result.commodity,rows={}};local available=0
-        for _,r in ipairs(result.rows or {})do
-            if (r.available or 0)>0 and r.price and r.price>0 and r.price<=maximum and (result.commodity or not r.own)then
-                if result.commodity then safe.rows[#safe.rows+1]=r;available=available+r.available
-                elseif r.auctionID and whole(r.quantity,1,100000) and whole(r.total,1,1e14)
-                    and r.total<=r.quantity*maximum and (allowExtras or r.quantity<=needed-available)
-                    and (allowExtras or r.quantity%group==0 or r.quantity==needed-available) then
-                    safe.rows[#safe.rows+1]=r;available=available+r.quantity
+-- Small quotes return in the original search callback. Large combinations
+-- resume locally across frames, retaining the exact offers and approval caps.
+local pricingThread
+local function resumePricing(job,...)
+    local previous=pricingThread
+    pricingThread=job.thread
+    local ok,err=coroutine.resume(job.thread,...)
+    pricingThread=previous
+    if not ok then
+        A.StopCraftMaterialOrder()
+        M:ReadTaskFailed(job.sequence,err)
+    elseif coroutine.status(job.thread)=="suspended" then
+        M.materialPricing=job
+        if not job.announced then
+            job.announced=true
+            M:Status("Comparing whole-stack totals at the checked prices...")
+        end
+    end
+end
+local function pricingCallback(plan,fn)
+    return function(...)
+        resumePricing({plan=plan,sequence=M.sequence,thread=coroutine.create(fn)},...)
+    end
+end
+function A.ResumeMaterialPricing()
+    local job=M.materialPricing
+    if not A.ahOpen or InCombatLockdown() or not current(job.plan) then
+        M:Stop("Material check stopped. Check prices again when ready.");return
+    end
+    M.materialPricing=nil
+    resumePricing(job)
+end
+
+-- The server sells an item auction as a whole lot. Compare the copper actually
+-- spent for the requested quantity, including any unavoidable surplus.
+local function lotQuote(lots,needed)
+    local cost,quantity,highest=0,0,0
+    for _,row in ipairs(lots) do
+        cost=cost+row.total;quantity=quantity+row.quantity;highest=math.max(highest,row.price)
+    end
+    return {commodity=false,lots=lots,cost=cost,quantity=quantity,highest=highest,extra=math.max(0,quantity-needed)}
+end
+
+local function chooseLots(rows,needed,group,extras,partial)
+    if #rows==0 then return end
+    local size=rows[1].quantity
+    local uniform=true
+    for _,r in ipairs(rows) do if r.quantity~=size then uniform=false;break end end
+    if uniform then
+        local n=math.min(#rows,extras and math.ceil(needed/size) or math.floor(needed/size))
+        while n>0 and n*size<needed and n*size%group~=0 do n=n-1 end
+        if n==0 or n*size<needed and not partial then return end
+        local lots={}
+        for i=1,n do lots[i]=rows[i] end
+        return lotQuote(lots,needed)
+    end
+    -- A cheapest-unit prefix that fills exactly is also the minimum total.
+    local units=0
+    for i,r in ipairs(rows) do
+        units=units+r.quantity
+        if units==needed then
+            local lots={};for j=1,i do lots[j]=rows[j] end
+            return lotQuote(lots,needed)
+        elseif units>needed then break end
+    end
+    -- One best predecessor per reachable quantity. Defer updates until the end
+    -- of each lot so a single auction cannot appear twice in a purchase.
+    local states={[0]={quantity=0,cost=0}}
+    local slice=pricingThread and coroutine.running()==pricingThread
+    local work=0
+    for _,r in ipairs(rows) do
+        local updates={}
+        for qty,previous in pairs(states) do
+            work=work+1
+            if slice and work>=1024 then work=0;coroutine.yield() end
+            if qty<needed then
+                local n,c=qty+r.quantity,previous.cost+r.total
+                if extras or n<=needed then
+                    local k=math.min(n,needed)
+                    local best=updates[k] or states[k]
+                    if (not best or c<best.cost or c==best.cost and n<best.quantity)
+                        and (not states[needed] or c<=states[needed].cost) then
+                        updates[k]={quantity=n,cost=c,row=r,previous=previous}
+                    end
                 end
             end
         end
-        local quantity=math.min(needed,available)
-        if quantity<needed then quantity=math.floor(quantity/group)*group end
-        if quantity<=0 then return nil,"No complete craft's worth of stock at or below "..A.Money(maximum).." per material",safe end
-        local quote,why=A.CraftMaterialQuote(safe,quantity)
-        if not quote then return nil,why end
-        quote.partial,quote.maximum=quote.quantity<needed,maximum
-        return quote,nil,safe
-    end
-    local quote={cost=0,quantity=0,highest=0,commodity=result.commodity,lots={}}
-    for _,r in ipairs(result.rows or {})do
-        if (r.available or 0)>0 and (result.commodity or not r.own) and r.price and r.price>0 then
-            if result.commodity then
-                local count=math.min(needed-quote.quantity,r.available)
-                quote.cost=quote.cost+count*r.price;quote.quantity=quote.quantity+count;quote.highest=r.price;quote.choice=r
-            elseif r.auctionID and whole(r.total,1,1e14) and whole(r.quantity,1,100000) then
-                quote.lots[#quote.lots+1]=r;quote.cost=quote.cost+r.total;quote.quantity=quote.quantity+r.quantity;quote.highest=r.price
-            end
-            if quote.quantity>=needed then quote.extra=quote.quantity-needed;return quote end
+        for k,node in pairs(updates) do
+            states[k]=node;work=work+1
+            if slice and work>=1024 then work=0;coroutine.yield() end
         end
     end
-    return nil,"Not enough buyout stock"
+    local best=states[needed]
+    if not best and partial then
+        for qty,node in pairs(states) do
+            if qty>0 and qty%group==0 and (not best or qty>best.quantity) then best=node end
+        end
+    end
+    if not best then return end
+    local reverse,lots={},{}
+    while best.row do reverse[#reverse+1]=best.row;best=best.previous end
+    for i=#reverse,1,-1 do lots[#lots+1]=reverse[i] end
+    return lotQuote(lots,needed)
+end
+
+function A.CraftMaterialQuote(result,needed,maximum,group,allowExtras)
+    if needed==0 then return {cost=0,quantity=0,extra=0} end
+    if not result then return nil,"Price check unavailable" end
+    group=group or 1
+    if maximum~=nil and not whole(maximum,1,1e12) or not whole(group,1,100000) then return nil,"Invalid material price limit" end
+    local extras=maximum==nil or allowExtras
+    local safe={commodity=result.commodity,rows={},withinLimit=0}
+    local seen={}
+    local allSingles,groupedExtra=true,0
+    for _,r in ipairs(result.rows or {}) do
+        local item=not result.commodity
+        if (r.available or 0)>0 and type(r.price)=="number" and r.price>0
+            and (not item or not r.own and r.auctionID and not seen[r.auctionID] and not A.PurchasedAuctionHidden(r)
+                and whole(r.quantity,1,100000) and whole(r.total,1,1e14) and (extras or r.quantity<=needed)) then
+            if item then seen[r.auctionID]=true end
+            if maximum and (r.price>maximum or item and r.total>r.quantity*maximum) then
+                safe.nextAboveLimit=math.min(safe.nextAboveLimit or math.huge,math.max(r.price,item and r.total/r.quantity or 0))
+            else
+                safe.rows[#safe.rows+1]=r
+                safe.withinLimit=safe.withinLimit+(item and r.quantity or r.available)
+                if item then
+                    if r.quantity~=1 then allSingles=false
+                    elseif r.listedQuantity then groupedExtra=groupedExtra+A.ListingSupply(r)-1 end
+                end
+            end
+        end
+    end
+    local groupedSingles=allSingles and groupedExtra>0
+    if groupedSingles then safe.withinLimit=safe.withinLimit+groupedExtra end
+    local target=math.min(needed,safe.withinLimit)
+    if target<needed then target=math.floor(target/group)*group end
+    local quote
+    if target>0 and (maximum or target==needed) then
+        if result.commodity or groupedSingles then
+            quote={commodity=result.commodity,cost=0,quantity=0,highest=0,extra=0,lots={}}
+            -- A grouped price can quote several units but exposes only the next auction ID.
+            -- The purchase button rechecks the remaining stock after its receipt.
+            if groupedSingles then quote.lots[1]=safe.rows[1] end
+            for _,r in ipairs(safe.rows) do
+                local count=math.min(target-quote.quantity,A.ListingSupply(r))
+                quote.cost=quote.cost+count*r.price;quote.quantity=quote.quantity+count
+                quote.highest=r.price;quote.choice=r
+                if quote.quantity==target then break end
+            end
+        else
+            quote=chooseLots(safe.rows,target,group,extras,maximum~=nil)
+        end
+    end
+    if not quote then
+        return nil,(maximum and ("No complete craft's worth of stock at or below "..A.Money(maximum).." per material") or "Not enough buyout stock"),safe
+    end
+    quote.partial,quote.maximum=quote.quantity<needed,maximum
+    return quote,nil,safe
 end
 function A.CraftMaterialTotals(plan)
     local cost,missing,extra=0,0,0
@@ -429,10 +550,52 @@ local function materialQuote(plan,entry,result,needed,group)
     end
     return quote,why,safe
 end
+-- Only a full live search can explain which tier blocked the original order.
+-- Balancing a batch requotes already-filtered rows and must retain that observation.
+local function recordLimitTier(plan,entry,safe)
+    if plan.buyFullBatch then
+        local remaining=requestedUnits(plan,entry)-(entry.purchased or 0)
+        entry.nextAboveLimit=safe and safe.withinLimit<remaining and safe.nextAboveLimit or nil
+    end
+end
+function A.CraftMaterialProgressText(plan,entry)
+    if not plan or plan~=A.craftMaterialOrder or not plan.buyFullBatch then return end
+    if not entry then
+        -- A pending purchase or a stopped attempt belongs to the ingredient being checked.
+        if plan.activeMaterial and plan.activeMaterial.need>0 then entry=plan.activeMaterial end
+        if not entry and not plan.auto and not plan.checking then
+            for _,material in ipairs(plan.entries)do
+                if material.nextAboveLimit and (material.purchased or 0)<requestedUnits(plan,material) then
+                    entry=material;break
+                end
+            end
+        end
+        entry=entry or plan.activeMaterial or plan.entries[1]
+    end
+    if not entry or (not entry.checked and not entry.purchased) then return end
+    local bought=entry.purchased or 0
+    local requested=requestedUnits(plan,entry)
+    local name=A.ItemLabel(entry)
+    if bought>requested then
+        return "Bought "..bought.." "..name.." | "..requested.." needed | "..(bought-requested).." extra"
+    end
+    local text="Bought "..bought.." of "..requested.." "..name.." | "..(requested-bought).." remaining"
+    local nextPrice=entry.nextAboveLimit
+    if bought<requested and not plan.priceReview and nextPrice and entry.unitMaximum and nextPrice>entry.unitMaximum then
+        local approx=nextPrice~=math.floor(nextPrice) and "~" or ""
+        text=text.."\nNext tier (last check) "..approx..A.Money(nextPrice).." each | Your limit "..A.Money(entry.unitMaximum)
+    end
+    return text
+end
+function A.MaterialGoldMessage(cost,available)
+    return "Not enough gold. Order costs "..A.Money(cost)..". You have "..A.Money(available).."."
+end
 local function affordable(plan)
     local cost,missing=A.CraftMaterialTotals(plan)
     if missing>0 then return false,"Check prices for every missing ingredient first." end
-    if cost>GetMoney() or not A.BudgetAllows(cost) then return false,"The remaining materials exceed your gold or shopping budget." end
+    local available=GetMoney()
+    if cost>available then return false,A.MaterialGoldMessage(cost,available),cost end
+    if not A.BudgetAllows(cost) then return false,"Materials cost "..A.Money(cost).." and exceed your remaining shopping budget." end
     return true
 end
 local function balanceMaterials(plan)
@@ -441,7 +604,10 @@ local function balanceMaterials(plan)
     local crafts=plan.crafts
     for _,e in ipairs(plan.entries)do
         if writEntry(plan,e) and e.need>0 and not e.quote then return false,e.reason or ("No single-copy "..(plan.crate and "crate" or "writ").." available")end
-        if e.need>0 and not e.safeResult then return false,e.reason or "Material listings unavailable" end
+        if e.need>0 and not e.safeResult then return false,A.ItemLabel(e).." - "..(e.reason or "Material listings unavailable") end
+        if plan.priceReview and e.need>0 and not e.quote then
+            return false,A.ItemLabel(e).." - not enough buyout stock for one complete craft"
+        end
         crafts=math.min(crafts,math.floor((credited(plan,e)+(e.quote and e.quote.quantity or 0))/(e.required/plan.crafts)))
     end
     if crafts<1 then return false,"Not enough stock within your limits for one complete craft" end
@@ -453,6 +619,7 @@ local function balanceMaterials(plan)
         e.quote,e.reason=materialQuote(plan,e,e.safeResult,e.need,1)
         e.cost=e.quote and e.quote.cost
         if e.need>0 and (not e.quote or e.quote.quantity<e.need) then return false,e.reason or "Material stock changed" end
+        if plan.priceReview and e.need>0 then e.unitMaximum=math.ceil(e.quote.highest) end
     end
     return true
 end
@@ -460,36 +627,38 @@ function A.CanReviewCraftRemainder(plan)
     if not plan or plan.writ or not A.ahOpen or not current(plan) or plan.priceReview or plan.checking or plan.auto or M:Busy() or M.pending or A.Scanner:Busy() then return false end
     local remaining=false
     for _,e in ipairs(plan.entries)do
-        local required=e.required/plan.crafts*(plan.requestedCrafts or plan.crafts)
-        if required>credited(plan,e) then
-            if not e.unitMaximum then return false end
+        if requestedUnits(plan,e)>credited(plan,e) then
+            if not e.unitMaximum and (plan.firstAid or not e.checked) then return false end
             remaining=true
         end
     end
     return remaining
 end
+function A.CraftReviewReady(plan)
+    local offer=plan and plan.prepared
+    return plan and plan.priceReview and plan.ready and offer and offer.serial==M.serial
+        and GetTime()-offer.at<=30 and plan.checked and time()-plan.checked<=60
+end
 function A.CraftPriceReviewText(plan)
+    if not A.CraftReviewReady(plan) then
+        return plan.prepared and "Quote expired. Click Recheck market prices." or plan.status or "No current quote. Click Recheck market prices."
+    end
     local cost,missing=A.CraftMaterialTotals(plan);local quantity=0
     for _,e in ipairs(plan.entries)do quantity=quantity+(e.quote and e.quote.quantity or 0)end
     if missing>0 then return plan.status or "Remainder unavailable; nothing purchased." end
-    local text="Review remainder: "..quantity..(plan.writ and " items for " or " materials for ")..A.Money(cost).."."
-    if plan.firstAid then
-        local e=plan.entries[1]
-        text=text.."\nUnit limit: "..A.Money(e.previousMaximum).." -> "..A.Money(e.unitMaximum).."."
-    else text=text.."\nProposed unit ceilings are shown above." end
-    return text.."\nApprove & buy accepts this batch. Keep limits declines it."
+    local text="Current quote: "..quantity..(plan.writ and " items for " or " materials for ")..A.Money(cost).."."
+    for _,e in ipairs(plan.entries)do
+        if e.need>0 and e.quote and e.previousMaximum and e.quote.highest>e.previousMaximum then
+            text=text.."\n"..A.ItemLabel(e).." reaches "..A.Money(e.unitMaximum).."/unit (limit "..A.Money(e.previousMaximum)..")."
+            break
+        end
+    end
+    return text.."\nBuy now accepts these prices for this batch."
 end
 function A.ReviewCraftRemainder()
     local previous=A.craftMaterialOrder
     if not A.CanReviewCraftRemainder(previous) then return false end
     return A.CheckCraftMaterials(previous.recipe,previous.target,{remainder=previous,firstAid=previous.firstAid,maximum=previous.unitMaximum,writ=previous.writ})
-end
-function A.DeclineCraftPriceReview()
-    local plan=A.craftMaterialOrder
-    if not plan or not plan.priceReview or M:Busy() or M.pending then return end
-    local previous=plan.previousOrder;A.StopCraftMaterialOrder()
-    A.craftMaterialOrder=previous
-    M:Status("Kept the existing limits. No higher-price materials were bought.")
 end
 function A.CheckCraftMaterials(recipe,target,limits)
     if not M:Ready() then return false end
@@ -501,10 +670,21 @@ function A.CheckCraftMaterials(recipe,target,limits)
     plan.forged=limits and limits.forged or nil
     plan.crateBatch=plan.crate and not plan.forged and target>1 or nil
     if plan.forged then updateNeeds(plan) end
+    local previous=A.craftMaterialOrder
     if limits and limits.remainder then
         if limits.remainder~=A.craftMaterialOrder or not A.CanReviewCraftRemainder(limits.remainder)then return false end
-        plan.priceReview=true;plan.previousOrder=limits.remainder
-        for i,e in ipairs(plan.entries)do e.previousMaximum=limits.remainder.entries[i].unitMaximum end
+        plan.priceReview=true
+    elseif limits and limits.marketPrices then
+        if not previous or not previous.priceReview or previous.firstAid~=limits.firstAid or previous.writ
+            or not current(previous) or not A.CraftMaterialMatches(previous,recipe,target) then return false end
+        plan.priceReview=true
+    end
+    if plan.priceReview and not limits.firstAid then
+        for i,e in ipairs(plan.entries)do
+            local old=previous.entries[i]
+            e.previousMaximum=old.previousMaximum or old.unitMaximum
+            e.savedMaximum=old.savedMaximum
+        end
     end
     if plan.writ then
         -- Writs quote the current market, not old saved or crafting limits.
@@ -515,9 +695,12 @@ function A.CheckCraftMaterials(recipe,target,limits)
             M:Status("Choose a valid single-material price limit.");return false
         end
         plan.firstAid,plan.unitMaximum=true,limits.maximum
+        if plan.priceReview then plan.entries[1].previousMaximum=limits.maximum end
         plan.entries[1].unitMaximum=limits.maximum;plan.entries[1].purchaseGroup=plan.entries[1].required/plan.crafts
     else
         plan.allowStackExtras=true
+    end
+    if not (plan.firstAid or plan.writ or plan.priceReview) then
         for _,e in ipairs(plan.entries)do
             local text=plan.limits.values[e.key.itemID]
             if text then
@@ -531,7 +714,6 @@ function A.CheckCraftMaterials(recipe,target,limits)
             end
         end
     end
-    local previous=A.craftMaterialOrder
     if plan.buyFullBatch and previous and previous.buyFullBatch and previous.state==plan.state
         and previous.scope==plan.scope and previous.recipeKey==plan.recipeKey and previous.target==plan.target
         and previous.firstAid==plan.firstAid and unboughtBatch(previous) then
@@ -549,17 +731,22 @@ function A.CheckCraftMaterials(recipe,target,limits)
     end
     A.craftMaterialOrder=plan;plan.checking=true
     local entries={};for _,e in ipairs(plan.entries)do if e.need>0 then entries[#entries+1]=e end end
+    -- WoW accepts the current search result for the first Buy click. Check
+    -- that ingredient last so a completed review can use its live quote.
+    if plan.priceReview and #entries>1 then
+        local first=table.remove(entries,1);entries[#entries+1]=first
+    end
     local sequence={entries=entries,craftMaterials=plan}
     M:StartSequence(sequence,function(e,s)
         if not current(plan) then M:Stop("Material check cancelled; recipe or page changed.");return end
-        M:Search(e.key,function(result,reason)
+        M:Search(e.key,pricingCallback(plan,function(result,reason)
             if M.sequence~=s then return end
             if not current(plan) then M:Stop("Material check cancelled; recipe or limits changed.");return end
             if plan.writ then A.ObserveWritPrices(plan,e,result,reason) end
             if plan.writ then
                 local quote=e.writPrices and e.writPrices.quote
                 e.unitMaximum=quote and math.ceil(quote.highest)
-            elseif not plan.firstAid and not plan.priceReview and not e.unitMaximum then
+            elseif not plan.firstAid and not e.unitMaximum and not e.previousMaximum then
                 local lowest
                 for _,r in ipairs(result and result.rows or {})do
                     if (r.available or 0)>0 and r.price and r.price>0 and (result.commodity or not r.own)
@@ -569,7 +756,10 @@ function A.CheckCraftMaterials(recipe,target,limits)
                 end
                 local base=lowest and math.min(e.savedMaximum or lowest,lowest) or e.savedMaximum
                 e.unitMaximum=base and math.min(1e12,math.floor(base+20))
-                if e.unitMaximum then plan.limits.values[e.key.itemID]=limitText(e.unitMaximum) end
+                if e.unitMaximum then
+                    if plan.priceReview then e.previousMaximum=e.unitMaximum
+                    else plan.limits.values[e.key.itemID]=limitText(e.unitMaximum) end
+                end
             end
             if plan.priceReview then
                 -- A remainder check is only a proposal. Neither the old draft
@@ -593,11 +783,17 @@ function A.CheckCraftMaterials(recipe,target,limits)
             else
                 e.reason=reason or (plan.crateBatch and writEntry(plan,e) and ("Not enough whole-crate stock for "..target.." sets") or writEntry(plan,e) and ("No single-copy "..(plan.crate and "crate" or "writ").." available. Larger stacks are excluded") or "Not enough buyout stock for the required items")
             end
-            if reason then e.quote,e.safeResult,e.reason=nil,nil,reason end
+            if reason then e.quote,e.safeResult,e.reason=nil,nil,reason
+            elseif plan.priceReview and not e.quote then
+                if plan.firstAid and e.safeResult and e.safeResult.nextAboveLimit then
+                    e.reason="Cloth costs "..A.Money(e.safeResult.nextAboveLimit).." each. The vendor-profit limit is "..A.Money(e.unitMaximum)
+                elseif not e.safeResult or e.safeResult.withinLimit==0 then e.reason="No buyout stock available" end
+            end
+            recordLimitTier(plan,e,e.safeResult)
             e.cost=e.quote and e.quote.cost;e.checked=time()
             M:AdvanceSequence(s)
-        end,true,plan.writ~=nil)
-    end,function()
+        end),true,true)
+    end,pricingCallback(plan,function()
         plan.checking=false
         if not current(plan) then return end
         if not plan.firstAid then
@@ -615,19 +811,31 @@ function A.CheckCraftMaterials(recipe,target,limits)
         -- Prepare the first purchase while checking prices. The later Buy
         -- click can then submit directly without opening a review.
         if plan.ready and cost>0 then plan.auto=true;A.NextCraftMaterial() end
-    end)
+    end))
     return true
 end
 function A.StopCraftMaterialOrder()
+    local job=M.materialPricing
+    if job then
+        if M.sequence==job.sequence then M.sequence=nil end
+        M.materialPricing=nil
+    end
     local p=A.craftMaterialOrder
     if p then
         A.TradeProgressStop(p)
         p.auto=false;p.checking=false;p.ready=false;p.prepared=nil;p.approvedRemaining=nil
+        p.goldRequired=nil
         p.status="Paused. Check prices again to continue."
     end
 end
-local function pause(reason)
-    A.StopCraftMaterialOrder();M:Status(reason)
+local function pause(reason,goldRequired)
+    A.StopCraftMaterialOrder()
+    if A.craftMaterialOrder then
+        A.craftMaterialOrder.status=reason
+        -- Retain only the funding requirement, never an executable offer.
+        A.craftMaterialOrder.goldRequired=goldRequired
+    end
+    M:Status(reason)
 end
 function A.ValidateCraftPurchase(p)
     local c=p.craftOrder
@@ -715,18 +923,16 @@ function A.BuyCraftMaterials()
     if not plan.approvedRemaining and (not plan.checked or time()-plan.checked>60) then plan.ready=false;A.TradeProgressStage(plan,"Stopped","Material prices are over a minute old. Check prices again.");M:Status("Material prices are over a minute old. Check prices again.");return end
     if not C_AuctionHouse.IsThrottledMessageSystemReady() then M:Status("Server busy. Nothing bought; click Buy again when ready.");return end
     if plan.priceReview then
+        if not A.CraftReviewReady(plan) then
+            pause("The reviewed quote expired. Check current prices again before buying.");return
+        end
         if plan.firstAid then
             local maximum=plan.entries[1].unitMaximum
             local limit=A.Profession:FirstAidBuyLimit(A.professionPanel and A.professionPanel.selected)
             if not limit or maximum>limit then pause("The higher cloth price would erase the vendor profit. Nothing bought.");return end
-            plan.unitMaximum=maximum
-            A.professionPanel.fields[2]:SetText(limitText(maximum))
-        else
-            for _,e in ipairs(plan.entries)do
-                if e.need>0 then plan.limits.values[e.key.itemID]=limitText(e.unitMaximum) end
-            end
         end
-        plan.priceReview,plan.previousOrder=false,nil
+        plan.reviewedPrices=true
+        plan.priceReview=false
         reserve(plan)
     end
     plan.auto=true
@@ -768,6 +974,25 @@ function A.SendCraftMaterial()
         M:FailTrade(M.status or "No purchase request was sent. Check prices again.",{craftOrder=context})
     end
 end
+local function preparePurchase(plan,e,q)
+    local ok,why,goldRequired=affordable(plan);if not ok then pause(why,goldRequired);return end
+    local row=not q.commodity and q.lots[1] or nil
+    plan.prepared={entry=e,quote=q,row=row,total=row and row.total or q.cost,serial=M.serial,at=GetTime()}
+    if plan.priceReview then
+        plan.status=A.CraftPriceReviewText(plan)
+    else
+        plan.status="Ready: "..(row and row.quantity or q.quantity).." x "..A.ItemLabel(e)
+            .." for "..A.Money(plan.prepared.total)..". Click "..A.MaterialBuyText(plan,plan.firstAid).."."
+        if plan.forgedBatch then plan.status=plan.status.." "..(e.purchased or 0).." / "..plan.target.." bought; price locked." end
+        if e.unitMaximum and not plan.writ then plan.status=plan.status.." Limit "..A.Money(e.unitMaximum).." each."
+            ..(q.partial and (" Only "..q.quantity.." of "..e.need.." fit; the rest will not be bought.") or "")end
+        if plan.requestedCrafts and plan.crafts<plan.requestedCrafts then
+            plan.status=plan.status.." Batch: "..plan.crafts.." / "..plan.requestedCrafts.." crafts within limits."
+        end
+    end
+    A.TradeProgressStage(plan,"Ready for next click",plan.status)
+    M:Status(plan.status)
+end
 function A.NextCraftMaterial()
     local plan=A.craftMaterialOrder
     if not plan or not plan.auto or not current(plan) or not A.ahOpen then A.StopCraftMaterialOrder();return end
@@ -781,14 +1006,22 @@ function A.NextCraftMaterial()
             .."Collect purchases from your mailbox.";M:Status(plan.status);return
     end
     plan.prepared=nil
+    plan.activeMaterial=e
+    if plan.priceReview and e.quote then
+        local row=e.quote.choice or e.quote.lots and e.quote.lots[1]
+        if row and row.serial==M.serial and row.seen and time()-row.seen>=0 and time()-row.seen<=30 then
+            preparePurchase(plan,e,e.quote);return
+        end
+    end
     local ceiling=e.cost
     A.TradeProgressStage(plan,"Checking next item",A.ItemLabel(e)..": checking price and availability.")
-    M:Search(e.key,function(result,reason)
+    M:Search(e.key,pricingCallback(plan,function(result,reason)
         if not plan.auto or not current(plan) then A.StopCraftMaterialOrder();return end
         if updateNeeds(plan) then pause("Bag contents changed. Check prices again.");return end
         if plan.writ then A.ObserveWritPrices(plan,e,result,reason) end
         local wanted=e.unitMaximum and e.approvedQuantity and math.min(e.need,e.approvedQuantity) or e.need
-        local q,why=materialQuote(plan,e,result,wanted,e.purchaseGroup)
+        local q,why,safe=materialQuote(plan,e,result,wanted,e.purchaseGroup)
+        recordLimitTier(plan,e,not reason and safe)
         if q and e.unitMaximum then q.partial=q.quantity<e.need end
         if not q or not ceiling or q.cost>ceiling or (not plan.firstAid and q.quantity<e.need) then
             e.reason=reason or why or (q and q.quantity<e.need and "Stock within your limit decreased" or "Price increased");e.cost=nil;e.quote=nil
@@ -796,23 +1029,8 @@ function A.NextCraftMaterial()
         end
         e.quote,e.cost=q,q.cost
         if plan.priceReview then e.unitMaximum=math.ceil(q.highest) end
-        local ok,budget=affordable(plan);if not ok then pause(budget);return end
-        local row=not q.commodity and q.lots[1] or nil
-        plan.prepared={entry=e,quote=q,row=row,total=row and row.total or q.cost,serial=M.serial,at=GetTime()}
-        plan.status="Ready: "..(row and row.quantity or q.quantity).." x "..A.ItemLabel(e)
-            .." for "..A.Money(plan.prepared.total)..". Click "..A.MaterialBuyText(plan,plan.firstAid).."."
-        if plan.forgedBatch then plan.status=plan.status.." "..(e.purchased or 0).." / "..plan.target.." bought; price locked." end
-        if e.unitMaximum and not plan.writ then plan.status=plan.status.." Limit "..A.Money(e.unitMaximum).." each."
-            ..(q.partial and (" Only "..q.quantity.." of "..e.need.." fit; the rest will not be bought.") or "")end
-        if plan.requestedCrafts and plan.crafts<plan.requestedCrafts then
-            plan.status=plan.status.." Batch: "..plan.crafts.." / "..plan.requestedCrafts.." crafts within limits."
-        end
-        if plan.priceReview then
-            plan.status="Remainder: "..A.Money(A.CraftMaterialTotals(plan))..". Review the proposed prices, then Approve & buy or Keep limits."
-        end
-        A.TradeProgressStage(plan,"Ready for next click",plan.status)
-        M:Status(plan.status)
-    end,false,plan.writ~=nil)
+        preparePurchase(plan,e,q)
+    end),false,true)
 end
 function A.CraftMaterialTradeCompleted(p)
     local c=p.craftOrder;if not c then return end
@@ -855,7 +1073,11 @@ function A.ValidateCappedCommodityDepth(p,maximum)
         local own=r.containsOwnerItem or r.containsAccountItem or r.owners and r.owners[1]=="player"
         local available=math.max(0,r.quantity-(r.numOwnerItems or (own and r.quantity or 0)))
         if available>0 then
-            if r.unitPrice>maximum then return false,"The live purchase would cross your material price limit. Nothing bought." end
+            if r.unitPrice>maximum then
+                local order=p.craftOrder
+                if order and order.plan.buyFullBatch then order.entry.nextAboveLimit=r.unitPrice end
+                return false,"The live tier at "..A.Money(r.unitPrice).." each exceeds your material price limit of "..A.Money(maximum)..". Nothing bought."
+            end
             local take=math.min(left,available);total=total+take*r.unitPrice;left=left-take
             if left==0 then
                 return total==p.total,total~=p.total and "Server quote and listed prices differ. Nothing bought; Check prices again." or nil

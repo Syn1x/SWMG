@@ -1,18 +1,27 @@
 local _, A = ...
 local defaults = {tooltips = true, learnDE = true, useLearned = true, minDESamples = 30,
-    alerts = true, saleAlerts = true, saleSound = true, alertSound = false, autoCompetitors = false, conservative = true,
-    uiScale = 1, glow = true, glowSpeed = 1, glowBrightness = 1, budget = 0, includeAlts = false}
+    alerts = true, saleAlerts = true, saleSound = true, alertSound = false, autoCompetitors = false, conservative = true, craftSafePrices = false,
+    uiScale = 1, fontSize = 13, farmTransparency = 20, glow = true, glowSpeed = 1, glowBrightness = 1, budget = 0, includeAlts = false}
 A.OptionDefaults = defaults
+A.OptionBounds = {uiScale = {.7, 1}, fontSize = {9, 18}, farmTransparency = {0, 100},
+    glowSpeed = {.25, 3}, glowBrightness = {.1, 1}, minDESamples = {5, 1000}, budget = {0, 1e12}}
 function A.InitFeatures()
     A.db.options = A.db.options or {}
+    if not A.db.farmTransparencyMigrated then
+        if A.db.options.farmTransparency == 80 then A.db.options.farmTransparency = defaults.farmTransparency end
+        A.db.farmTransparencyMigrated = true
+    end
     for k, value in pairs(defaults) do
         if type(A.db.options[k]) ~= type(value) then A.db.options[k] = value end
     end
     A.options = A.db.options
-    for k, bounds in pairs({uiScale = {.7, 1}, glowSpeed = {.25, 3}, glowBrightness = {.1, 1}, minDESamples = {5, 1000}, budget = {0, 1e12}}) do
+    for k, bounds in pairs(A.OptionBounds) do
         local n = A.options[k]
         A.options[k] = n == n and math.max(bounds[1], math.min(bounds[2], n)) or defaults[k]
     end
+    A.options.farmTransparency = math.floor(A.options.farmTransparency + .5)
+    A.options.fontSize = math.floor(A.options.fontSize + .5)
+    A.ApplyFontSize()
     A.db.features = A.db.features or {}
     local scope = A.Market.scope
     A.db.features[scope] = A.db.features[scope] or {}
@@ -48,18 +57,26 @@ local function reportScope(value)
         or type(value)=="string" and A.db.features and A.db.features[value]~=nil
 end
 local viewChoices={
+    mageRequests={[true]=true,[false]=true},
+    mageKeepInvite={[true]=true,[false]=true},
+    mageAutoWater={[true]=true,[false]=true},
+    mageAutoPortal={[true]=true,[false]=true},
+    magePortalOrigin=function(value) return A.MageRequests.ValidOrigin(value) end,
     saleChatWindow=function(value)return type(value)=="number" and value==value and value>=0 and value<=50 and value==math.floor(value)end,
     scanMode={summary=true,bulk=true,detailed=true},craftDEAccess={["All recipes"]=true,["This character"]=true,["Known alts"]=true},
     recipeMode={All=true,Learned=true,Missing=true,Favorites=true},workbenchMode={bags=true,results=true},
     salesView={[true]=true,[false]=true},historyBasis={unit=true,starting=true},historyPartial={[true]=true,[false]=true},
-    pnlMode={profit=true,cash=true},pnlScope=reportScope,accountScope=reportScope,
+    pnlMode={profit=true,cash=true},pnlChartStyle={daily=true,cumulative=true},pnlScope=reportScope,accountScope=reportScope,
+    cancelMode={both=true,undercut=true,tied=true,selected=true},
     accountingScope=reportScope,accountingDays={[1]=true,[7]=true,[30]=true,[90]=true},
     savedList=shortName,savedSearch=shortName,savedProfile=shortName,duration={[1]=true,[2]=true,[3]=true},
     dealMode={["Vendor bargains"]=true,["Saved searches"]=true},
     firstAidMode={["All recipes"]=true,["Learned only"]=true,Profitable=true},
     firstAidAccess={["All recipes"]=true,["This character"]=true},firstAidProfitOnly={[true]=true,[false]=true},
     transferFrom=reportScope,transferTo=reportScope,
+    brokerHistory={[true]=true,[false]=true},
     marketDays={[7]=true,[30]=true,[90]=true},
+    craftFromBags={[true]=true,[false]=true},
 }
 local function validViewChoice(name,value)
     local rule=viewChoices[name]
@@ -82,13 +99,16 @@ function A.ItemID(link)
     return tonumber(type(link) == "string" and link:match("item:(%d+)"))
 end
 function A.BasicKey(id) return {itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0} end
-function A.KeyForLink(link, includeHistory)
+function A.BaseKeyForLink(link)
     local id = A.ItemID(link)
     if not id then return end
-    local fields = {}; for value in ((type(link) == "string" and link:match("item:([^|]+)") or tostring(id)) .. ":"):gmatch("(.-):") do fields[#fields + 1] = value end
-    local suffix = tonumber(fields[7]) or 0
-    local result, found = A.BasicKey(id), nil
-    result.itemSuffix = suffix
+    local key = A.BasicKey(id)
+    if type(link) == "string" then
+        key.itemSuffix = tonumber(link:match("item:%d+:[^:|]*:[^:|]*:[^:|]*:[^:|]*:[^:|]*:([^:|]*)")) or 0
+    end
+    return key
+end
+function A.SnapshotItemKey(key)
     if not A.linkKeyIndex or A.linkKeySource ~= A.marketSnapshot then
         A.linkKeyIndex, A.linkKeySource = {}, A.marketSnapshot
         for _, row in ipairs(A.marketSnapshot or {}) do
@@ -98,14 +118,18 @@ function A.KeyForLink(link, includeHistory)
             elseif previous ~= false and A.Key(previous) ~= A.Key(row.key) then A.linkKeyIndex[k] = false end
         end
     end
-    found = A.linkKeyIndex[id .. ":" .. suffix]
-    if found == false then return result, true end
-    if includeHistory and not found and A.HistoricalItemKey then
-        local ambiguous
-        found, ambiguous = A.HistoricalItemKey(id, suffix)
-        if ambiguous then return result, true end
+    local found=A.linkKeyIndex[key.itemID..":"..(key.itemSuffix or 0)]
+    return found or nil,found==false
+end
+function A.KeyForLink(link,includeHistory)
+    local key=A.BaseKeyForLink(link)
+    if not key then return end
+    if includeHistory then
+        local resolved,ambiguous,_,pending=A.SavedMarketKey(key,true)
+        return A.Market.CopyKey(resolved),ambiguous or pending or false
     end
-    return found and A.Market.CopyKey(found) or result, false
+    local found,ambiguous=A.SnapshotItemKey(key)
+    return found and A.Market.CopyKey(found) or key,ambiguous
 end
 -- Shared identity for every view derived from saved market prices. No clock:
 -- long background jobs must finish even if a minute changes while they run.
@@ -133,7 +157,7 @@ local function median(values)
 end
 A.Median = median
 local function priceStats(key)
-    if A.HistoryPending() then return {pending = true, observations = 0, days = 0, days7 = 0, stale = true, depth = "Preparing history"} end
+    if not A.ItemStatsReady(key) then return {pending = true, observations = 0, days = 0, days7 = 0, stale = true, depth = "Preparing history"} end
     local revision = A.PriceRevision()
     local cacheKey = (A.Market.scope or "") .. "/" .. A.Key(key)
     A.priceStatsCache = A.priceStatsCache or {}
@@ -186,10 +210,10 @@ function A.PriceStats(key)
     return result
 end
 function A.LastAuctionPrice(key)
-    if A.HistoryPending() then
+    if not A.ItemStatsReady(key) then
         local q=A.MarketEstimate(key)
         local p=q.price and {price=q.price,at=q.at,basis=q.starting and "starting" or "unit"}
-        return {unit=not q.starting and p or nil,starting=q.starting and p or nil,pending=not p}
+        return {unit=not q.starting and p or nil,starting=q.starting and p or nil,pending=q.pending==true}
     end
     local revision = A.PriceRevision() .. ":" .. math.floor(time() / 60)
     local cacheKey = (A.Market.scope or "") .. "/" .. A.Key(key)
@@ -222,11 +246,41 @@ function A.AuctionTooltipLines(row)
     lines[#lines + 1] = {"AH last seen", date("%m/%d %H:%M", quote.at) .. " (" .. A.PriceAge(quote.at) .. ")", "muted"}
     return lines
 end
+local historicalCaps
 function A.ConservativePrice(id, price, recentEstimate)
     if not A.Option("conservative") or not price then return price end
-    local stats = A.PriceStats(A.KeyForLink(id))
-    if stats.pending then return recentEstimate and price or nil,true end
-    if stats.days >= 3 and stats.median30 then return math.min(price, stats.median30 * 1.25) end
+    return A.HistoryCappedPrice(id, price, recentEstimate)
+end
+-- Crafting and DE share the same ceiling but have independent preferences.
+function A.HistoryCappedPrice(id, price, recentEstimate)
+    local key,ambiguous=A.SavedMarketKey(A.BasicKey(id))
+    if ambiguous then return recentEstimate and price or nil,true end
+    local stats=A.PriceStats(key)
+    local scope=A.Market.scope
+    local archive=A.db.scanArchive and A.db.scanArchive[scope]
+    if not historicalCaps or historicalCaps.archive~=archive or historicalCaps.scope~=scope
+        or historicalCaps.history~=A.Market.history then
+        historicalCaps={archive=archive,history=A.Market.history,scope=scope,items={}}
+    end
+    local caps,token=historicalCaps.items,A.Key(key)
+    if stats.pending then
+        if not recentEstimate then A.RequestItemHistory(key,false);return nil,true end
+        -- A new scan can replace the history index before it rebuilds this
+        -- item's median. Keep the last valid ceiling while showing the new ask.
+        local cap=caps[token]
+        if cap and time()<cap.expiresAt then
+            A.ObservePriceExpiry(nil,cap.expiresAt)
+            return math.min(price,cap.price),true
+        end
+        return price,true
+    end
+    if stats.days >= 3 and stats.median30 then
+        local cap=caps[token] or {}
+        cap.price,cap.expiresAt=stats.median30*1.25,stats.expiresAt or math.huge
+        caps[token]=cap
+        return math.min(price,cap.price)
+    end
+    caps[token]=nil
     return price
 end
 function A.PriceAge(at)
@@ -236,22 +290,33 @@ function A.PriceAge(at)
     if minutes < 1440 then return math.floor(minutes / 60) .. "h old" end
     return math.floor(minutes / 1440) .. "d old"
 end
+-- Material valuations share quote precedence, observation dates and empty
+-- checks. A verified scan can also supply a dated material-only fallback.
+function A.SavedMaterialQuote(id,current,currentAt)
+    local q=A.MarketEstimate(A.BasicKey(id))
+    if q.ambiguous then return end
+    local at=current and (current.at or currentAt)
+    if q.at and (not at or q.at>=at) and not q.pending then
+        if q.price then return {price=q.price,at=q.at,quantity=q.quantity,checked=q.checked~=false and not q.starting,
+            starting=q.starting,complete=q.complete,savedFallback=q.historical} end
+        if q.quantity==0 or q.checked then return end
+    end
+    if current and current.price and current.price>0 then
+        return {price=current.price,at=at,quantity=current.quantity,checked=current.checked,starting=current.starting,
+            complete=current.complete,savedFallback=current.savedFallback}
+    end
+end
 function A.MaterialQuotes()
     local revision = table.concat({A.PriceRevision(), A.itemDataRevision or 0, math.floor(time() / 60)}, ":")
     local cached = A.materialQuoteCache
     if cached and cached.revision == revision and cached.prices == A.prices and cached.snapshot == A.snapshot then return cached.result, cached.oldest end
     local result, oldest = {}, nil
     for id in pairs(A.MaterialSet()) do
-        local stats = A.MarketEstimate(A.BasicKey(id))
-        local current = A.prices and A.prices[id]
-        local at = current and current.at or A.snapshot and not A.snapshot.gearOnly and A.snapshot.completedAt
-        if stats.savedEstimate then result[id]=stats.price and {price=stats.price,quantity=stats.quantity,at=stats.at,
-            checked=stats.checked,starting=stats.starting,complete=stats.complete,savedFallback=stats.historical} or nil;at=stats.at
-        elseif stats.at and (not at or stats.at >= at) then result[id] = stats.price and {price = stats.price, at = stats.at,
-            checked=true,complete=stats.complete} or nil; at = stats.at
-        elseif current then result[id] = {price = current.price, quantity = current.quantity, at = at,
-            checked=current.checked,starting=current.starting,complete=current.complete} end
-        if result[id] and at then oldest = math.min(oldest or at, at) end
+        local current=A.prices and A.prices[id]
+        local at=A.snapshot and not A.snapshot.gearOnly and A.snapshot.completedAt
+        result[id]=A.SavedMaterialQuote(id,current,at)
+        local observed=result[id] and result[id].at
+        if observed then oldest=math.min(oldest or observed,observed) end
     end
     if not A.CurrentPricesPending() then A.materialQuoteCache = {revision = revision, prices = A.prices, snapshot = A.snapshot, result = result, oldest = oldest} end
     return result, oldest
@@ -285,6 +350,19 @@ function A.CompareItem(row)
 end
 function A.EstimateLines(row)
     local lines = A.AuctionTooltipLines(row)
+    local output,kind=A.Profession:RecipeItemOutput(row.key.itemID)
+    if output then
+        -- A stack on the hovered scroll never changes the product's unit price.
+        local key,ambiguous,_,pending=A.SavedMarketKey(A.BasicKey(output),true)
+        local crafted=pending and {"","Loading saved prices...","muted"}
+            or A.AuctionTooltipLines({key=key,ambiguous=ambiguous})[1]
+        lines[1][1]=kind.." (AH)"
+        crafted[1]="Crafted item (AH)"
+        if #lines>1 then lines[#lines][1]=kind.." last seen" end
+        if lines[2] and lines[2][4]=="stack" then lines[2][1]=kind.." stack ("..row.quantity..")" end
+        table.insert(lines,2,crafted)
+        return lines
+    end
     if A.CurrentPricesPending() then return lines end
     local item = row.item or A.ReadItem(row.link, row.key.itemID)
     if item then item.key = row.key; if not A.GetYields(item) then return lines end end

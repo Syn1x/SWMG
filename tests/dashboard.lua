@@ -21,10 +21,6 @@ local function recipe(id)
     local r={id=id or 1,key=key(101),itemID=101,link='item:101',name='Test craft',output=1,minimumOutput=1,ownerVerified=true,profession='Alchemy',reagents={{id=10940,quantity=2}}}
     A.features.recipes[tostring(r.id)]=r;return r
 end
-local function queue()
-    T.setupItem(101,2,4,10);T.bag({itemID=101,hyperlink='item:101',stackCount=1});A.OpenSuite('Selling')
-    A.QueueSellItem(M.bags[1]);return A.SellingQueue()[1]
-end
 local function filter(age,complete,days,samples)
     check(A.SaveQuality({maxAgeHours=age or 0,fullScan=complete or false,minDays=days or 0,minSamples=samples or 0}))
 end
@@ -54,54 +50,66 @@ test('home scope and mid-job revision changes never publish an old model',functi
     A.HomeData();drain();eq(A.HomeData().today,300)
     local scope=M.scope;M.scope=scope..'-alt';A.InitFeatures();P:State();A.HomeData();drain();eq(A.HomeData().today,0);M.scope=scope;A.InitFeatures()
 end)
+test('Home compares complete scans for restocks, watch targets and newly profitable favorites offline',function()
+    reset();local r=recipe();r.favorite=true
+    A.db.lists.Default={{name='Herb',key=key(10940),maximum=200},{name='Gem',key=key(103),maximum=0},
+        {name='Gear',key=key(105),maximum=200},{name='Variants',key=key(106),maximum=200}}
+    local function market(dust,gem,complete)
+        local function row(id,p) return {key=key(id),price=p,checked=true,quantity=9} end
+        A.snapshot={startedAt=time(),completedAt=time(),complete=complete,fullMarket=true,method='bulk'}
+        A.marketSnapshot={row(101,1000),row(10940,dust),{key=key(105),checked=false,browsePrice=dust,quantity=4,commodity=false}}
+        A.marketSnapshot[2].key.itemLevel=12
+        local variant=row(106,dust);variant.key.itemLevel=15;table.insert(A.marketSnapshot,variant)
+        if not gem then local second=row(106,dust);second.key.itemLevel=16;table.insert(A.marketSnapshot,second) end
+        if gem then table.insert(A.marketSnapshot,row(103,250)) end
+        A.SaveScan()
+    end
+    market(500,false,true);check(A.HomeScanChanges().message:find('two full',1,true))
+    T.advance(10);market(100,true,true);T.advance(10);market(500,false,false)
+    local job=A.HomeScanChanges()
+    A.HomeScanWork(A.WorkBudget(1,4));check(not job.ready)
+    for _=1,500 do if job.ready then break end;A.HomeScanWork(A.WorkBudget(5,4)) end
+    check(job.ready);eq(#job.rows,3)
+    local found={};for _,change in ipairs(job.rows) do found[change.name]=change.detail end
+    eq(found.Gem,'Back in stock | Default');eq(found.Herb,'Reached target price | Default')
+    eq(found[r.name],'Became profitable to craft');eq(found.Gear,nil)
+    M:Remember(key(10940),'Dust',5000,1);eq(A.HomeScanChanges(),job)
+    A.OpenSuite('Home');A.RefreshHome();eq(A.suite.home.section:GetText(),'Since last scan')
+    A.suite.home.toggle.scripts.OnClick();eq(A.suite.home.section:GetText(),'Worth a closer look')
+    eq(#T.calls(),0)
+end)
+test('Home pages through watched changes and resolves an unlearned favorite from the bundled recipes',function()
+    reset()
+    A.BuiltinRecipes={Alchemy={{s=98765,i=101,n='Alt potion',r={{10940,1}}}}}
+    P:State().recipeFavorites={['98765']=true}
+    local function save(price,restock)
+        A.snapshot={startedAt=time(),completedAt=time(),complete=true,fullMarket=true,method='bulk'}
+        A.marketSnapshot={}
+        local function append(id,n)
+            A.marketSnapshot[#A.marketSnapshot+1]={key=key(id),checked=true,quantity=2,price=n}
+        end
+        append(101,100);append(10940,price)
+        for id=501,520 do append(id,50) end
+        if restock then for id=701,704 do append(id,70) end end
+        A.SaveScan()
+        local r=A.LatestMarketRecord();local builder
+        for _,row in ipairs(A.marketSnapshot)do builder=A.AppendHistoryLocator(builder,row.key)end
+        A.PublishHistoryLocator(r,builder)
+    end
+    for id=701,704 do table.insert(A.db.lists.Default,{name='Item '..id,key=key(id),maximum=0}) end
+    save(100,false);T.advance(1);save(10,true)
+    A.OpenSuite('Home');local job=A.HomeScanChanges()
+    for _=1,100 do if job.ready then break end;A.BackgroundTick() end
+    A.RefreshHome();check(job.ready);eq(#job.rows,5)
+    local v=A.suite.home;check(v.next:IsShown());v.next.scripts.OnClick()
+    eq(v.opportunities[2].data.name,'Alt potion');check(not v.opportunities[3]:IsShown());eq(#T.calls(),0)
+    P.craftCatalogue=nil
+end)
 test('DE top opportunities are prepared with the bounded analysis and obey filters',function()
     reset();T.archivePrice(1000);A.offers={}
     for i=1,400 do A.offers[i]={key=key(101),item=T.armor(101),quantity=1,buyout=500+i,auctionID=i}end
     A.Rebuild(true);drain();eq(#A.deTop,3);eq(A.deTop[1].buyout,501);eq(A.HomeOpportunities({opportunities={}})[1].row,A.deTop[1])
     filter(0,false,0,1);A.Rebuild(true);drain();eq(#A.rows,0);eq(#A.deTop,0);eq(A.deQualityHidden,400)
-end)
-test('persistent selling queue survives runtime reset and resolves moved bag slots',function()
-    reset();local e=queue();local old=M.ReadBags
-    local function bags(self)
-        old(self);for _,r in ipairs(self.bags)do r.bag=3;r.slot=9 end
-    end
-    M.ReadBags=bags;A.sellQueue,A.sellQueueState,A.sellQueueCurrent,A.sellQueueID=nil,nil,nil,nil
-    check(A.SelectQueuedSale(e.id));eq(A.sellQueueCurrent.bag,3);eq(A.sellQueueCurrent.slot,9);eq(A.sellQueueID,e.id);eq(#A.SellingQueue(),1);check(not M.pending)
-    M.ReadBags=old;eq(#T.calls(),0)
-end)
-test('selling queue retains missing protected and short-quantity entries',function()
-    reset();local e=queue();T.bag(nil);M:ReadBags();eq(A.SellingQueueRows()[1].status,'Missing item')
-    A.NextSellItem();eq(A.SellQueueCount(),1)
-    A.SetProtected(e.key,true);eq(A.SellingQueueRows()[1].status,'Protected');check(not A.SelectQueuedSale(e.id))
-    A.SetProtected(e.key,false);T.bag({itemID=101,hyperlink='item:101'});M:ReadBags();e.quantity=3
-    eq(A.SellingQueueRows()[1].status,'Not enough in bags');check(not A.SelectQueuedSale(e.id))
-end)
-test('selling queue detects no price below minimum and stale bag snapshots',function()
-    reset();queue();eq(A.SellingQueueRows()[1].status,'Needs price')
-    M:Remember(key(101),'Vest',100,20);A.features.profiles[A.Key(key(101))]={floor=200,duration=2}
-    eq(A.SellingQueueRows()[1].status,'Below minimum')
-    A.features.profiles[A.Key(key(101))].price=300;eq(A.SellingQueueRows()[1].status,'Ready')
-    A.inventoryRevision=A.inventoryRevision+1;eq(A.SellingQueueRows()[1].status,'Refresh bags')
-    M:ReadBags();eq(A.SellingQueueRows()[1].status,'Ready');A.ahOpen=false;eq(A.SellingQueueRows()[1].status,'Refresh bags')
-end)
-test('only a confirmed queue posting marks an entry posted and duplicate events do not consume twice',function()
-    reset();local e=queue();A.SelectQueuedSale(e.id)
-    M:PreparePost(A.suite.selected,1,1000,2);eq(M.pending.queueID,e.id);check(not e.postedAt)
-    M:Confirm();check(e.sentAt);local trade=M.pending
-    T.event('AUCTION_HOUSE_AUCTION_CREATED',1234);check(e.postedAt);check(not e.sentAt);eq(A.SellQueueCount(),0)
-    A.FinishQueuedSale(trade);eq(e.quantity,1);eq(#A.features.ledger,1)
-end)
-test('unknown posting outcomes stay blocked across reload while cancelled reviews stay selectable',function()
-    reset();local e=queue();A.SelectQueuedSale(e.id);M:PreparePost(A.suite.selected,1,1000,2);M:ClearTrade();check(not e.sentAt)
-    M:PreparePost(A.suite.selected,1,1000,2);M:Confirm();check(e.sentAt)
-    M.pending=nil;A.sellQueueCurrent,A.sellQueueID,A.sellQueueState=nil,nil,nil
-    eq(A.SellingQueueRows()[1].status,'Check auctions');check(not A.SelectQueuedSale(e.id));eq(A.SellQueueCount(),1)
-end)
-test('queue variants and character scopes remain separate and never post from resume',function()
-    reset();local e=queue();local other={};for k,v in pairs(M.bags[1])do other[k]=v end;other.key=key(101);other.key.itemSuffix=7
-    check(A.QueueSellItem(other));eq(A.SellQueueCount(),2)
-    local scope=M.scope;M.scope=scope..'-alt';A.InitFeatures();eq(A.SellQueueCount(),0)
-    M.scope=scope;A.InitFeatures();eq(A.SellQueueCount(),2);eq(#T.calls(),0)
 end)
 test('quality defaults preserve results and reject invalid filter ranges atomically',function()
     reset();T.archivePrice(1000);A.Rebuild(true);drain();eq(#A.rows,1);check(not A.QualityActive())
@@ -150,12 +158,12 @@ test('profile import rejects executable strings corruption extra fields and host
     local p=A.CaptureProfile();p.ledger={};check(not A.ValidateProfile(p));p.ledger=nil;p.options.uiScale=99;check(not A.ValidateProfile(p))
     p=A.CaptureProfile();p.lists.Default={{key=key(0),quantity=1,maximum=1}};check(not A.ValidateProfile(p))
 end)
-test('profile preview is inert apply preserves histories ledger recipes and queues and undo restores settings',function()
-    reset();recipe();queue();A.AddLedger({kind='Purchase',quantity=1,cash=-100,key=key(101)})
-    T.archivePrice(1000);local ledger,scans,recipes,queue=A.features.ledger,A.db.scanArchive,A.features.recipes,A.SellingQueue()
+test('profile preview is inert apply preserves histories ledger recipes and undo restores settings',function()
+    reset();recipe();A.AddLedger({kind='Purchase',quantity=1,cash=-100,key=key(101)})
+    T.archivePrice(1000);local ledger,scans,recipes=A.features.ledger,A.db.scanArchive,A.features.recipes
     local p=A.CaptureProfile();p.settings.minProfit=1234;p.options.glow=false;p.lists={Imported={{key=key(10940),name='Dust',quantity=4,maximum=100}}}
     check(A.StageProfile(p,'Example'));eq(A.db.settings.minProfit,0);check(A.ApplyProfile());eq(A.db.settings.minProfit,1234);eq(A.options.glow,false)
-    eq(A.features.ledger,ledger);eq(A.db.scanArchive,scans);eq(A.features.recipes,recipes);eq(A.SellingQueue(),queue);eq(M.listName,'Default')
+    eq(A.features.ledger,ledger);eq(A.db.scanArchive,scans);eq(A.features.recipes,recipes);eq(M.listName,'Default')
     check(A.db.lists.Imported);check(A.UndoProfile());eq(A.db.settings.minProfit,0);check(not A.db.lists.Imported)
     eq(#T.calls(),0)
 end)
@@ -175,7 +183,7 @@ test('dashboard and configuration views hide underlying tables and navigate with
     reset();T.archivePrice(1000);A.OpenSuite('Home');drain();A.RefreshSuite()
     eq(A.suite.tab,'Home');check(not A.suite.tablePanel:IsShown());eq(A.suite.home.cards[2].value:GetText(),'1')
     A.suite.home.cards[1].scripts.OnClick();eq(A.suite.tab,'ProfitLoss')
-    for _,tab in ipairs({'Home','SellQueue','Profiles','Quality'})do A.OpenSuite(tab);A.RefreshSuite();check(not A.suite.tablePanel:IsShown());check(A.suite.panels[tab]:IsShown())end
+    for _,tab in ipairs({'Home','Profiles','Quality'})do A.OpenSuite(tab);A.RefreshSuite();check(not A.suite.tablePanel:IsShown());check(A.suite.panels[tab]:IsShown())end
     A.OpenSuite('Scan');check(A.suite.tablePanel:IsShown());eq(#T.calls(),0)
 end)
 test('home chart empty state and navigation handle no saved scans or learned recipes',function()
@@ -197,9 +205,7 @@ test('home uses local calendar boundaries across daylight-saving changes',functi
     for i,b in ipairs(model.buckets)do eq(b.at,os.time({year=2026,month=11,day=i-1,hour=0,min=0,sec=0}))end
     time=oldTime
 end)
-test('complete-scan quality excludes focused DE scans and completed queue records obey retention',function()
+test('complete-scan quality excludes focused DE scans',function()
     reset();T.archivePrice(1000);A.Rebuild(true);drain();local row=A.rows[1]
     filter(0,true);check(A.QualityDE(row));A.snapshot.fullMarket=false;check(not A.QualityDE(row))
-    local e=queue();e.postedAt=time()-91*86400;check(A.QueueSellItem(M.bags[1]));eq(#A.SellingQueue(),2)
-    A.PruneFeatureHistory(time()-A.HISTORY_SECONDS);eq(#A.SellingQueue(),1);eq(A.SellQueueCount(),1)
 end)

@@ -43,6 +43,12 @@ test('unknown sale costs never become profit and known cancellation fees remain 
     eq(p.valued, 1); eq(A.LedgerTotals().unknown, 2); eq(A.LedgerTotals().profit, -10)
     local sum = 0; for _, row in ipairs(A.PerformanceRows(30)) do sum = sum + row.profit end; eq(sum, -10)
 end)
+test('accounting keeps missing sale proceeds unknown and accepts a confirmed zero',function()
+    reset();local row=A.AddLedger({kind='Sale',name='Legacy sale',quantity=1})
+    check(not A.SetLedgerCost(row,15));eq(row.profit,nil);eq(row.cost,nil)
+    row.proceeds=0;check(A.SetLedgerCost(row,15));eq(row.profit,-15)
+end)
+
 test('manual sale cost corrections refresh tracked profit without changing recorded cash', function()
     reset(); local entry = sale(101, 1, 1000, 50, 20)
     local before = A.ProfitLoss(30); eq(before.unknown, 1); eq(before.valued, 0); eq(before.profit, 0)
@@ -110,6 +116,65 @@ test('profit dashboard clearly labels unknown outcomes and a zero-activity range
     check(v.status:GetText():find('missing costs', 1, true)); check(v.cards[1].note:GetText():find('Subtotal', 1, true))
     eq(T.plain(v.cards[1].value:GetText()), 'No valued outcomes')
     A.OpenSuite('Disenchant'); check(A.window:IsShown()); check(not A.suite.panels.ProfitLoss:IsShown())
+end)
+test('daily profit groups both sides of midnight and reconciles the exact rolling range',function()
+    reset()
+    local today=A.LocalMidnight(time());local now=today+12*3600
+    for _,days in ipairs({1,7,30,90}) do
+        local report=A.NewProfitReport(days,now,true)
+        local function record(at,kind,profit,cash)
+            A.AccumulateProfit(report,{at=at,kind=kind,profit=profit,cash=cash,quantity=1})
+        end
+        record(report.from-1,'Sale',999,999);record(report.from,'Sale',9,20)
+        record(today-1,'Expiration',-12,0);record(today,'Sale',42,100)
+        record(today,'Sale',nil,50);record(now,'Purchase',nil,-40);record(now+1,'Sale',999,999)
+        A.FinishProfitReport(report)
+        local dates=report.daily;local last=dates[#dates]
+        eq(dates[1].from,report.from);check(dates[1].partial);check(last.partial)
+        eq(last.date,today);eq(last.profit,42);eq(last.cash,110);eq(last.unknown,1)
+        eq(last.valued,1);eq(last.cashEvents,3);eq(last.to,now)
+        local pnl,cash=0,0
+        for i,b in ipairs(dates) do
+            pnl=pnl+b.profit;cash=cash+b.cash
+            if i>1 then eq(dates[i-1].to,b.from);check(dates[i-1].date<b.date) end
+        end
+        eq(pnl,39);eq(cash,130);eq(pnl,report.profit);eq(cash,report.cash)
+        eq(report.buckets[#report.buckets].cumulative,pnl)
+    end
+end)
+test('Profit details switches chart style independently of metric, scope and range',function()
+    reset();local scope=M.scope;local midnight=A.LocalMidnight(time())
+    A.AddLedger({kind='Sale',at=midnight,profit=500,cash=700,quantity=1})
+    A.AddLedger({kind='Cancellation',at=midnight-1,cash=-20,quantity=1})
+    A.AddLedger({kind='Sale',at=midnight-2*86400,cash=75,quantity=1})
+    local alt=scope:gsub('[^/]+$','Player-DailyChartAlt')
+    M.scope=alt;A.InitFeatures();A.Profession:State()
+    A.AddLedger({kind='Service',profit=200,cash=200})
+    M.scope=scope;A.InitFeatures()
+    A.OpenSuite('ProfitLoss');A.SetAccountingFilters('character',7)
+    local v=A.suite.profitLoss;local report=v.result
+    v.chartStyle.scripts.OnClick();T.choose('Daily')
+    eq(v.result,report);eq(A.ViewChoice('pnlChartStyle'),'daily')
+    A.SetCanvasHeight(A.suite,840);eq(v.height,335);eq(v.result,report)
+    A.SetCanvasHeight(A.suite,660);eq(v.height,155);eq(v.result,report)
+    local n=#report.daily;local today=v.bars[n];local yesterday=v.bars[n-1]
+    eq(today.data.profit,500);check(today.fill:IsShown());eq(yesterday.data.profit,-20)
+    check(yesterday.fill.point[5]<today.fill.point[5]);check(not v.lines[1]:IsShown())
+    check(v.bars[n-2].value:GetText():find('Unknown',1,true));check(not v.bars[n-2].fill:IsShown())
+    local double=GameTooltip.AddDoubleLine;local info={}
+    GameTooltip.AddDoubleLine=function(_,k,value)info[k]=T.plain(value)end
+    today.scripts.OnEnter(today);GameTooltip.AddDoubleLine=double
+    eq(info['Known realized P/L'],'+'..A.PlainMoney(500))
+    v.toggle.scripts.OnClick();T.choose('Cash flow')
+    eq(v.lastStyle,'daily');eq(v.result,report);eq(today.data.cash,700);check(today.cash)
+    v.chartStyle.scripts.OnClick();T.choose('Cumulative')
+    check(not today:IsShown());check(v.lines[7]:IsShown());eq(v.mode,'cash')
+    v.chartStyle.scripts.OnClick();T.choose('Daily')
+    A.SetAccountingFilters('market',90);eq(v.result.profit,680)
+    eq(v.bars[#v.result.daily].data.profit,700);check(not v.bars[1].value:IsShown())
+    A.SetAccountingFilters('character',1);eq(v.result.profit,480);check(not v.bars[n]:IsShown())
+    A.OpenSuite('Ledger');A.OpenSuite('ProfitLoss');eq(v.chartStyle:GetText(),'Daily');eq(v.mode,'cash')
+    eq(#T.calls(),0)
 end)
 test('zero-cost and break-even sales remain valid known outcomes in the profit tracker', function()
     reset(); local free = sale(101, 1, 1000, 50, 0); check(A.SetLedgerCost(free, 0))

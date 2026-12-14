@@ -1,0 +1,131 @@
+"""Extract factual, outdoor farming coordinates from the baked QuestieDB Forever catalogue."""
+import argparse
+import base64
+import json
+import re
+import struct
+from collections import defaultdict
+from pathlib import Path
+
+CHESTS = {"Battered Chest", "Solid Chest", "Large Battered Chest", "Large Solid Chest",
+          "Large Iron Bound Chest", "Large Mithril Bound Chest", "Tattered Chest",
+          "Sturdy Treasure Chest", "Waterlogged Chest", "Battered Footlocker",
+          "Waterlogged Footlocker", "Dented Footlocker", "Mossy Footlocker",
+          "Scarlet Footlocker", "Arena Treasure Chest", "Dented Chest"}
+# Riverglades locations recorded by Forever Scout, displayed in whole map percent.
+# https://guide.wow4ever.se/en/objects/4149 and https://guide.wow4ever.se/en/objects/2857
+EXTRA_CHEST_POINTS = {(2548, 4149): [(27, 42), (27, 48)],
+                      (2548, 2857): [(48, 46), (71, 71), (21, 65)]}
+
+def decode(encoded):
+    """Read the definite-length CBOR types used in the name and coordinate fields."""
+    raw = memoryview(base64.b64decode(encoded, validate=True))
+    pos = 0
+    def take(size):
+        nonlocal pos
+        part = raw[pos:pos + size]
+        if len(part) != size:
+            raise ValueError("Truncated CBOR")
+        pos += size
+        return part
+    def read():
+        kind, size = divmod(take(1)[0], 32)
+        if kind == 7:
+            if size in (25, 26, 27):
+                return struct.unpack({25: ">e", 26: ">f", 27: ">d"}[size], take(2 ** (size - 24)))[0]
+            return {20: False, 21: True, 22: None}[size]
+        if size >= 24:
+            if size > 27:
+                raise ValueError("Indefinite CBOR")
+            size = int.from_bytes(take(2 ** (size - 24)), "big")
+        if kind == 0: return size
+        if kind == 1: return -1 - size
+        if kind in (2, 3): return bytes(take(size)).decode("utf-8")
+        if kind == 4: return [read() for _ in range(size)]
+        if kind == 5: return {read(): read() for _ in range(size)}
+        raise ValueError("Unknown CBOR type")
+    value = read()
+    if pos != len(raw):
+        raise ValueError("Trailing CBOR")
+    return value
+
+def keyed(value):
+    return dict(enumerate(value, 1)) if isinstance(value, list) else value
+
+def unpack(parts):
+    first = parts[0]
+    if first.startswith(b"~"):
+        first = b"".join(parts[i] for i in range(1, int(first.strip(b"~")) + 1))
+    return keyed(decode(first))
+
+def build(root, output):
+    toc = (root / "QuestieDB_Forever.toc").read_bytes()
+    maps = (root / "support/Forever/Zones/areaIdToUiMapId.lua").read_text(encoding="utf-8")
+    areas = {}
+    for area, ui_map, name in re.findall(r"^\s*\[(\d+)\] = (\d+), -- ([^\n]+)", maps, re.M):
+        ui_map = int(ui_map)
+        if "->" not in name and (1411 <= ui_map <= 1458 or ui_map in (2482, 2521, 2548)):
+            areas[int(area)] = ui_map
+    fields = {}
+    pattern = rb"^## X-(Npc|Object)-(\d+)-(S|4|7)(?:-(\d+))?: ([^\r\n]+)"
+    for match in re.finditer(pattern, toc, re.M):
+        kind, ident, field, chunk, value = match.groups()
+        if field == b"S" or field == (b"7" if kind == b"Npc" else b"4"):
+            fields.setdefault((kind, int(ident), field), {})[int(chunk or 0)] = value
+    zones = defaultdict(list)
+    chests, mobs, count = {}, set(), 0
+    for (kind, ident, field), parts in sorted(fields.items()):
+        if field != b"S":
+            continue
+        row = unpack(parts)
+        name = row.get(1)
+        chest = kind == b"Object"
+        if not isinstance(name, str) or any(c in name for c in "\t\r\n"):
+            continue
+        if chest:
+            if name not in CHESTS:
+                continue
+            chests[ident] = name
+        elif row.get(13) == "AH" or row.get(15) or (row.get(4) or 0) < 1:
+            continue
+        stored = fields.get((kind, ident, b"4" if chest else b"7"))
+        if not stored:
+            continue
+        by_zone = defaultdict(set)
+        for area, coords in unpack(stored).items():
+            zone = areas.get(area)
+            if not zone or not isinstance(coords, list):
+                continue
+            for point in coords:
+                if len(point) < 2 or (len(point) > 2 and point[2]) or not all(0 < v < 100 for v in point[:2]):
+                    continue
+                x, y = (round(v * 10) for v in point[:2])
+                by_zone[zone].add(f"{x:03x}{y:03x}")
+        if chest:
+            for (map_id, object_id), points in EXTRA_CHEST_POINTS.items():
+                if object_id == ident:
+                    for x, y in points:
+                        by_zone[map_id].add(f"{round(x * 10):03x}{round(y * 10):03x}")
+        for zone, coords in by_zone.items():
+            prefix = "c" if chest else "m"
+            zones[zone].append(f"{prefix}{ident}\t{name}\t{''.join(sorted(coords))}")
+            count += len(coords)
+            if not chest: mobs.add(ident)
+    lines = ["-- Generated by tools/bundle-farm-pins.py. See THIRD-PARTY-NOTICES.txt.",
+             "local _,A=...", "A.FarmPinData={chests={"]
+    for ident, name in sorted(chests.items()):
+        lines.append(f"[{ident}]={json.dumps(name)},")
+    lines.append("},zones={")
+    for zone, rows in sorted(zones.items()):
+        assert not any("]=]" in r for r in rows)
+        lines.extend([f"[{zone}]=[=[", *rows, "]=],"])
+    lines.append("}}")
+    output.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+    print(f"{len(zones)} maps; {len(chests)} chest IDs; {len(mobs)} mobs; {count} reference positions")
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("questiedb", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    build(args.questiedb, args.output)

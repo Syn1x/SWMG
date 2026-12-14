@@ -66,6 +66,65 @@ test('cooldown API failures do not mark a known cooldown ready and reminders can
     local cd = P:State().cooldowns['1']; T.advance(101); P:State().silentCooldowns = true; P:Tick(); check(not cd.notified)
     P:State().silentCooldowns = false; P.nextReminder = nil; P:Tick(); eq(cd.notified, cd.readyAt)
 end)
+test('Forever zero charge placeholders never crowd real transmutes out of Home or Cooldowns', function()
+    reset();local s=P:State()
+    local saved={}
+    local timers={[17187]=3600,[17560]=3600}
+    local names={[17187]='Transmute: Arcanite',[17560]='Transmute: Fire to Earth',[1249630]='Cerulean Dye',
+        [1249633]='Sulfuric Acid',[1251734]='Major Spellblasting Potion'}
+    for id,name in pairs(names) do
+        local r=recipe(id,id);r.name=name
+        saved[tostring(id)]={id=id,name=name,at=time(),readyAt=time()+(timers[id] or 0),charges=0,maxCharges=0}
+    end
+    s.cooldowns=saved
+    local rows=P:CooldownRows()
+    eq(#rows,2);eq(rows[1].name,names[17187]);eq(rows[2].name,names[17560])
+    C_TradeSkillUI={GetRecipeCooldown=function(id)return timers[id] or 0,false,0,0 end}
+    P:MetadataTick();eq(#P:CooldownRows(),2);eq(s.cooldowns['1249630'],nil)
+    A.OpenSuite('Home');A.RefreshSuite();check(T.plain(A.suite.home.cooldowns[1].text:GetText()):find(names[17187],1,true))
+    A.suite.home.cooldowns[1].scripts.OnClick();eq(#A.professionPanel.data,2)
+    timers[17187]=0;P:QueueMetadata(s.recipes['17187']);P:MetadataTick()
+    rows=P:CooldownRows();eq(rows[1].name,names[17560]);eq(rows[2].seconds,0)
+    P:QueueMetadata(s.recipes['17187']);P:MetadataTick();eq(#P:CooldownRows(),2)
+end)
+test('a moved legacy row cannot lend its cooldown to another recipe',function()
+    reset()
+    local oldLink=GetTradeSkillRecipeLink
+    local id='enchant:17187'
+    local r=recipe(id,12360)
+    P:Observe(r,nil,7)
+    GetTradeSkillLine=function()return 'Alchemy' end
+    GetTradeSkillRecipeLink=function()return 'enchant:1249630' end
+    local indexed=0
+    GetTradeSkillCooldown=function(index)eq(index,7);indexed=indexed+1;return 120 end
+    local spell
+    C_TradeSkillUI={GetRecipeCooldown=function(recipeID)spell=recipeID;return 3600,false,0,0 end}
+    P:MetadataTick();eq(indexed,0);eq(spell,17187);eq(P:State().cooldowns[id].readyAt,time()+3600)
+    GetTradeSkillRecipeLink=function()return id end
+    C_TradeSkillUI=nil;P:QueueMetadata(r);P:MetadataTick()
+    eq(indexed,1);eq(P:State().cooldowns[id].readyAt,time()+120)
+    GetTradeSkillRecipeLink=oldLink
+end)
+
+test('ready recipes require a real base cooldown, daily reset or positive charge capacity', function()
+    reset()
+    local old=GetSpellBaseCooldown
+    GetSpellBaseCooldown=function(id)return id==17187 and 169200000 or 0,1500 end
+    for _,id in ipairs({17187,2,3,4,5})do recipe(id,id) end
+    C_TradeSkillUI={GetRecipeCooldown=function(id)
+        if id==2 then return nil,true,0,0 end
+        if id==3 then return 0,false,2,2 end
+        if id==4 then return 0,0,0,0 end
+        if id==5 then return nil end
+        return 0,false,0,0
+    end}
+    P:MetadataTick();GetSpellBaseCooldown=old
+    local s=P:State();eq(#P:CooldownRows(),3);check(s.cooldowns['17187']);check(s.cooldowns['2'])
+    eq(s.cooldowns['3'].charges,2);eq(s.cooldowns['4'],nil);eq(s.cooldowns['5'],nil)
+    s.cooldowns['17187'].readyAt=time()+3600
+    C_TradeSkillUI.GetRecipeCooldown=function()return nil end
+    P:QueueMetadata(s.recipes['17187']);P:MetadataTick();eq(s.cooldowns['17187'].readyAt,time()+3600)
+end)
 test('leveling projection ranks expected cost and exposes assumptions instead of inventing future skill gains', function()
     reset(); setup(); local a = recipe(1, 101); local b = recipe(2, 300, {{id = 10940, quantity = 1}}); b.difficulty = 1
     P:State().professionInfo.Alchemy = {rank = 20, maximum = 75}
@@ -79,11 +138,11 @@ test('resale analysis is bounded and vendors are compared with the actual observ
     eq(rows[1].vendorProfit, 25); eq(rows[1].method, 'Vendor'); eq(#T.calls(), 0)
     P:ResaleRows('no match', 0); P:ResaleTick(); eq(#P.resale.rows, 0)
 end)
-test('stock totals include mail auctions and queued outputs only in the correct market and retention window', function()
-    reset(); setup(); local r = recipe(1, 101); stock('bags', 101, 2); stock('bank', 101, 3); stock('mail', 101, 4); stock('auctions', 101, 5); P:AddQueue(1, 6)
+test('stock totals include mail and auctions only in the correct market and retention window', function()
+    reset(); setup(); local r = recipe(1, 101); stock('bags', 101, 2); stock('bank', 101, 3); stock('mail', 101, 4); stock('auctions', 101, 5); P:State().craftQueue={{recipeID=1,count=6}}
     local alt = M.scope:gsub('[^/]+$', 'Alt'); A.db.inventory[alt] = {interface = 16001, bags = {at = time(), counts = {[A.Key(key(101))] = 7}}}
-    eq(P:Stock(key(101), false, false).total, 14); eq(P:Stock(key(101), true, true).total, 27)
-    A.db.inventory[alt].bags.at = time() - A.HISTORY_SECONDS - 1; eq(P:Stock(key(101), true, true).total, 20)
+    eq(P:Stock(key(101), false, false).total, 14); eq(P:Stock(key(101), true).total, 21)
+    A.db.inventory[alt].bags.at = time() - A.HISTORY_SECONDS - 1; eq(P:Stock(key(101), true).total, 14)
     A.db.inventory[alt].bags.at = time(); A.db.inventory[alt].interface = 999; eq(P:Stock(key(101), true, true).alts, 0)
 end)
 test('material sourcing prices the complete depth and reserves lower priced units across requirements', function()
@@ -98,29 +157,16 @@ test('vendor sourcing rounds purchases to bundles and rejects finite stock short
     local next = P:Source(key(10940), 1, {}, used); eq(next.method, 'Auction')
     P:State().vendorQuotes[10940].extended = true; eq(P:Source(key(10940), 6).method, 'Auction')
 end)
-test('persistent queue plans select intermediate crafts and preserve dependency order without duplicate preparation', function()
-    reset(); setup(); recipe(1, 200, {{id = 10940, quantity = 1}}, 2); recipe(2, 300, {{id = 200, quantity = 3}})
-    check(P:AddQueue(2, 2)); local plan = P:QueuePlan(); eq(plan.cost, 300); eq(plan.rows[1].source.method, 'Craft'); eq(plan.dependencies[1].count, 3)
-    eq(P:PrepareDependencies(), 1); local rows = P:QueueRows(); eq(rows[1].recipe.id, 1); eq(rows[1].quantity, 3); eq(rows[2].recipe.id, 2)
-    eq(P:PrepareDependencies(), 0); eq(#P:State().craftQueue, 2); eq(P:QueuePlan().cost, 300)
-    local count = P:ShopQueue(); eq(count, 1); eq(A.db.lists['Profession queue'][1].quantity, 3)
-end)
-test('owned intermediate ingredients retain value and do not get added to shopping again', function()
-    reset(); setup(); recipe(1, 200, {{id = 10940, quantity = 1}}, 2); recipe(2, 300, {{id = 200, quantity = 4}})
-    stock('bags', 10940, 2); P:AddQueue(2, 1)
-    local plan = P:QueuePlan(); eq(plan.cost, 200); eq(plan.leaves[1].method, 'Owned'); eq(P:ShopQueue(), 0)
-    eq(P:PrepareDependencies(), 1); eq(P:QueuePlan().cost, 200); eq(P:ShopQueue(), 0)
-end)
 test('material plans detect recursive recipe cycles and enforce a finite planning budget', function()
     reset(); setup(); recipe(1, 200, {{id = 300, quantity = 1}}); recipe(2, 300, {{id = 200, quantity = 1}})
     local q = P:Source(key(200), 2); eq(q.cost, 500)
     local budget = {left = 0}; q = P:Source(key(200), 2, {}, {}, 0, budget); check(not q.cost); check(q.reason:find('planning limit', 1, true))
 end)
-test('restocking counts existing auctions and pending crafts and does not repeat the same order', function()
+test('restocking counts existing auctions and actual bag stock', function()
     reset(); setup(); recipe(1, 101); stock('bags', 101, 2); stock('auctions', 101, 3)
-    check(P:SaveRestock(1, 10, 100, 20)); eq(P:RestockRows()[1].quantity, 5); eq(P:QueueRestock(), 1); eq(P:State().craftQueue[1].count, 5)
-    eq(P:QueueRestock(), 0); eq(P:State().craftQueue[1].count, 5)
-    P:SaveRestock(1, 20, 1000, 20); eq(P:QueueRestock(), 0)
+    check(P:SaveRestock(1, 10, 100, 20)); eq(P:RestockRows()[1].quantity, 5); check(P:RestockRows()[1].ready)
+    stock("auctions",101,8);eq(P:RestockRows()[1].quantity,0)
+    P:SaveRestock(1, 20, 1000, 20); check(not P:RestockRows()[1].ready)
 end)
 test('selling group rules enforce range stock cap keep stock expiry limit and unique membership', function()
     reset(); setup(); local g = {minimum = 100, normal = 200, maximum = 300, cap = 10, keep = 2, expirations = 2, duration = 2}
@@ -135,7 +181,7 @@ test('selling group rules enforce range stock cap keep stock expiry limit and un
     T.advance(61); check(not P:ValidateGroup({key = key(10940)}, 1, 200))
 end)
 local function craftFixture(cost)
-    setup(); local r = recipe(1, 101); P:AddQueue(1, 2); A.ahOpen = false
+    setup(); local r = recipe(1, 101); A.ahOpen = false
     local counts = {[10940] = 2}
     C_Container = {GetContainerNumSlots = function(bag) return bag == 0 and 2 or 0 end,
         GetContainerItemInfo = function(bag, slot) local id = slot == 1 and 10940 or 101
@@ -147,26 +193,43 @@ local function craftFixture(cost)
     if cost then A.AddLedger({kind = 'Purchase', key = key(10940), quantity = 2, remaining = 2, unitCost = cost, cash = -cost * 2}) end
     return r, counts, function() return casts end
 end
-test('confirmed crafting transfers actual FIFO reagent cost to output and advances one queued craft once', function()
+test('craft receipts only reread changed bags and a corrected yield reuses the last snapshot',function()
+    reset();local _,counts=craftFixture(30)
+    C_TradeSkillUI.CraftRecipe(1,1)
+    T.event('TRADE_SKILL_ITEM_CRAFTED_RESULT',{itemID=101,quantity=3})
+    T.event('BAG_UPDATE_DELAYED')
+    local reads,snapshot=0,A.BagSnapshot
+    A.BagSnapshot=function(...) reads=reads+1;return snapshot(...) end
+    local ok,err=pcall(function()
+        for i=1,100 do P:TransactionTick() end
+        eq(reads,1);eq(#A.features.ledger,1)
+        counts[10940],counts[101]=0,2
+        P:Event('BAG_UPDATE_DELAYED');P:TransactionTick();eq(reads,2);eq(#A.features.ledger,1)
+        P:Event('TRADE_SKILL_ITEM_CRAFTED_RESULT',{itemID=101,quantity=2});P:TransactionTick()
+        eq(reads,2);eq(#A.features.ledger,2);eq(A.features.ledger[2].cost,60);eq(A.features.ledger[2].quantity,2)
+    end)
+    A.BagSnapshot=snapshot;check(ok,err)
+end)
+test('confirmed crafting transfers actual FIFO reagent cost to output once', function()
     reset(); local r, counts, casts = craftFixture(30)
-    check(P:Craft(P:State().craftQueue[1])); eq(casts(), 1); eq(#A.features.ledger, 1)
+    C_TradeSkillUI.CraftRecipe(1,1); eq(casts(), 1); eq(#A.features.ledger, 1)
     counts[10940], counts[101] = 0, 1; T.event('BAG_UPDATE_DELAYED'); P:TransactionTick(); eq(#A.features.ledger, 1)
     T.event('TRADE_SKILL_ITEM_CRAFTED_RESULT', {itemID = 101, quantity = 1}); P:TransactionTick()
-    eq(#A.features.ledger, 2); eq(A.features.ledger[1].remaining, 0); eq(A.features.ledger[2].unitCost, 60); eq(P:State().craftQueue[1].count, 1)
+    eq(#A.features.ledger, 2); eq(A.features.ledger[1].remaining, 0); eq(A.features.ledger[2].unitCost, 60)
     T.event('TRADE_SKILL_ITEM_CRAFTED_RESULT', {itemID = 101, quantity = 1}); P:TransactionTick(); eq(#A.features.ledger, 2)
     eq(A.RecordedCost(key(101), 1), 60); eq(A.TakeRecordedCost(key(101), 1), 60)
 end)
 test('craft output with unknown input basis remains an unknown FIFO lot instead of borrowing later purchase costs', function()
-    reset(); local r, counts = craftFixture(nil); check(P:Craft(P:State().craftQueue[1])); counts[10940], counts[101] = 0, 1
+    reset(); local r, counts = craftFixture(nil); C_TradeSkillUI.CraftRecipe(1,1); counts[10940], counts[101] = 0, 1
     T.event('BAG_UPDATE_DELAYED'); T.event('TRADE_SKILL_ITEM_CRAFTED_RESULT', {itemID = 101, quantity = 1}); P:TransactionTick()
     eq(#A.features.ledger, 1); check(A.features.ledger[1].unitCost == nil)
     A.AddLedger({kind = 'Purchase', key = key(101), quantity = 1, remaining = 1, unitCost = 40, cash = -40})
     check(A.RecordedCost(key(101), 1) == nil); check(A.TakeRecordedCost(key(101), 1) == nil); eq(A.TakeRecordedCost(key(101), 1), 40)
 end)
-test('unmatched bag changes or timed-out crafts never consume costs or advance the queue', function()
-    reset(); local r, counts = craftFixture(30); P:Craft(P:State().craftQueue[1]); counts[10940], counts[101] = 1, 1
+test('unmatched bag changes or timed-out crafts never consume costs', function()
+    reset(); local r, counts = craftFixture(30); C_TradeSkillUI.CraftRecipe(1,1); counts[10940], counts[101] = 1, 1
     T.event('BAG_UPDATE_DELAYED'); T.event('TRADE_SKILL_ITEM_CRAFTED_RESULT', {itemID = 101, quantity = 1}); P:TransactionTick()
-    eq(#A.features.ledger, 1); eq(P:State().craftQueue[1].count, 2); T.advance(46); P:TransactionTick(); check(not P.craftRun); eq(A.features.ledger[1].remaining, 2)
+    eq(#A.features.ledger, 1); T.advance(46); P:TransactionTick(); check(not P.craftRun); eq(A.features.ledger[1].remaining, 2)
 end)
 test('service quotes distinguish supplied mats and recorded actual expenses in profit loss', function()
     reset(); setup(); local r = recipe(1, 101)
@@ -180,37 +243,46 @@ test('gathering sessions preserve observed values, exclude paused loot and only 
     T.advance(60); P:GatherPause(); P:GatherResult(10940, 5); T.advance(120); rows, meta = P:GatherRows(); eq(rows[1].quantity, 2); eq(meta.elapsed, 60); eq(meta.rate, 12000)
     P:GatherPause(); P:GatherResult(999999, 1); T.advance(60); P:GatherStop(); rows, meta = P:GatherRows(); eq(meta.unknown, 1); eq(meta.elapsed, 120); eq(#P:State().gatherSessions, 1)
 end)
-test('profession tooltips add detail only with Shift and never run the recursive queue planner', function()
-    reset(); setup(); recipe(1, 101); P:AddQueue(1, 3); local tooltip = T.widget(); local lines = 0
+test('profession tooltips add detail only with Shift once per item', function()
+    reset(); setup(); recipe(1, 101); local tooltip = T.widget(); local lines = 0
     tooltip.AddDoubleLine = function() lines = lines + 1 end; P:AppendTooltip(tooltip, {key = key(101)}); eq(lines, 0)
-    local savedPlan = P.QueuePlan; P.QueuePlan = function() error('hover must not build a sourcing plan') end
     IsShiftKeyDown = function() return true end; P:AppendTooltip(tooltip, {key = key(101)}); eq(lines, 2)
     P:AppendTooltip(tooltip, {key = key(101)}); eq(lines, 2)
-    P.QueuePlan = savedPlan; IsShiftKeyDown = function() return false end
+    IsShiftKeyDown = function() return false end
 end)
-test('90 day pruning removes profession observations and sessions but preserves queues recipe notes and rules', function()
-    reset(); setup(); recipe(1, 101); P:AddQueue(1, 2); P:SaveRestock(1, 5, 0, 20); local s = P:State()
+test('90 day pruning removes profession observations and sessions but preserves recipe notes and rules', function()
+    reset(); setup(); recipe(1, 101); P:SaveRestock(1, 5, 0, 20); local s = P:State()
     s.recipeNotes['1'] = 'Trainer'; s.vendorQuotes[10940] = {at = time() - A.HISTORY_SECONDS - 1}
     s.serviceLog = {{at = time()}, {at = time() - A.HISTORY_SECONDS - 1}}; s.gatherSessions = {{at = time() - A.HISTORY_SECONDS - 1}}
     stock('mail', 101, 2); A.db.inventory[M.scope].mail.at = time() - A.HISTORY_SECONDS - 1
-    A.PruneFeatureHistory(time() - A.HISTORY_SECONDS); eq(#s.serviceLog, 1); eq(#s.gatherSessions, 0); check(not s.vendorQuotes[10940]); eq(#s.craftQueue, 1)
+    A.PruneFeatureHistory(time() - A.HISTORY_SECONDS); eq(#s.serviceLog, 1); eq(#s.gatherSessions, 0); check(not s.vendorQuotes[10940])
     eq(s.recipeNotes['1'], 'Trainer'); check(s.craftRestock['1']); check(not A.db.inventory[M.scope])
 end)
 test('profession workspace opens embedded and standalone with every subpage and no auction transactions', function()
-    reset(); setup(); recipe(1, 101); P:State().professionInfo.Alchemy = {rank = 20, maximum = 75}; P.currentProfession = 'Alchemy'; P:AddQueue(1, 2); P:SaveRestock(1, 10, 0, 20)
+    reset(); setup(); recipe(1, 101); P:State().professionInfo.Alchemy = {rank = 20, maximum = 75}; P.currentProfession = 'Alchemy'; P:SaveRestock(1, 10, 0, 20)
     A.OpenProfessions('Recipes'); eq(A.suite.tab, 'Profession'); check(not A.suite.tablePanel:IsShown()); local v = A.professionPanel
     eq(v:GetParent(), A.suite.panels.Profession); check(#v.data > 0)
-    for _, page in ipairs({'Recipes', 'Queue', 'Materials', 'Restock', 'Cooldowns', 'Leveling', 'Sales', 'Groups', 'Transfers', 'Services', 'Gathering'}) do
+    for _, page in ipairs({'Recipes', 'Restock', 'Cooldowns', 'Leveling', 'Sales', 'Groups', 'Services', 'Gathering'}) do
         P:SelectPage(page); A.RefreshProfessions(); if v.rows[1].data then v.rows[1].scripts.OnClick(v.rows[1]); A.RefreshProfessions() end
     end
     A.ahOpen = false; A.OpenProfessions('Recipes'); eq(v:GetParent(), A.professionHost.body); check(A.professionHost:IsShown())
-    A.ahOpen = true; A.OpenProfessions('Queue'); eq(A.professionPanel, v); eq(v:GetParent(), A.suite.panels.Profession); check(not A.professionHost:IsShown())
+    A.ahOpen = true; A.OpenProfessions('Cooldowns'); eq(A.professionPanel, v); eq(v:GetParent(), A.suite.panels.Profession); check(not A.professionHost:IsShown())
     eq(#T.calls(), 0)
 end)
 test('profession UI money inputs accept gold silver and copper without silently interpreting an unlabelled number as gold', function()
     reset(); eq(P:ParseMoney('1g 20s 5c'), 12005); eq(P:ParseMoney('75s'), 7500); eq(P:ParseMoney('12c'), 12); eq(P:ParseMoney('0'), 0)
     check(not P:ParseMoney('-1g')); check(not P:ParseMoney('1g;bad')); check(not P:ParseMoney('20')); check(not P:ParseMoney('1.5g'))
 end)
+test('material sourcing uses grouped individual stock across price levels without reusing previously assigned units',function()
+    reset();setup();local k=key(200)
+    A.RememberDepth({key=k,seen=time(),individualListings=true,commodity=false,rows={
+        {quantity=1,listedQuantity=4,available=1,total=100,price=100,auctionID=1},
+        {quantity=1,listedQuantity=3,available=1,total=120,price=120,auctionID=2}}})
+    local first,used=P:Source(k,3);eq(first.cost,300)
+    local nextPart,usedAgain=P:Source(k,3,{},used);eq(nextPart.cost,340)
+    check(not P:Source(k,2,{},usedAgain).cost)
+end)
+
 test('noncommodity material sources charge complete auction stacks and do not reuse a purchased lot', function()
     reset(); setup()
     A.RememberDepth({key = key(200), seen = time(), commodity = false, rows = {
@@ -233,7 +305,7 @@ end)
 test('bank and mail stock snapshots exclude paid mail and expired auctions', function()
     reset(); setup(); A.mailOpen = true
     GetInboxNumItems = function() return 2 end
-    GetInboxHeaderInfo = function(i) return nil, nil, nil, nil, nil, i == 2 and 50 or 0 end
+    GetInboxHeaderInfo = function(i) return nil, nil, 'Auction House', 'Items', 0, i == 2 and 50 or 0, 30, 1 end
     GetInboxItem = function(i, j) if j == 1 then return 'Item', 10940, 1, 3 end end
     GetInboxItemLink = function() return 'item:10940' end
     P:CaptureMail(); eq(P:Stock(key(10940), false).mail, 3)
@@ -242,30 +314,6 @@ test('bank and mail stock snapshots exclude paid mail and expired auctions', fun
     C_AuctionHouse.GetOwnedAuctionInfo = function(i) return {auctionID = i, itemKey = key(10940), quantity = 4, status = i - 1} end
     P:CaptureAuctions(); eq(P:Stock(key(10940), false).auctions, 4)
     C_AuctionHouse.GetNumOwnedAuctions, C_AuctionHouse.GetOwnedAuctionInfo = oldN, oldInfo
-end)
-test('alt transfer rows use that characters saved queue and never authorize retrieving an alts bank', function()
-    reset(); setup(); local r = recipe(1, 101); local alt = M.scope:gsub('[^/]+$', 'Alt')
-    A.db.features[alt] = {interface = 16001, characterName = 'Crafter', recipes = {['1'] = r}, craftQueue = {{recipeID = 1, count = 4}}}
-    A.db.inventory[alt] = {interface = 16001, bags = {at = time(), counts = {[A.Key(key(10940))] = 3}}, bank = {at = time(), counts = {[A.Key(key(10940))] = 5}}}
-    local rows = P:TransferRows(); eq(#rows, 1); eq(rows[1].quantity, 5); eq(rows[1].recipient, 'Crafter'); check(not rows[1].current)
-    A.bankOpen = true; check(not P:RetrieveStack(rows[1]))
-end)
-test('bank retrieval and mail preparation require the right live context and preserve existing recipients', function()
-    reset(); setup(); local moves = 0; C_AuctionHouse.GetItemKeyFromItem = nil
-    C_Container = {GetContainerNumSlots = function(bag) return (bag == -1 or bag == 0) and 1 or 0 end,
-        GetContainerItemInfo = function() return {itemID = 10940, hyperlink = 'item:10940', stackCount = 5} end,
-        UseContainerItem = function() moves = moves + 1 end}
-    local row = {key = key(10940), current = true}
-    check(not P:RetrieveStack(row)); A.bankOpen = true; GetCursorInfo = function() return 'item' end; check(not P:RetrieveStack(row))
-    GetCursorInfo = nil; check(P:RetrieveStack(row)); eq(moves, 1)
-    A.bankOpen = false; A.mailOpen = true; SendMailNameEditBox, SendMailFrame = T.widget(), T.widget()
-    GetSendMailItem = function(i) if i == 1 then return 'Existing' end end
-    check(not P:PrepareMail(row, 'Crafter')); SendMailFrame:Show(); SendMailNameEditBox:SetText('Different')
-    check(not P:PrepareMail(row, 'Crafter')); eq(SendMailNameEditBox:GetText(), 'Different'); eq(moves, 1)
-    GetSendMailItem = function() end; C_Item.IsBound = function() return true end; check(not P:PrepareMail(row, 'Crafter'))
-    C_Item.IsBound = function() return false end; check(P:PrepareMail(row, 'Crafter')); eq(SendMailNameEditBox:GetText(), 'Crafter'); eq(moves, 2)
-    GetSendMailCOD = function() return 100 end; check(not P:PrepareMail(row, 'Crafter')); eq(moves, 2)
-    SendMailNameEditBox, SendMailFrame = nil, nil
 end)
 test('gathering only counts a cleared loot slot after a recognized gathering cast and handles a long fishing cast', function()
     reset(); setup(); P:GatherStart()
@@ -277,14 +325,13 @@ test('gathering only counts a cleared loot slot after a recognized gathering cas
     T.event('LOOT_CLOSED'); T.event('BAG_UPDATE_DELAYED'); eq(P:GatherRows()[1].quantity, 2)
     C_Spell, GetNumLootItems, GetLootSlotLink, GetLootSlotInfo = nil, nil, nil, nil
 end)
-test('profession controls create persistent rules and queues and preserve the selected item after refresh', function()
+test('profession controls create persistent rules and preserve the selected item after refresh', function()
     reset(); setup(); recipe(1, 101); A.OpenProfessions('Recipes'); local v = A.professionPanel
-    v.rows[1].scripts.OnClick(v.rows[1]); v.fields[1]:SetText('4'); v.actions[1].scripts.OnClick(); eq(P:State().craftQueue[1].count, 4)
-    v.fields[3]:SetText('10'); v.fields[4]:SetText('25s'); v.fields[5]:SetText('8'); v.actions[4].scripts.OnClick(); eq(P:State().craftRestock['1'].minimum, 2500)
-    v.actions[2].scripts.OnClick(); check(v.selected.recipe.favorite); A.RefreshProfessions(); check(v.selected)
+    v.rows[1].scripts.OnClick(v.rows[1]); check(v.selected.recipe)
+    v.fields[2]:SetText('10'); v.fields[3]:SetText('25s'); v.fields[4]:SetText('8'); v.actions[3].scripts.OnClick(); eq(P:State().craftRestock['1'].minimum, 2500)
+    v.actions[1].scripts.OnClick(); check(v.selected.recipe.favorite); A.RefreshProfessions(); check(v.selected)
     A.OpenProfessions('Groups', {key = key(10940), name = 'Dust'}); v.rows[1].scripts.OnClick(v.rows[1]); v.fields[1]:SetText('Materials')
     v.actions[1].scripts.OnClick(); eq(select(2, P:GroupFor(key(10940))), 'Materials')
-    P:SelectPage('Queue'); v.rows[1].scripts.OnClick(v.rows[1]); v.actions[2].scripts.OnClick(); eq(#P:State().craftQueue, 0)
 end)
 test('returning from a profession item chart restores only the profession content panel', function()
     reset(); setup(); A.OpenProfessions('Sales'); local row = {key = key(101), name = 'Armor'}

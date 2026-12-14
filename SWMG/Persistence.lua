@@ -4,10 +4,53 @@ local _,A=...
 -- Save typed data in bounded strings; never evaluate stored text as Lua code.
 local CHUNK,MAX_BYTES,MAX_DEPTH=32768,512*1024*1024,128
 local function integer(n) return type(n)=="number" and n==math.floor(n) and n>=0 end
+-- Only completed schema-3 scan dictionaries are immutable. Their local indices
+-- point into the account pool and must retain their order and table identity.
+local vectorPayload=setmetatable({}, {__mode="k"})
+local function archiveVectors(db)
+    local vectors={}
+    for _,archive in pairs(db.scanArchive or {}) do
+        for _,record in ipairs(archive.scans or {}) do
+            local p=record.packed
+            if p and p.schema==3 and type(p.values)=="table" and #p.values>=64 then vectors[p.values]=true end
+        end
+    end
+    return vectors
+end
+local function encodeVector(values)
+    local payload=vectorPayload[values]
+    if payload then return payload end
+    local n,count,largest=#values,0,0
+    for k,id in pairs(values) do
+        if not integer(k) or k<1 or k>n or not integer(id) or id<1 or id>2147483647 then return end
+        count=count+1
+        if id>largest then largest=id end
+    end
+    if count~=n then return end
+    -- Printable base 64 avoids binary control characters in SavedVariables.
+    -- Three digits cover pools of up to 262143 entries.
+    local width=3
+    while largest>=64^width do width=width+1 end
+    local parts={}
+    for i=1,n do
+        local id=values[i]
+        if width==3 then
+            parts[i]=string.char(35+math.floor(id/4096),35+math.floor(id/64)%64,35+id%64)
+        else
+            local digits={}
+            for j=width,1,-1 do digits[j]=35+id%64;id=math.floor(id/64) end
+            parts[i]=string.char(unpack(digits))
+        end
+    end
+    payload=width..table.concat(parts)
+    vectorPayload[values]=payload
+    return payload
+end
 function A.EncodeSavedData(db)
     assert(type(db)=="table","Saved database must be a table")
     local chunks,parts,size,total,seen,nextID={},{},0,0,{},0
     local strings,stringCount={},0
+    local vectors,version=archiveVectors(db),2
     local function flush()
         if size>0 then chunks[#chunks+1]=table.concat(parts);parts,size={},0 end
     end
@@ -41,11 +84,20 @@ function A.EncodeSavedData(db)
             end
         elseif kind=="number" then
             assert(value==value and value~=math.huge and value~=-math.huge,"Invalid saved number")
-            put("n"..string.format("%.17g",value)..";")
+            local token=value==math.floor(value) and math.abs(value)<=2147483647 and tostring(value) or string.format("%.17g",value)
+            put("n"..token..";")
         elseif kind=="boolean" then put(value and "y" or "n;")
         elseif kind=="table" then
             if seen[value] then put("r"..seen[value]..";");return end
             nextID=nextID+1;seen[value]=nextID
+            if vectors[value] then
+                local payload=encodeVector(value)
+                if payload then
+                    version=3
+                    put("v"..#value..";"..#payload..":");put(payload)
+                    return
+                end
+            end
             local count,length,dense=0,#value,true
             for k in pairs(value)do
                 count=count+1
@@ -65,13 +117,13 @@ function A.EncodeSavedData(db)
         else error("Unsupported saved type: "..kind) end
     end
     write(db,0);flush()
-    return {_swmgStorage=2,bytes=total,chunks=chunks}
+    return {_swmgStorage=version,bytes=total,chunks=chunks}
 end
 function A.DecodeSavedData(saved)
     if saved==nil then return {} end
     assert(type(saved)=="table","Invalid saved database")
     if saved._swmgStorage==nil then return saved end
-    assert(saved._swmgStorage==1 or saved._swmgStorage==2,"Unsupported saved database version")
+    assert(saved._swmgStorage==1 or saved._swmgStorage==2 or saved._swmgStorage==3,"Unsupported saved database version")
     assert(integer(saved.bytes) and saved.bytes>0 and saved.bytes<=MAX_BYTES,"Invalid saved size")
     assert(type(saved.chunks)=="table","Missing saved chunks")
     local total,count=0,0
@@ -84,7 +136,7 @@ function A.DecodeSavedData(saved)
     assert(#text==total,"Missing saved chunk")
     local pos,refs=1,{}
     local strings={}
-    local compact=saved._swmgStorage==2
+    local compact=saved._swmgStorage>=2
     local function numberUntil(delimiter)
         local stop=text:find(delimiter,pos,true)
         assert(stop and stop-pos<=32,"Invalid saved number")
@@ -114,6 +166,24 @@ function A.DecodeSavedData(saved)
             local id=numberUntil(";")
             assert(integer(id) and id>=1 and strings[id],"Invalid saved string reference")
             return strings[id]
+        elseif saved._swmgStorage==3 and tag=="v" then
+            local count=numberUntil(";")
+            local bytes=numberUntil(":")
+            assert(integer(bytes) and bytes>0 and bytes<=#text-pos+1 and integer(count) and count>0 and count<=bytes/2,"Invalid scan dictionary size")
+            local payload=text:sub(pos,pos+bytes-1);pos=pos+bytes
+            local value={};refs[#refs+1]=value
+            local width=payload:byte(1)-48
+            assert(width>=3 and width<=6 and bytes==1+count*width and not payload:find("[^#-b]",2),"Invalid scan dictionary digits")
+            local index=1
+            for start=2,bytes,width do
+                local a,b,c=payload:byte(start,start+2)
+                local id=((a-35)*64+b-35)*64+c-35
+                for j=start+3,start+width-1 do id=id*64+payload:byte(j)-35 end
+                assert(id>0 and id<=2147483647,"Invalid scan dictionary ID")
+                value[index]=id;index=index+1
+            end
+            vectorPayload[value]=payload
+            return value
         elseif compact and tag=="a" then
             local length=numberUntil(";")
             assert(integer(length) and length>0 and length<=#text-pos+1,"Invalid saved array length")

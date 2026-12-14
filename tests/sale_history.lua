@@ -122,6 +122,30 @@ end)
 local function knownSale(proceeds,cost,at)
     local e=sale(proceeds,at);check(A.SetLedgerCost(e,cost));return e
 end
+test('individual sales sort total realized profit in both directions with uncosted sales last',function()
+    reset()
+    local gain=knownSale(950,400,time()-40)
+    local loss=knownSale(100,300,time()-30)
+    local even=knownSale(100,100,time()-20)
+    local missing=sale(10000,time()-10)
+    local f=open()
+    eq(f.data[1].entry,missing)
+    eq(T.plain(f.headers[5]:GetText()),'Profit');eq(f.headers[6]:GetText(),'Recorded')
+    check(f.headers[6]:IsShown());check(f.rows[1].cells[6]:IsShown())
+    eq(T.plain(f.rows[1].cells[5]:GetText()),'Unknown')
+    local sort=f.headerButtons[5].scripts.OnClick
+    sort()
+    eq(f.data[1].entry,gain);eq(f.data[2].entry,even);eq(f.data[3].entry,loss);eq(f.data[4].entry,missing)
+    eq(f.rows[1].cells[5]:GetText(),A.MoneyText(550,'profit'))
+    eq(f.rows[2].cells[5]:GetText(),A.MoneyText(0,'profit'))
+    eq(f.rows[3].cells[5]:GetText(),A.MoneyText(-200,'profit'))
+    eq(f.rows[1].cells[6]:GetText(),date('%m/%d %H:%M',gain.at))
+    sort()
+    eq(f.data[1].entry,loss);eq(f.data[3].entry,gain);eq(f.data[4].entry,missing)
+    check(A.SetLedgerCost(missing,11000));drain()
+    eq(f.data[1].entry,missing);eq(f.rows[1].cells[5]:GetText(),A.MoneyText(-1000,'profit'))
+    eq(#T.calls(),0)
+end)
 local function chart(f)return f.panels.SaleHistory.salesChart end
 local function weekAt(week,i)return math.min(week.to,week.buckets[i].at)end
 
@@ -240,3 +264,77 @@ test('daily bar hover shows exact profit and explains incomplete costs',function
 end)
 
 M.scope=primary;A.CloseActionMenu()
+
+test('History tab shows the newest 50 purchases and sales as individual rows without auction queries',function()
+    reset();A.ahOpen=false;A.WindowState('auction').detached=true
+    local stamp=time()
+    for i=1,60 do
+        sale(1000+i,stamp-61+i)
+        A.AddLedger({kind='Posting',at=stamp,cash=-10})
+    end
+    local paid=A.AddLedger({kind='Purchase',key=T.key(101),name='Potion',quantity=5,cash=-750,at=stamp})
+    local settled=sale(900,stamp)
+    sale(10,stamp-5000)
+    A.AddLedger({kind='Cancellation',cash=-1});A.AddLedger({kind='Craft output',quantity=10})
+    A.SaveViewChoice('accountingDays',1);A.FeatureState().filters.ledgerType='listing'
+    A.FeatureState().sorts.RecentTrades={field='price',descending=false}
+    A.OpenSuite('Settings');local f=A.suite;local priorJob=A.accountJob;f.tabs.RecentTrades.scripts.OnClick()
+    eq(f.tab,'RecentTrades');eq(#f.data,50);eq(f.data[1].entry,settled);eq(f.data[2].entry,paid)
+    eq(f.data[1].price,455);eq(f.data[1].total,900);eq(f.data[2].price,150);eq(f.data[2].total,750)
+    eq(T.plain(f.rows[1].cells[5]:GetText()),'Sold');eq(T.plain(f.rows[2].cells[5]:GetText()),'Bought')
+    eq(T.plain(f.rows[1].cells[4]:GetText()),T.plain(A.Money(900)))
+    eq(f.data[50].total,1013);check(not f.itemPane:IsShown());check(f.headers[6]:IsShown())
+    for i=1,6 do check(not f.headerButtons[i]:IsShown()) end
+    eq(f.tableColumns,f.tradeColumns);check(f.tableColumns[6][1]>800);check(not f.tradeFilter and not f.tradeTotals)
+    eq(A.accountJob,priorJob,'History started an unrelated accounting report')
+    local list=f.data;A.RefreshSuite();eq(f.data,list)
+    f.tablePanel.scripts.OnMouseWheel(f.tablePanel,-50);eq(f.rows[f.visibleRows].data,f.data[50])
+    check(f.refreshList.enabled);check(A.RefreshCurrentList());eq(f.offset,0)
+    local new=A.AddLedger({kind='Sale',name='Mystery',quantity=3,at=stamp})
+    A.RefreshSuite();eq(f.data[1].entry,new);eq(f.data[1].total,nil);eq(#f.data,50)
+    f.rows[1].scripts.OnClick(f.rows[1]);check(not f.itemView or not f.itemView:IsShown())
+    f.rows[2].scripts.OnClick(f.rows[2]);eq(f.selected,nil);check(not f.itemPane:IsShown())
+    check(not f.itemView or not f.itemView:IsShown())
+    eq(f.tab,'RecentTrades');A.OpenSuite('Shopping');check(f.itemPane:IsShown());check(not f.headers[6]:IsShown())
+    eq(#T.calls(),0)
+end)
+
+test('History merges the same character across realm labels and separates repeated item receipts',function()
+    reset()
+    local scope='1/New Realm/Alliance/Player-123-00AB'
+    local function change(value) M.scope=value;A.InitFeatures();A.Profession:State() end
+    change('1/Old Realm/Alliance/Player-123-00AB');local old=sale(300)
+    change('1/New Realm/Alliance/Player-123-00FF');sale(999)
+    change(scope);sale(100,time()-91*86400)
+    local purchase=A.AddLedger({kind='Purchase',name='Potion',quantity=4,unitCost=25})
+    local rows=A.RecentTradeRows();eq(#rows,2)
+    local got={};for _,row in ipairs(rows) do got[row.entry]=row.total end
+    eq(got[old],300);eq(got[purchase],100)
+    A.FeatureState().ledger={};rows=A.RecentTradeRows();eq(#rows,1);eq(rows[1].entry,old)
+    change(primary)
+end)
+
+test('History shares one 50-transaction limit across purchases and sales when new or backdated receipts arrive',function()
+    reset();local stamp=time()
+    local trades={}
+    for i=1,52 do
+        local at=stamp-60+i
+        if i%2==1 then trades[i]=sale(100+i,at)
+        else trades[i]=A.AddLedger({kind='Purchase',key=T.key(101),name='Potion',quantity=5,cash=-i,at=at}) end
+    end
+    local rows=A.RecentTradeRows();eq(#rows,50);eq(A.RecentTradeRows(),rows)
+    for i,row in ipairs(rows) do eq(row.entry,trades[53-i]) end
+    sale(50,stamp-500)
+    local latest=sale(800,stamp);local tie=sale(600,stamp)
+    rows=A.RecentTradeRows();eq(#rows,50);eq(rows[1].entry,tie);eq(rows[2].entry,latest);eq(rows[50].entry,trades[5])
+end)
+
+test('History keeps missing amounts distinct from zero on individual receipts',function()
+    reset();local stamp=time()
+    local unknown=A.AddLedger({kind='Sale',key=T.key(101),quantity=2,at=stamp})
+    local zero=sale(0,stamp);local paid=A.AddLedger({kind='Purchase',key=T.key(101),quantity=3,unitCost=7,at=stamp})
+    A.OpenSuite('RecentTrades');local rows=A.suite.data
+    eq(#rows,3);eq(rows[1].entry,paid);eq(rows[1].total,21);eq(rows[1].price,7)
+    eq(rows[2].entry,zero);eq(rows[2].total,0)
+    eq(rows[3].entry,unknown);eq(rows[3].total,nil);eq(rows[3].price,nil)
+end)

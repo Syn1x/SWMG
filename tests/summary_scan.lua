@@ -43,7 +43,9 @@ test('newer summary scans show local possibilities while preserving previous det
     F.start({row(101,6000,3)},'summary');local summary=A.snapshot.archiveID
     check(summary~=id);eq(A.db.scans[M.scope].archiveID,summary)
     local requests=#T.calls();check(A.UseLatestDEScan());drain()
-    eq(A.snapshot.archiveID,summary);check(A.snapshot.preview);eq(#A.rows,0);check(not A.prices[10940])
+    eq(A.snapshot.archiveID,summary);check(A.snapshot.preview);eq(#A.rows,0)
+    local dust=A.prices[10940];eq(dust.price,1000);check(dust.savedFallback)
+    eq(dust.at,before.meta.completedAt);eq(dust.quantity,nil)
     eq(#T.calls(),requests);eq(A.InitScanArchive().scans[1],before);eq(#A.ScanLog(),2)
     check(A.LoadScan());drain();eq(A.snapshot.archiveID,summary);eq(A.marketSnapshot[1].browsePrice,6000)
 end)

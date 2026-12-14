@@ -1,28 +1,45 @@
-local _, A = ...
+local addonName, A = ...
 -- Shared action wording; callbacks and transaction approvals stay with each view.
 A.ActionText = {
     search="Search", checkPrices="Check prices", listings="View listings",
     history="Price history", importProfession="Import profession", recalculate="Recalculate",
-    buyNow="Buy now", buyNext="Buy next", approveBuy="Approve & buy",
+    buyNow="Buy now", buyNext="Buy next",
 }
-function A.MaterialBuyText(plan, showQuantity)
-    if plan and plan.priceReview then return A.ActionText.approveBuy end
-    local text=plan and (plan.spent or 0)>0 and A.ActionText.buyNext or A.ActionText.buyNow
+-- Return the caption, whether the checked order can proceed, and any funding
+-- warning together so a disabled button and its explanation stay in sync.
+function A.MaterialBuyText(plan, showQuantity, busy)
+    local review=plan and plan.priceReview and not A.CraftReviewReady(plan)
+    if review and busy then return "Checking prices...",false end
+    if review and plan.prepared then return "Quote expired",false end
+    local ready=false
+    if plan and plan==A.craftMaterialOrder and not plan.checking and (plan.ready or plan.goldRequired) then
+        local cost,missing=A.CraftMaterialTotals(plan)
+        local available=GetMoney()
+        cost=plan.goldRequired or cost
+        if missing==0 and cost>available then
+            return "Not enough gold",false,A.MaterialGoldMessage(cost,available)
+        end
+        if plan.goldRequired then return "Recheck prices",false,"Gold available. Check prices again before buying." end
+        ready=missing==0 and cost>0
+    end
+    if review then return "No quote",false end
+    local text=plan and not plan.priceReview and (plan.spent or 0)>0 and A.ActionText.buyNext or A.ActionText.buyNow
     local prepared=showQuantity and plan and plan.prepared
     if prepared then
         local quantity=prepared.row and prepared.row.quantity or prepared.quote and prepared.quote.quantity
         if quantity then text=text.." ("..quantity..")" end
     end
-    return text
+    return text,ready
 end
 local surface = .08
 local locale = GetLocale and GetLocale()
 -- Use the client's localized typeface where the Latin font lacks glyphs.
 local localizedFont = {koKR=true, zhCN=true, zhTW=true, ruRU=true}
-local fontPath = localizedFont[locale] and STANDARD_TEXT_FONT or "Fonts\\ARIALN.TTF"
+local fontPath = localizedFont[locale] and STANDARD_TEXT_FONT
+    or ("Interface\\AddOns\\" .. addonName .. "\\Fonts\\BarlowSemiCondensed-SemiBold.ttf")
 local textRoles = {
-    title={16,.93,.87,.73}, heading={13,.83,.78,.66},
-    muted={13,.74,.77,.79}, number={13,.91,.92,.92},
+    title={.93,.87,.73}, heading={.83,.78,.66},
+    muted={.74,.77,.79}, number={.91,.92,.92},
 }
 -- Item names use rarity colors. These roles describe values and supporting text.
 local valueColors = {
@@ -57,12 +74,80 @@ end
 function A.WarningText(text, count)
     return A.ValueText(text, count and count == 0 and "muted" or "warning", true)
 end
+-- Font roles only affect color. Text, width and row reuse must never change
+-- the selected size, including when a page is created after an option change.
+local styledFonts = setmetatable({}, {__mode="k"})
+local fontSize = 13
+function A.ApplyFontSize()
+    local size = A.Option("fontSize")
+    if size == fontSize then return end
+    fontSize = size
+    for font in pairs(styledFonts) do font:SetFont(fontPath, size, "") end
+    A.GoldSession:LayoutFonts()
+    if A.LootRolls and A.LootRolls.frame then A.LootRolls:Render() end
+    A.MageRequests:LayoutFonts()
+end
+
+-- Lists keep a fixed pitch as names change. The smallest item row is 25px,
+-- enough for the largest selectable font (18px) plus vertical padding.
+function A.ItemListSize(step,space)
+    return math.min(80,math.max(1,math.floor(space/step))),step
+end
+function A.SingleLineItemCell(font)
+    font:SetWordWrap(false)
+    font:SetMaxLines(1)
+    font:SetJustifyV("MIDDLE")
+end
+
+-- Lightweight rows without a standard item tooltip, such as enchant names.
+function A.SingleLineRowName(row)
+    A.SingleLineItemCell(row.name)
+    row:EnableMouse(true)
+    row:SetScript("OnEnter",function(self)
+        if GameTooltip and self.name:IsTruncated() then
+            GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+            GameTooltip:SetText(self.name:GetText())
+            GameTooltip:Show()
+        end
+    end)
+    row:SetScript("OnLeave",function(self)
+        if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+end
+
+-- Borrow only the blank space before an adjacent right-aligned value.
+-- Keep the full label (including links and color codes) on the FontString.
+-- WoW can ellipsize the remainder, and the row tooltip shows the full item.
+function A.FitItemName(name,amount,base)
+    local text=amount:GetText()
+    local width=amount:GetWidth()
+    local room=0
+    if name.faAmount==text and name.faAmountSize==fontSize and name.faAmountWidth==width then
+        room=name.faNameRoom
+    else
+        local used=amount.GetUnboundedStringWidth and amount:GetUnboundedStringWidth() or amount:GetStringWidth()
+        if used and used>0 then room=math.max(0,math.floor(width-used)-2) end
+        name.faAmount,name.faAmountSize,name.faAmountWidth,name.faNameRoom=text,fontSize,width,room
+    end
+    if name:GetWidth()~=base+room then name:SetWidth(base+room) end
+end
+-- Very long prices and statuses must remain readable even at maximum size.
+-- The item itself already has the full name in its normal tooltip.
+function A.AddItemOverflow(tooltip,cells,headers)
+    for i=2,#cells do
+        local cell=cells[i]
+        if cell:IsShown() and cell:IsTruncated() then
+            tooltip:AddDoubleLine(headers[i]:GetText(),cell:GetText(),.8,.8,.8,1,1,1)
+        end
+    end
+end
+
 local function styleFont(frame)
     local role=textRoles[frame.faTextRole]
-    local size=math.max(12,(frame.faFontSize or (role and role[1]) or 14)-1)
-    frame:SetFont(fontPath,size,"")
+    styledFonts[frame] = true
+    frame:SetFont(fontPath, fontSize, "")
     frame:SetShadowOffset(0,0)
-    if role then frame:SetTextColor(role[2],role[3],role[4])
+    if role then frame:SetTextColor(role[1],role[2],role[3])
     else frame:SetTextColor(.93,.93,.93) end
     if frame.faTextAlign then frame:SetJustifyH(frame.faTextAlign) end
 end
@@ -84,21 +169,51 @@ local function controlFace(frame,fillShade)
     fill:SetPoint("TOPLEFT",frame,"TOPLEFT",1,-1);fill:SetPoint("BOTTOMRIGHT",frame,"BOTTOMRIGHT",-1,1)
     fill:SetColorTexture(fillShade,fillShade,fillShade,1)
 end
+local function buttonOverlay(button,layer,opacity)
+    local texture=button:CreateTexture(nil,layer)
+    texture:SetAllPoints(button)
+    texture:SetColorTexture(1,1,1,opacity)
+    return texture
+end
 local function enableLabel(button) button:GetFontString():SetTextColor(.93,.93,.93) end
 local function disableLabel(button) button:GetFontString():SetTextColor(.50,.50,.50) end
-function A.CreateActionButton(parent)
-    local button=CreateFrame("Button",nil,parent)
+function A.CreateActionButton(parent,template)
+    local button=CreateFrame("Button",nil,parent,template)
     controlFace(button,.085)
     local label=button:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
     label:SetPoint("LEFT",button,"LEFT",3,0);label:SetPoint("RIGHT",button,"RIGHT",-3,0)
     label:SetJustifyH("CENTER");label:SetJustifyV("MIDDLE");label:SetWordWrap(false)
-    label.faFontSize=13;styleFont(label);button:SetFontString(label)
-    local hover=button:CreateTexture(nil,"HIGHLIGHT")
-    hover:SetAllPoints(button);hover:SetColorTexture(1,1,1,.08);button:SetHighlightTexture(hover,"BLEND")
-    local pressed=button:CreateTexture(nil,"ARTWORK")
-    pressed:SetAllPoints(button);pressed:SetColorTexture(.35,.60,.52,.20);button:SetPushedTexture(pressed)
+    styleFont(label);button:SetFontString(label)
+    button:SetHighlightTexture(buttonOverlay(button,"HIGHLIGHT",.08),"BLEND")
+    button:SetPushedTexture(buttonOverlay(button,"ARTWORK",.12))
+    button:SetDisabledTexture(buttonOverlay(button,"ARTWORK",.04))
     button:SetScript("OnEnable",enableLabel);button:SetScript("OnDisable",disableLabel)
     return button
+end
+function A.CreateCheckbox(parent, caption, width)
+    local box = CreateFrame("CheckButton", nil, parent)
+    box:SetSize(width, 20)
+    local edge = box:CreateTexture(nil, "BACKGROUND")
+    edge:SetSize(15, 15)
+    edge:SetPoint("LEFT")
+    edge:SetColorTexture(.48, .49, .5, 1)
+    local fill = box:CreateTexture(nil, "BORDER")
+    fill:SetPoint("TOPLEFT", edge, "TOPLEFT", 1, -1)
+    fill:SetPoint("BOTTOMRIGHT", edge, "BOTTOMRIGHT", -1, 1)
+    fill:SetColorTexture(.075, .075, .075, 1)
+    local mark = box:CreateTexture(nil, "ARTWORK")
+    mark:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    box:SetCheckedTexture(mark)
+    mark:ClearAllPoints()
+    mark:SetAllPoints(edge)
+    local captionText = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    A.TextRole(captionText, "value")
+    captionText:SetPoint("LEFT", edge, "RIGHT", 6, 0)
+    captionText:SetPoint("RIGHT", box, "RIGHT", 0, 0)
+    captionText:SetJustifyH("LEFT");captionText:SetWordWrap(false)
+    captionText:SetText(caption)
+    box.caption=captionText
+    return box
 end
 function A.CreateTextField(parent)
     local field=CreateFrame("EditBox",nil,parent,"InputBoxScriptTemplate")
@@ -201,7 +316,7 @@ function A.ToggleActionMenu(owner,anchor,items,name)
             row:SetSize(224,25)
             local text=row:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
             text:SetPoint("LEFT",8,0);text:SetPoint("RIGHT",-8,0);text:SetJustifyH("LEFT");text:SetWordWrap(false)
-            row:SetFontString(text);A.Style(text,"Font")
+            row:SetFontString(text);styleFont(text)
             row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight","ADD")
             A.HelpTip(row,function()return row.entry and row.entry.text or "" end,function()
                 return row.entry and row.entry.selected and "Current selection" or "Choose this option"
@@ -225,7 +340,7 @@ end
 function A.MarkDropdown(button,above)
     if button.faDropdown then return button end
     local arrow=button:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-    A.Style(arrow,"Font");arrow:SetPoint("RIGHT",-7,0);arrow:SetSize(10,16);arrow:SetText("v");arrow:SetTextColor(.74,.77,.79)
+    A.Style(arrow,"Font");arrow:SetPoint("RIGHT",-7,0);arrow:SetSize(10,20);arrow:SetText("v");arrow:SetTextColor(.74,.77,.79)
     button.faDropdown,button.faMenuAbove=arrow,above
     local text=button:GetFontString();text:ClearAllPoints();text:SetPoint("LEFT",8,0);text:SetPoint("RIGHT",-22,0)
     text:SetWordWrap(false)
@@ -288,7 +403,7 @@ function A.LayoutAuctionTab()
     tab:SetPoint("BOTTOMRIGHT", AuctionHouseFrame, "BOTTOMRIGHT", -20, -28)
     if native then tab:SetHeight(native:GetHeight()) end
 end
-local function rainbow(hue)
+function A.RainbowColor(hue)
     local h = (hue % 1) * 6
     local sector, blend = math.floor(h), h % 1
     if sector == 0 then return 1, blend, 0
@@ -298,31 +413,70 @@ local function rainbow(hue)
     elseif sector == 4 then return blend, 0, 1
     else return 1, 0, 1 - blend end
 end
+function A.GlowPhase()
+    return (GetTime() * A.Option("glowSpeed") / 8) % 1
+end
+function A.SatinColor(hue)
+    local r, g, b = A.RainbowColor(hue)
+    return .16 + .58 * r, .16 + .58 * g, .16 + .58 * b
+end
+local WAVE_STEPS = 96
+local function textChannel(value, peak)
+    return math.floor((.20 + .80 * value) * peak + .5)
+end
+function A.UpdateWaveText(font, text, suffix, phase, brightness)
+    local wave = font.faTextWave
+    if not wave or wave.text ~= text or wave.suffix ~= suffix or wave.brightness ~= brightness then
+        wave = {text = text, suffix = suffix, brightness = brightness, glyphs = {}, frames = {}}
+        -- A color escape must never split a UTF-8 glyph such as the heading separator.
+        for glyph in text:gmatch("[^\128-\191][\128-\191]*") do
+            table.insert(wave.glyphs, glyph)
+        end
+        font.faTextWave = wave
+    end
+    local step = math.floor(phase * WAVE_STEPS)
+    if not wave.frames[step] then
+        local letters = {}
+        local peak = (.60 + .38 * brightness) * 255
+        for i, glyph in ipairs(wave.glyphs) do
+            local r, g, b = A.RainbowColor((i - 1) / #wave.glyphs - step / WAVE_STEPS)
+            -- Lift deep blue toward azure so small letters stay readable.
+            g = g + .34 * b * (1 - g)
+            letters[i] = string.format("|cff%02x%02x%02x%s|r", textChannel(r, peak),
+                textChannel(g, peak), textChannel(b, peak), glyph)
+        end
+        wave.frames[step] = table.concat(letters) .. suffix
+    end
+    A.UpdateText(font, wave.frames[step])
+end
 local function paintSectionGlow(glow)
-    local clock = GetTime() * A.Option("glowSpeed")
     local brightness = A.Option("glowBrightness")
-    local phase = (clock / 8) % 1
+    local phase = A.GlowPhase()
     for i = 1, glow.count or 0 do
         local segment = glow.segments[i]
-        local r, g, b = rainbow(segment.position - phase)
-        -- Satin color: a muted base and normal alpha blending prevent the
-        -- neon/white bloom caused by additive layers at segment joins.
-        r, g, b = .16 + .58 * r, .16 + .58 * g, .16 + .58 * b
+        local r, g, b = A.SatinColor(segment.position - phase)
         segment.halo:SetVertexColor(r, g, b, .025 * brightness)
         segment.soft:SetVertexColor(r, g, b, .07 * brightness)
         segment.core:SetVertexColor(r, g, b, .68 * brightness)
+    end
+    if glow.closed then
+        local prompt = glow.owner
+        A.UpdateWaveText(prompt.title, prompt.headingText, prompt.headingSuffix, phase, brightness)
     end
 end
 local function layoutSectionGlow(glow)
     local tab = glow.owner
     if not tab then return end
-    local width, height = math.max(1, tab:GetWidth() - 6), math.max(1, tab:GetHeight() - 6)
+    local inset = glow.inset
+    local width, height = math.max(1, tab:GetWidth() - 2*inset), math.max(1, tab:GetHeight() - 2*inset)
     if glow.width == width and glow.height == height then return end
     glow.width, glow.height = width, height
-    local pathLength, offset, count = width + 2 * height, 0, 0
+    local pathLength, offset, count = (glow.closed and 2 or 1) * width + 2 * height, 0, 0
+    local step = glow.closed and math.max(3,pathLength/96) or 3
+    local thicknessScale = glow.closed and 1.5 or 1
     local function edge(x1, y1, x2, y2, length)
         -- Short, joined segments keep the rainbow smooth at every corner.
-        local pieces = math.max(1, math.ceil(length / 3))
+        local pieces = math.max(1, math.ceil(length / step))
         for i = 1, pieces do
             count = count + 1
             local segment = glow.segments[count]
@@ -330,7 +484,7 @@ local function layoutSectionGlow(glow)
                 segment = {}
                 for layer, thickness in pairs({halo = 4, soft = 2, core = 1.1}) do
                     local line = glow:CreateLine(nil, "OVERLAY", nil, layer == "core" and 2 or layer == "soft" and 1 or 0)
-                    line:SetTexture("Interface\\Buttons\\WHITE8X8"); line:SetThickness(thickness)
+                    line:SetTexture("Interface\\Buttons\\WHITE8X8"); line:SetThickness(thickness * thicknessScale)
                     if line.SetBlendMode then line:SetBlendMode("BLEND") end
                     segment[layer] = line
                 end
@@ -346,24 +500,22 @@ local function layoutSectionGlow(glow)
         end
         offset = offset + length
     end
-    -- A continuous open-bottom outline: up the left, across the top, down the right.
+    -- Tabs leave the bottom open. A notification continues around to its starting corner.
     edge(0, 0, 0, height, height)
     edge(0, height, width, height, width)
     edge(width, height, width, 0, height)
+    if glow.closed then edge(width, 0, 0, 0, width) end
     for i = #glow.segments, count + 1, -1 do
         local segment = glow.segments[i]
         segment.halo:Hide(); segment.soft:Hide(); segment.core:Hide()
     end
     glow.count = count
 end
-local function showSectionGlow(tab)
-    local glow = A.sectionGlow
+local function showGlow(owner,glow,closed)
     if not glow then
-        -- One reusable, click-through border follows the selection. A hidden
-        -- parent stops OnUpdate automatically; nothing animates with the AH shut.
-        glow = CreateFrame("Frame", nil, tab)
-        A.sectionGlow = glow
+        glow = CreateFrame("Frame", nil, owner)
         glow.segments, glow.elapsed = {}, 0
+        glow.closed, glow.inset = closed, closed and 1 or 3
         glow:EnableMouse(false)
         glow:SetScript("OnUpdate", function(self, elapsed)
             self.elapsed = self.elapsed + elapsed
@@ -373,15 +525,26 @@ local function showSectionGlow(tab)
         end)
         glow:SetScript("OnSizeChanged", layoutSectionGlow)
     end
-    if glow.owner ~= tab then
-        glow.owner = tab
-        glow:SetParent(tab); glow:ClearAllPoints()
-        glow:SetPoint("TOPLEFT", tab, "TOPLEFT", 3, -3)
-        glow:SetPoint("BOTTOMRIGHT", tab, "BOTTOMRIGHT", -3, 3)
+    local changedOwner = glow.owner ~= owner
+    if changedOwner then
+        glow.owner = owner
+        local inset=glow.inset
+        glow:SetParent(owner); glow:ClearAllPoints()
+        glow:SetPoint("TOPLEFT", owner, "TOPLEFT", inset, -inset)
+        glow:SetPoint("BOTTOMRIGHT", owner, "BOTTOMRIGHT", -inset, inset)
         layoutSectionGlow(glow)
-        paintSectionGlow(glow)
     end
+    if changedOwner or closed then paintSectionGlow(glow) end
     if not glow:IsShown() then glow:Show() end
+    return glow
+end
+function A.RefreshPromptGlow(frame)
+    if A.Option("glow") then
+        frame.promptGlow=showGlow(frame,frame.promptGlow,true)
+    else
+        if frame.promptGlow then frame.promptGlow:Hide() end
+        A.UpdateText(frame.title, frame.headingText .. frame.headingSuffix)
+    end
 end
 function A.CreateSectionTab(parent, text, x, callback, width)
     local tab = CreateFrame("Button", nil, parent)
@@ -393,14 +556,14 @@ function A.CreateSectionTab(parent, text, x, callback, width)
     caption:SetAllPoints(tab); tab:SetFontString(caption); tab:SetText(text)
     tab:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     tab:SetScript("OnClick", callback)
-    caption.faFontSize=13;caption:SetWordWrap(false)
-    A.Style(tab:GetFontString(), "Font")
+    caption:SetWordWrap(false)
+    styleFont(caption)
     return tab
 end
 function A.SelectSectionTab(tab, selected, enabled)
     tab:SetEnabled(enabled)
     tab.selection:SetShown(selected and not A.Option("glow"))
-    if selected and A.Option("glow") then showSectionGlow(tab)
+    if selected and A.Option("glow") then A.sectionGlow=showGlow(tab,A.sectionGlow,false)
     elseif A.sectionGlow and A.sectionGlow.owner == tab then
         A.sectionGlow:Hide(); A.sectionGlow.owner = nil
     end
@@ -410,23 +573,22 @@ local function paintProgress(bar)
     local value=math.max(0,math.min(1,bar.faProgressValue or 0))
     local width,height=math.max(1,bar:GetWidth()),math.max(1,bar:GetHeight())
     local animated=A.Option("glow")
-    local phase=animated and (GetTime()*A.Option("glowSpeed")/8)%1 or 0
+    local phase=animated and A.GlowPhase() or 0
     local alpha=.60*A.Option("glowBrightness")
-    local layout=bar.faPaintValue~=value or bar.faPaintWidth~=width or bar.faPaintHeight~=height
+    local resized=bar.faPaintWidth~=width or bar.faPaintHeight~=height
     for i,segment in ipairs(bar.faSegments)do
         local start=(i-1)/#bar.faSegments
         local finish=math.min(value,i/#bar.faSegments)
         if finish>start then
-            if layout then
+            if resized or segment.finish~=finish then
+                segment.finish=finish
                 segment.texture:ClearAllPoints()
                 segment.texture:SetPoint("TOPLEFT",bar,"TOPLEFT",start*width,0)
                 segment.texture:SetSize((finish-start)*width,height)
                 segment.texture:Show()
             end
-            local r,g,b=rainbow(start-phase)
-            local rr,gg,bb=rainbow(finish-phase)
-            r,g,b=.16+.58*r,.16+.58*g,.16+.58*b
-            rr,gg,bb=.16+.58*rr,.16+.58*gg,.16+.58*bb
+            local r,g,b=A.SatinColor(start-phase)
+            local rr,gg,bb=A.SatinColor(finish-phase)
             if not animated then r,g,b,rr,gg,bb=.2,.65,.55,.2,.65,.55 end
             if segment.left then
                 local left,right=segment.left,segment.right
@@ -436,9 +598,9 @@ local function paintProgress(bar)
             elseif segment.texture.SetGradientAlpha then
                 segment.texture:SetGradientAlpha("HORIZONTAL",r,g,b,alpha,rr,gg,bb,alpha)
             else segment.texture:SetColorTexture(r,g,b,alpha) end
-        elseif layout then segment.texture:Hide() end
+        elseif segment.finish then segment.finish=nil;segment.texture:Hide() end
     end
-    bar.faPaintValue,bar.faPaintWidth,bar.faPaintHeight=value,width,height
+    bar.faPaintWidth,bar.faPaintHeight=width,height
     bar.faPaintAnimated,bar.faPaintAlpha=animated,alpha
 end
 function A.SetProgressValue(bar,value)
@@ -450,12 +612,7 @@ function A.SetProgressValue(bar,value)
     bar:SetValue(value)
     paintProgress(bar)
 end
-function A.CreateProgress(parent, x, y, width)
-    local bar = CreateFrame("StatusBar", nil, parent)
-    bar:SetPoint("TOPLEFT", x, y); bar:SetSize(width, 16)
-    bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-    bar:SetMinMaxValues(0, 1); bar:SetValue(0); bar:SetStatusBarColor(1,1,1,0)
-    local bg = bar:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(bar); bg:SetColorTexture(.06, .06, .06, .9)
+local function attachWave(bar, readValue)
     -- Fixed reusable gradients: no textures or color objects are allocated
     -- during animation, and only the filled portion is painted.
     bar.faSegments={}
@@ -468,19 +625,49 @@ function A.CreateProgress(parent, x, y, width)
         if CreateColor and texture.SetGradient then segment.left,segment.right=CreateColor(1,1,1),CreateColor(1,1,1) end
         bar.faSegments[i]=segment
     end
-    bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    bar.text:SetAllPoints(bar); bar.text:SetWordWrap(false)
-    bar.text:SetJustifyH("CENTER");bar.text:SetJustifyV("MIDDLE")
-    bar.text.faFontSize=12;A.Style(bar.text, "Font")
-    bar.text:SetShadowColor(0,0,0,.9);bar.text:SetShadowOffset(1,-1)
     bar:SetScript("OnSizeChanged",paintProgress)
     bar:SetScript("OnShow",paintProgress)
     bar:SetScript("OnUpdate",function(self,elapsed)
-        if not A.Option("glow") or not A.FrameVisible(self) then return end
+        local glow=A.Option("glow")
+        if not A.FrameVisible(self) then return end
+        -- Repaint once when animation is switched off on an open window.
+        if not glow and not readValue and self.faPaintAnimated==false then return end
         self.faElapsed=(self.faElapsed or 0)+elapsed
         if self.faElapsed<.05 then return end
-        self.faElapsed=self.faElapsed%.05;paintProgress(self)
+        self.faElapsed=self.faElapsed%.05
+        if readValue then
+            local value=readValue()
+            if value~=self.faProgressValue or not glow then
+                A.SetProgressValue(self,value)
+                return
+            end
+        end
+        paintProgress(self)
     end)
+end
+
+function A.CreateWaveLine(parent)
+    local line=CreateFrame("Frame",nil,parent)
+    line:EnableMouse(false)
+    line:SetPoint("TOPLEFT");line:SetPoint("TOPRIGHT");line:SetHeight(1)
+    line.faProgressValue=1
+    attachWave(line)
+    paintProgress(line)
+    return line
+end
+
+function A.CreateProgress(parent, x, y, width, readValue)
+    local bar = CreateFrame("StatusBar", nil, parent)
+    bar:SetPoint("TOPLEFT", x, y); bar:SetSize(width, 18)
+    bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    bar:SetMinMaxValues(0, 1); bar:SetValue(0); bar:SetStatusBarColor(1,1,1,0)
+    local bg = bar:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(bar); bg:SetColorTexture(.06, .06, .06, .9)
+    attachWave(bar,readValue)
+    bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    bar.text:SetAllPoints(bar); bar.text:SetWordWrap(false)
+    bar.text:SetJustifyH("CENTER");bar.text:SetJustifyV("MIDDLE")
+    A.Style(bar.text, "Font")
+    bar.text:SetShadowColor(0,0,0,.9);bar.text:SetShadowOffset(1,-1)
     A.SetProgressValue(bar,0)
     return bar
 end
@@ -546,6 +733,23 @@ function A.NativeBuy()
     if AuctionHouseFrame and AuctionHouseFrameDisplayMode then
         AuctionHouseFrame:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
     end
+end
+function A.FillAuctionSearch(row)
+    if not A.Market:Ready() then return end
+    local frame=AuctionHouseFrame
+    local bar=frame and frame.SearchBar
+    local box=bar and bar.SearchBox
+    if not box or not AuctionHouseFrameDisplayMode then
+        A.Market:Status("The auction house search field is unavailable.");return
+    end
+    local name=A.ResolveName(row.key,row.link,row.name)
+    if not name then A.Market:Status("Item name is loading. Alt-click again in a moment.");return end
+    -- Showing the native Buy tab can reset its search box. Fill it afterwards.
+    if frame.displayMode~=AuctionHouseFrameDisplayMode.Buy then A.NativeBuy() end
+    name=name:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    if bar.SetSearchText then bar:SetSearchText(name) else box:SetText(name) end
+    A.FocusFloatingWindow(nil)
+    box:SetFocus()
 end
 function A.ActivateSuite()
     if A.activatingSuite then return false end

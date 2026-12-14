@@ -10,15 +10,29 @@ local function point(row, record)
         price = row.checked and row.price or (not row.checked and row.browsePrice or nil),
         quantity = row.quantity, basis = row.checked and "unit" or "starting",
         source = row.dailyLastLive and "Live query" or row.bulk and "Bulk snapshot" or (row.checked and "Detailed scan" or "Catalogue"),
-        scanID = record.id, ownerScope = record.ownerScope, complete = complete, fullMarket = full, status = record.meta.status, method = record.meta.method, interface = record.interface}
+        scanID = row.dailyLastRecordID or record.id, recordAt = row.dailyLastRecordAt or record.meta.completedAt or record.meta.startedAt,
+        live = row.dailyLastLive, ownerScope = record.ownerScope, complete = complete, fullMarket = full,
+        status = record.meta.status, method = record.meta.method, interface = record.interface}
+end
+-- A newly created daily record can sit after an individual scan in archive
+-- order. Resolve ties using the original observation, not the rollup's new ID.
+local function asRecent(p, old)
+    if not old or p.at ~= old.at then return not old or p.at > old.at end
+    if not p.scanID then return true end
+    if not old.scanID then return false end
+    if (p.live == true) ~= (old.live == true) then return p.live == true end
+    local a, b = p.recordAt or p.at, old.recordAt or old.at
+    if a ~= b then return a > b end
+    if p.ownerScope ~= old.ownerScope then return (p.ownerScope or "") >= (old.ownerScope or "") end
+    return p.scanID >= old.scanID
 end
 local function accumulate(h, p, record)
-    if not h.last or p.at >= h.last.at then h.last,h.lastRecord = p,record end
+    if asRecent(p, h.last) then h.last,h.lastRecord = p,record end
     local basis = p.basis or "unit"
     if basis == "unit" then
-        if not h.latestUnit or p.at >= h.latestUnit.at then h.latestUnit = p end
+        if asRecent(p, h.latestUnit) then h.latestUnit = p end
         local recent = h.recent; local index = #recent + 1
-        while index > 1 and recent[index - 1].at > p.at do index = index - 1 end
+        while index > 1 and not asRecent(p, recent[index - 1]) do index = index - 1 end
         if #recent < 6 or index > 1 then
             table.insert(recent, index, p); if #recent > 6 then table.remove(recent, 1) end
         end
@@ -26,20 +40,57 @@ local function accumulate(h, p, record)
             h.low, h.high = math.min(h.low or p.price, p.price), math.max(h.high or p.price, p.price)
         end
     end
-    if type(p.price) == "number" and p.price > 0 and (not h[basis] or p.at >= h[basis].at) then h[basis] = p end
+    if type(p.price) == "number" and p.price > 0 and asRecent(p, h[basis]) then h[basis] = p end
+end
+local function recordObservation(h,row,record,rowIndex,at,cutoff)
+    local entry={record,rowIndex}
+    if row.checked then
+        -- Reuse this reference's array slots for valuation inputs.
+        -- Recipe quotes never need to decompress historical rows.
+        entry[3]=at
+        if record.meta.daily then
+            entry[4]=row.dailyCompleteCount>0 and row.dailyCompleteSum/row.dailyCompleteCount or false
+            entry[5]=row.dailyStockCount>0
+            entry[6]=row.dailyCompleteCount
+            entry[7]=row.dailyDay
+        else
+            entry[4]=row.price or false
+            entry[5]=record.meta.complete==true and record.meta.fullMarket==true
+            entry[6]=record.meta.complete==false and 0 or 1
+        end
+    end
+    h.points[#h.points + 1]=entry
+    if row.dailyPositiveAt and row.dailyPositiveAt>=cutoff and (row.dailyPositiveAt~=at or row.dailyPositivePrice~=(row.checked and row.price or row.browsePrice)) then
+        local positive=point(row,record);positive.at=row.dailyPositiveAt;positive.price=row.dailyPositivePrice
+        positive.quantity,positive.complete,positive.fullMarket=row.dailyPositiveQuantity,row.dailyPositiveComplete,row.dailyPositiveFull
+        positive.recordAt,positive.scanID,positive.live=row.dailyPositiveRecordAt or positive.at,row.dailyPositiveRecordID or 0,row.dailyPositiveLive
+        accumulate(h,positive,record)
+    end
+    accumulate(h, point(row, record),record)
+    return entry
 end
 local function ensure()
     local archive = A.SharedArchive(); if not archive then return end
     local cache = A.archiveIndex
+    -- A new completed scan on a shared market replaces the merged array. Keep
+    -- the indexed prefix only if every already-read record is still identical.
+    if cache and cache.archive~=archive and cache.db==A.db and cache.scope==A.Market.scope and cache.interface==select(4,GetBuildInfo()) then
+        local last=cache.row>1 and cache.record or cache.record-1
+        local same=last<=#archive.scans
+        for i=1,last do if cache.scans[i]~=archive.scans[i] then same=false;break end end
+        if same then cache.archive,cache.scans,cache.target,cache.focus=archive,archive.scans,nil,nil end
+    end
     if not cache or cache.archive ~= archive or cache.scans ~= archive.scans or cache.expires and cache.expires <= time() then
-        cache = {archive = archive, scans = archive.scans, rows = {}, keys = {}, record = 1, row = 1, indexed = 0, total = 0, done = 0}
+        cache = {archive = archive, scans = archive.scans, rows = {}, keys = {}, searchNames = {}, db=A.db,scope=A.Market.scope,interface=select(4,GetBuildInfo()), record = 1, row = 1, indexed = 0, total = 0, done = 0}
         A.archiveIndex = cache
     end
     if cache.target == nil or cache.revision ~= A.archiveRevision then
+        cache.quotes,cache.materialPoints=nil,nil
         cache.revision, cache.target, cache.total = A.archiveRevision, 0, 0
         for i, record in ipairs(archive.scans) do
             if record.meta.status == "Running" then break end
-            cache.target = i; cache.total = cache.total + A.ArchiveCount(record, "market")
+            cache.target = i
+            if not record.meta.historyRolled then cache.total = cache.total + A.ArchiveCount(record, "market") end
         end
         cache.ready = cache.record > cache.target
     end
@@ -72,7 +123,8 @@ function A.HistoryWork(budget)
                 A.marketEstimateRevision=(A.marketEstimateRevision or 0)+1
             end
         elseif cache.record > cache.target or not record then
-            cache.finishedTarget,cache.ready=cache.target,true
+            cache.finishedTarget,cache.ready,cache.focus,cache.quotes=cache.target,true,nil,nil
+            A.PublishHistoryNames(cache.searchNames)
             A.historyRevision = (A.historyRevision or 0) + 1
             -- Scan/name filters prepared before this index finished must
             -- get one chance to use its recovered labels.
@@ -81,37 +133,32 @@ function A.HistoryWork(budget)
             A.deValuationDirty = true
             return
         else
-        local row = not record.meta.historyRolled and A.ArchiveRow(record, "market", cache.row)
-        if not row then cache.indexed, cache.record, cache.row = cache.record, cache.record + 1, 1
+        -- The latest catalogue worker has already decoded these immutable rows.
+        local market = A.savedMarketIndex
+        local row = not record.meta.historyRolled and
+            ((market and market.source == record and market.rows[cache.row]) or A.ArchiveRow(record, "market", cache.row))
+        if not row then
+            if cache.locator and not record.itemLocator then A.PublishHistoryLocator(record,cache.locator) end
+            cache.locator=nil
+            cache.indexed, cache.record, cache.row = cache.record, cache.record + 1, 1
         else
+            if not record.itemLocator and A.ArchiveCount(record,"market")>8 then
+                cache.locator=A.AppendHistoryLocator(cache.locator,row.key)
+            end
             local at = row.seen or record.meta.completedAt or record.meta.startedAt or 0
             if record.interface == interface and at >= cutoff then
                 local k = A.Key(row.key); local h = cache.rows[k]
                 if not h then h = {key = row.key, name = row.name, points = {}, recent = {}}; cache.rows[k] = h end
                 h.name = A.SavedItemName(row.link,row.name) or h.name
-                local entry={record,cache.row}
-                if row.checked then
-                    -- Reuse this reference's array slots for valuation inputs.
-                    -- Recipe quotes never need to decompress historical rows.
-                    entry[3]=at
-                    if record.meta.daily then
-                        entry[4]=row.dailyCompleteCount>0 and row.dailyCompleteSum/row.dailyCompleteCount or false
-                        entry[5]=row.dailyStockCount>0
-                        entry[6]=row.dailyCompleteCount
-                        entry[7]=row.dailyDay
-                    else
-                        entry[4]=row.price or false
-                        entry[5]=record.meta.complete==true and record.meta.fullMarket==true
-                        entry[6]=record.meta.complete==false and 0 or 1
-                    end
+                recordObservation(h,row,record,cache.row,at,cutoff)
+                local label=h.name or false
+                if cache.searchNames[k]~=label then
+                    cache.searchNames[k]=label
+                    local shopping=A.Market
+                    local search=shopping.view=="savedCatalogue" and (shopping.savedBrowse or shopping.savedBrowseDeferred)
+                    if search then A.DiscoverShoppingHistory(search,k,row,h.name) end
                 end
-                h.points[#h.points + 1]=entry
-                if row.dailyPositiveAt and row.dailyPositiveAt>=cutoff and (row.dailyPositiveAt~=at or row.dailyPositivePrice~=(row.checked and row.price or row.browsePrice)) then
-                    local positive=point(row,record);positive.at=row.dailyPositiveAt;positive.price=row.dailyPositivePrice
-                    positive.quantity,positive.complete,positive.fullMarket=row.dailyPositiveQuantity,row.dailyPositiveComplete,row.dailyPositiveFull
-                    accumulate(h,positive,record)
-                end
-                accumulate(h, point(row, record),record); addKey(cache.keys, row.key)
+                addKey(cache.keys, row.key)
                 cache.expires = math.min(cache.expires or math.huge, at + A.HISTORY_SECONDS + 1)
             end
             cache.row, cache.done = cache.row + 1, cache.done + 1
@@ -128,8 +175,253 @@ end
 function A.HistoryPending()
     local cache = index(); return cache and not cache.ready or false
 end
--- Recent live checks are indexed before older scans. Current-price views
--- need variant identity from these checks, but never the old chart series.
+-- Shared, session-only results for requested prices. Catalogue hits stay on
+-- the normal fast path. Missing inputs share one job even across several tabs.
+local function quoteState(cache)
+    local s=cache.quotes
+    if not s or s.target~=cache.target or s.revision~=cache.revision then
+        s={target=cache.target,revision=cache.revision,requests={},first=1,last=0,exact={},bases={},queued={}}
+        cache.quotes=s
+    end
+    return s
+end
+function A.RequestItemHistory(key,base)
+    local cache=A.archiveIndex
+    if not cache or cache.ready or not key then return end
+    local s=quoteState(cache)
+    local token=base and (key.itemID..":"..(key.itemSuffix or 0)) or A.Key(key)
+    if (base and s.bases[token] or not base and s.exact[token]~=nil) or s.queued[token] then return end
+    local job={key=key,token=token,base=base,record=1}
+    s.queued[token]=true;s.last=s.last+1;s.requests[s.last]=job
+end
+-- A v1 packed locator only knows exact item keys. The shared metadata pool is
+-- a superset of their possible variants; the locator verifies actual membership.
+local function poolVariants(s,budget)
+    local pool=A.db.archivePool
+    local index=s.pool
+    if not index then index={cursor=1,keys={}};s.pool=index end
+    while index.cursor<(pool.nextID or 1) and budget() do
+        local key=pool.values[index.cursor];index.cursor=index.cursor+1
+        if type(key)=="table" and type(key.itemID)=="number" then
+            local token=key.itemID..":"..(key.itemSuffix or 0)
+            local group=index.keys[token] or {};index.keys[token]=group;group[A.Key(key)]=key
+        end
+    end
+    if index.cursor>=(pool.nextID or 1) then return index.keys end
+end
+local function lookupRecord(s,job,r,budget,visit)
+    local function locate(key,token)
+        local supported,more=A.LocateHistoryRows(r,key,token,visit,job.block,4)
+        job.block=more
+        return supported,not more
+    end
+    if not job.base or not r.itemLocator or r.itemLocator.byBase or A.ArchiveCount(r,"market")<=8 then
+        local supported,done=locate(job.key,not job.base and job.token or nil)
+        if supported then return done end
+    end
+    local p=r.packed
+    if job.base and r.itemLocator and not r.itemLocator.byBase and p and (p.schema==2 or p.schema==3) then
+        local keys=poolVariants(s,budget)
+        if not keys then return false end
+        local group=keys[job.token]
+        if not group then return true end
+        while budget() do
+            local token,key=next(group,job.variant)
+            if not key then return true end
+            local supported,done=locate(key,token)
+            if not supported then break end
+            if not done then return false end
+            job.variant=token
+        end
+        if not budget() then return false end
+    end
+    -- Older, unindexed saves need only the item-key column to build their
+    -- permanent locator. Yield between rows and publish complete records only.
+    local builder=s.builder
+    local count=A.ArchiveCount(r,"market")
+    while (not builder or builder.count<count) and budget() do
+        builder=A.AppendHistoryLocator(builder,A.ArchiveMarketKey(r,(builder and builder.count or 0)+1))
+    end
+    s.builder=builder
+    if builder and builder.count==count then
+        A.PublishHistoryLocator(r,builder);s.builder=nil
+        local _,done=locate(job.key,not job.base and job.token or nil)
+        return done
+    end
+    return false
+end
+function A.HistoryQuoteWork(frameBudget)
+    local slice=A.WorkBudget(256,.8)
+    local function budget() return slice() and frameBudget() end
+    local cache=A.archiveIndex
+    local s=cache and cache.quotes
+    if not s or cache.ready or s.target~=cache.target or s.revision~=cache.revision then return end
+    local cutoff=time()-A.HISTORY_SECONDS
+    -- Publish between active valuation passes. Every list observes the same
+    -- revision without repeatedly restarting a partially evaluated catalogue.
+    local function publish()
+        if not s.dirty or s.first<=s.last and GetTime()<(s.nextPublish or 0) then return end
+        if A.craftCatalogueJob and A.CraftCatalogueVisible() or A.Profession.craftDEJob and A.CraftDEVisible()
+            or A.deJob and A.DEVisible() or A.Profession.writJob and A.WritsVisible()
+            or A.Profession.crateJob and A.CratesVisible() or A.Profession.firstAidJob and A.FirstAidVisible() then return end
+        if A.FrameVisible(A.suite) then
+            local tab=A.suite.tab
+            if tab=="Deals" and (A.DealMode()=="Vendor bargains" and A.vendorBargainJob or A.dealJob)
+                or tab=="VendorFlips" and A.vendorFlipJob or tab=="Home" and A.homeJob then return end
+        end
+        s.dirty=nil;s.nextPublish=GetTime()+1
+        A.marketEstimateRevision=(A.marketEstimateRevision or 0)+1
+        A.deValuationDirty=true
+    end
+    publish()
+    while s.first<=s.last and budget() do
+        A.backgroundWorked=true;s.progress=(s.progress or 0)+1
+        local job=s.requests[s.first];local r=cache.scans[job.record]
+        if job.record>s.target or job.ambiguous then
+            if job.base then s.bases[job.token]={key=job.h and job.h.key,ambiguous=job.ambiguous} end
+            if not job.ambiguous then s.exact[job.exact or A.Key(job.key)]=job.h or false end
+            s.queued[job.token]=nil;s.requests[s.first]=nil;s.first=s.first+1;s.dirty=true
+        elseif r.meta.historyRolled or r.interface~=cache.interface then job.record=job.record+1
+        else
+            local function visit(row,pos)
+                local at=row.seen or r.meta.completedAt or r.meta.startedAt or 0
+                if at<cutoff or job.ambiguous then return end
+                local token=A.Key(row.key)
+                if job.exact and job.exact~=token then job.ambiguous=true;return end
+                if not job.h then job.exact=token;job.h={key=row.key,points={},recent={}} end
+                recordObservation(job.h,row,r,pos,at,cutoff)
+                cache.expires=math.min(cache.expires or math.huge,at+A.HISTORY_SECONDS+1)
+            end
+            if lookupRecord(s,job,r,budget,visit) then
+                s.builder=nil;job.variant=nil;job.record=job.record+1
+            end
+        end
+    end
+    if s.first>s.last then s.first,s.last=1,0 end
+    publish()
+end
+-- Some older scans kept the checked DE-material price only in their small
+-- materials table. Read those headers once per archive revision.
+function A.ArchivedMaterialPoint(key)
+    local cache=A.archiveIndex
+    if not cache or (key.itemSuffix or 0)~=0 or (key.battlePetSpeciesID or 0)~=0 then return end
+    if not cache.materialPoints then
+        local points={};local cutoff=time()-A.HISTORY_SECONDS
+        for i=1,cache.target do
+            local r=cache.scans[i]
+            if r.interface==cache.interface and not r.meta.daily then
+                for id,q in pairs(r.prices or {}) do
+                    local at=q.at or r.meta.materialPricesAt or r.meta.completedAt or r.meta.startedAt or 0
+                    if at>=cutoff and at<=time()+60 and type(q.price)=="number" and q.price>0 then
+                        local p={at=at,price=q.price,quantity=q.quantity,basis=q.starting and "starting" or "unit",
+                            complete=r.meta.complete,fullMarket=r.meta.fullMarket,scanID=r.id,
+                            recordAt=r.meta.completedAt or r.meta.startedAt,ownerScope=r.ownerScope,record=r}
+                        if asRecent(p,points[id]) then points[id]=p end
+                    end
+                end
+            end
+        end
+        cache.materialPoints=points
+    end
+    local p=cache.materialPoints[key.itemID]
+    if p and p.record.interface==cache.interface and p.at>=time()-A.HISTORY_SECONDS then return p end
+end
+-- Clicked charts can still read their own series immediately.
+function A.FocusHistory(key)
+    local cache=index()
+    local token=A.Key(key)
+    if not cache then return nil,true end
+    local base=cache.rows[token]
+    if cache.ready then cache.focus=nil;return base,false end
+    local prepared=cache.quotes
+    if prepared and prepared.target==cache.target and prepared.revision==cache.revision and prepared.exact[token]~=nil then
+        return prepared.exact[token] or nil,false
+    end
+    local f=cache.focus
+    if not f or f.token~=token then
+        f={token=token,located={},indexedRows={}};cache.focus=f
+    end
+    local count=base and #base.points or 0
+    if f.total==count and f.indexed==cache.indexed and f.target==cache.target and f.market==A.marketEstimateRevision then
+        return f.h,f.pending
+    end
+    local h={key=key,points={},recent={}}
+    local cutoff=time()-A.HISTORY_SECONDS
+    local function include(r,row,pos)
+        local at=row.seen or r.meta.completedAt or r.meta.startedAt or 0
+        if at>=cutoff then
+            local entry=recordObservation(h,row,r,pos,at,cutoff);entry.chartRow=row
+            cache.expires=math.min(cache.expires or math.huge,at+A.HISTORY_SECONDS+1)
+        end
+    end
+    local baseToken=key.itemID..":"..(key.itemSuffix or 0)
+    local indexedKey=cache.keys[baseToken]
+    local uniqueBase=(key.itemLevel or 0)==0 and (key.battlePetSpeciesID or 0)==0
+        and (indexedKey==nil or indexedKey and A.Key(indexedKey)==token)
+    local current=cache.scans[cache.record]
+    local function includeIndexed(entry)
+        local row=f.indexedRows[entry] or A.ArchiveRow(entry[1],"market",entry[2])
+        f.indexedRows[entry]=row;include(entry[1],row,entry[2])
+    end
+    if base then for _,entry in ipairs(base.points) do
+        if entry[1]~=current then includeIndexed(entry) end
+    end end
+    local pending=false
+    for i=cache.record,cache.target do
+        local r=cache.scans[i]
+        if not r.meta.historyRolled and r.interface==select(4,GetBuildInfo()) then
+            local found=f.located[r]
+            if not found then
+                local probe=uniqueBase and (A.ArchiveCount(r,"market")<=8 or r.itemLocator and r.itemLocator.byBase)
+                local hits={unique=probe}
+                local filter=token
+                if probe then filter=nil end
+                if A.LocateHistoryRows(r,key,filter,function(row,pos)
+                    if A.Key(row.key)==token then hits[#hits+1]={row,pos}
+                    elseif (row.seen or r.meta.completedAt or r.meta.startedAt or 0)>=cutoff then hits.unique=false end
+                end) then
+                    found=hits;f.located[r]=hits
+                end
+            end
+            if found then
+                uniqueBase=uniqueBase and found.unique
+                for _,hit in ipairs(found)do include(r,hit[1],hit[2]) end
+            else
+                pending=true
+                if r==current and base then for _,entry in ipairs(base.points) do
+                    if entry[1]==r then includeIndexed(entry) end
+                end end
+            end
+        end
+    end
+    f.total,f.indexed,f.target,f.market=count,cache.indexed,cache.target,A.marketEstimateRevision
+    f.h,f.pending=h,pending
+    if uniqueBase and not pending and #h.points>0 then
+        local s=quoteState(cache);s.bases[baseToken]={key=key};s.exact[token]=h
+    end
+    return h,pending
+end
+function A.ReadyItemHistory(key)
+    local cache=index()
+    if not cache then return nil,false end
+    local token=A.Key(key)
+    if cache.ready then return cache.rows[token],true end
+    local prepared=cache.quotes
+    if prepared and prepared.target==cache.target and prepared.revision==cache.revision and prepared.exact[token]~=nil then
+        return prepared.exact[token] or nil,true
+    end
+    local f=cache.focus
+    if f and f.token==token and not f.pending and f.target==cache.target then return f.h,true end
+    if prepared and prepared.target==cache.target and prepared.revision==cache.revision then
+        local base=prepared.bases[key.itemID..":"..(key.itemSuffix or 0)]
+        if base and not base.ambiguous and (not base.key or A.Key(base.key)~=token) then return nil,true end
+    end
+    return nil,false
+end
+function A.ItemStatsReady(key)
+    local _,ready=A.ReadyItemHistory(key)
+    return ready
+end
 function A.LivePricesPending()
     local cache=index();return cache and not cache.liveDone or false
 end
@@ -165,12 +457,23 @@ function A.SavedPriceLoadingText()
     end
     if name=='recent price checks' then return 'Loading recent price checks...' end
     local percent=total>0 and math.min(99,math.floor(done/total*100)) or 0
-    if name=='older history' then return string.format('Latest prices ready | Older history: %d%%',percent) end
+    if name=='older history' then return string.format('Latest prices ready | Older history: %d%% indexed in background',percent) end
     return string.format('Loading saved %s: %d%% (%d / %d)',name,percent,math.min(done,total),total)
 end
-function A.HistoricalItemKey(itemID, suffix)
-    local cache = index(); if not cache or not cache.ready then return nil, true end
-    local k = itemID .. ":" .. (suffix or 0); local a, b = cache.keys[k], cache.liveKeys[k]
+function A.HistoricalItemKey(itemID, suffix, request)
+    local cache=index();if not cache then return nil,true,true end
+    local k=itemID..":"..(suffix or 0)
+    local a,b=cache.keys[k],cache.liveKeys and cache.liveKeys[k]
+    if not cache.ready then
+        local s=cache.quotes
+        local answer=s and s.revision==cache.revision and s.target==cache.target and s.bases[k]
+        if not answer or not cache.liveDone then
+            if request~=false then local key=A.BasicKey(itemID);key.itemSuffix=suffix or 0;A.RequestItemHistory(key,true) end
+            return nil,true,true
+        end
+        if answer.ambiguous then return nil,true end
+        a=answer.key
+    end
     if a == false or b == false or a and b and A.Key(a) ~= A.Key(b) then return nil, true end
     return (a or b) and A.Market.CopyKey(a or b) or nil, false
 end
@@ -178,8 +481,8 @@ end
 -- scalars live beside the existing archive references; full charts retain the
 -- original rows and daily records, without adding anything to SavedVariables.
 function A.VisitPriceStats(key,cutoff,visit)
-    local cache=index();if not cache or not cache.ready then return false end
-    local k=A.Key(key);local h=cache.rows[k];local daily={}
+    local h,ready=A.ReadyItemHistory(key);if not ready then return false end
+    local cache,k,daily=A.archiveIndex,A.Key(key),{}
     if h then for _,entry in ipairs(h.points)do
         local at=entry[3]
         if at and at>=cutoff then
@@ -199,24 +502,39 @@ function A.VisitPriceStats(key,cutoff,visit)
     end
     return true
 end
-function A.PriceHistory(key, seconds, basis, includePartial)
-    local cache = index(); if not cache or not cache.ready then return {}, true end
+-- A chart with legacy records still being indexed repaints as matches arrive.
+function A.ItemHistoryProgress(token)
+    local cache = A.archiveIndex
+    local h = cache and cache.rows[token]
+    local market = A.savedMarketIndex
+    return h and #h.points or 0, market and market.byKey[token] or nil, cache and cache.indexed
+end
+function A.PriceHistory(key, seconds, basis, includePartial, rowCache)
+    local cache = index(); if not cache then return {}, true end
     local k, points = A.Key(key), {}
     local cutoff = time() - math.min(seconds or A.HISTORY_SECONDS, A.HISTORY_SECONDS)
     local function add(p)
         if p.at < cutoff or (p.basis or "unit") ~= (basis or "unit") or includePartial == false and p.complete == false then return end
         p.order = #points + 1; points[#points + 1] = p
     end
-    local h = cache.rows[k]
+    local h, pending = A.FocusHistory(key)
+    local market = pending and A.SavedMarketIndex()
+    local latest = market and not market.source.meta.historyRolled and market.byKey[k]
     if h then for _, entry in ipairs(h.points) do
+        if latest and entry[1] == market.source then latest = nil end
         -- Basis is known from the index. Empty unit-price charts must not
         -- decompress every catalogue-only row just to discover no unit quotes.
         local unitAt = entry[3]
         if (unitAt ~= nil) == ((basis or "unit") == "unit") and (not unitAt or unitAt >= cutoff) then
-            local r=entry[1];local row=A.ArchiveRow(r,"market",entry[2])
+            local r = entry[1]
+            local row = entry.chartRow or rowCache and rowCache[entry] or A.ArchiveRow(r,"market",entry[2])
+            if rowCache and not entry.chartRow then rowCache[entry] = row end
             add(r.meta.daily and A.DailyHistoryPoint(row,r,includePartial) or point(row,r))
         end
     end end
+    if latest then
+        add(market.source.meta.daily and A.DailyHistoryPoint(latest,market.source,includePartial) or point(latest,market.source))
+    end
     for _,source in ipairs(cache.liveSources) do
         local live = source.history[k]
         if live then for _, p in ipairs(live.points or {}) do if not p.dailyRolled then add({at = p.at, price = p.price, quantity = p.quantity, basis = p.basis or "unit", commodity=p.commodity, ownerScope = source.scope, source = p.source or "Legacy history"}) end end end
@@ -240,11 +558,15 @@ function A.PriceHistory(key, seconds, basis, includePartial)
         else merged[#merged+1]=p end
     end
     points=merged
-    table.sort(points, function(a, b) if a.at ~= b.at then return a.at < b.at end; return a.order < b.order end)
-    return points, false
+    table.sort(points, function(a, b)
+        if a.at ~= b.at then return a.at < b.at end
+        if a.daily ~= b.daily then return a.daily == true end
+        return a.order < b.order
+    end)
+    return points, pending
 end
-local function summary(cache, k)
-    local base = cache.rows[k]
+local function summary(cache, k, base)
+    base = base or cache.rows[k]
     local h = {recent = {}}
     if base then
         for field, value in pairs(base) do if field ~= "points" and field ~= "recent" then h[field] = value end end
@@ -262,20 +584,26 @@ local function summary(cache, k)
     return h
 end
 function A.HistorySummary(key)
-    local cache = index(); if not cache or not cache.ready then return {pending = true} end
-    return summary(cache, A.Key(key))
+    local h,ready=A.ReadyItemHistory(key);if not ready then return {pending=true} end
+    return summary(A.archiveIndex,A.Key(key),h)
 end
 function A.HistorySummaryToken(token)
     local cache=index();if not cache or not cache.ready then return {pending=true}end
     return summary(cache,token)
 end
 function A.ArchivedHistoryRows(defer)
-    local cache = index(); if not cache or not cache.ready then return {}, true end
-    local revision = A.historyRevision or 0
-    if cache.overview and cache.overviewRevision == revision then return cache.overview end
+    local cache=index();if not cache then return {},true end
+    local early=not cache.ready
+    if early and A.CurrentPricesPending() then return cache.overview or {},true end
+    local revision=A.historyRevision or 0
+    if cache.overview and cache.overviewRevision==revision and cache.overviewArchive==cache.revision
+        and cache.overviewEarly==early then return cache.overview end
     local job = A.historyOverviewJob
-    if not job or job.cache ~= cache or job.revision ~= revision then
-        job = {cache=cache,revision=revision,phase="archive",rows={},empty={}}
+    if not job or job.cache~=cache or job.revision~=revision or job.archive~=cache.revision or job.early~=early then
+        local market=early and A.savedMarketIndex
+        job={cache=cache,revision=revision,archive=cache.revision,early=early,market=market,
+            primary=early and (market and market.byKey or {}) or cache.rows,
+            phase="primary",rows={},empty={}}
         A.historyOverviewJob = job
         if not defer then A.HistoryOverviewWork(A.WorkBudget(32,.5),true) end
     end
@@ -284,7 +612,8 @@ end
 local function byNewestObservation(a, b) return a.seen > b.seen end
 function A.HistoryOverviewWork(budget, quiet)
     local job=A.historyOverviewJob; if not job then return end
-    if job.cache~=A.archiveIndex or job.revision~=(A.historyRevision or 0) or not job.cache.ready then
+    if job.cache~=A.archiveIndex or job.revision~=(A.historyRevision or 0) or job.archive~=job.cache.revision
+        or job.early==job.cache.ready then
         A.historyOverviewJob=nil;return
     end
     if not quiet and not (A.FrameVisible(A.suite) and A.suite.tab=="History") then return end
@@ -292,21 +621,28 @@ function A.HistoryOverviewWork(budget, quiet)
     local function available() return slice() and budget() end
     while job.phase ~= "sort" and available() do
         A.backgroundWorked = true
-        local source=job.phase=="archive" and job.cache.rows or job.cache.liveRows
+        local primary=job.phase=="primary"
+        local source=primary and job.primary or job.cache.liveRows
         local k=next(source,job.cursor);job.cursor=k
         if not k then
-            if job.phase=="archive" then job.phase="live"
-            else job.phase="sort" end
-        elseif job.phase=="archive" or not job.cache.rows[k] then
+            job.phase=primary and "live" or "sort"
+        elseif primary and job.early then
+            local row=A.RefreshedMarketRow(source[k],job.market.source)
+            job.rows[#job.rows+1]={key=row.key,name=row.name,price=A.CatalogueAsk(row),quantity=row.quantity,
+                seen=row.seen or job.market.source.meta.completedAt or job.market.source.meta.startedAt,
+                starting=not row.checked,rangePending=true}
+        elseif primary or not job.primary[k] then
             local h=summary(job.cache,k)
             if h.last then job.rows[#job.rows+1]={key=h.key,name=h.name,points=h.recent,price=h.last.price,
-                starting=h.last.basis=="starting",quantity=h.last.quantity or 0,seen=h.last.at,low=h.low,high=h.high} end
+                starting=h.last.basis=="starting",quantity=h.last.quantity or 0,seen=h.last.at,low=h.low,high=h.high,
+                rangePending=job.early or nil} end
         end
     end
     if job.phase ~= "sort" then return end
     A.backgroundWorked = true
     if not A.PreloadSort(job, available, byNewestObservation) then return end
-    job.cache.overview, job.cache.overviewRevision = job.rows, job.revision
+    job.cache.overview,job.cache.overviewRevision=job.rows,job.revision
+    job.cache.overviewArchive,job.cache.overviewEarly=job.archive,job.early
     A.historyOverviewJob = nil
     if A.suite then A.suite.historyRows = nil end
     if not quiet and A.FrameVisible(A.suite) and A.suite.tab == "History" then A.RefreshSuite() end

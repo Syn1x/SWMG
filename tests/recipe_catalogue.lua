@@ -50,8 +50,8 @@ test('catalogue combines spell and enchant IDs with current and alt ownership wi
     for i,row in ipairs(v.data)do if row.recipe==current then q,selected=row,v.rows[i] end end
     check(q);eq(P:OwnDECraft(q),current)
     check(P:DECrafterText(q):find('Needle',1,true));check(P:DECrafterText(q):find('You know',1,true))
-    selected.scripts.OnClick(selected);v.fields[1]:SetText('3');v.actions[4].scripts.OnClick()
-    eq(state.craftQueue[1].recipeID,current.id);eq(state.craftQueue[1].count,3);eq(#T.calls(),0)
+    selected.scripts.OnClick(selected);check(not v.actions[4]:IsShown())
+    eq(#T.calls(),0)
 end)
 test('alt recipes are searchable with inventory alts disabled and exclude other markets and clients',function()
     reset();local other=alt('Needle');other.recipes['11']=imported(11,true)
@@ -59,7 +59,6 @@ test('alt recipes are searchable with inventory alts disabled and exclude other 
     local wrong=alt('OtherClient');wrong.interface=1;wrong.recipes['13']=imported(13,true)
     local v=view();eq(#v.data,1);eq(P:DECrafterText(v.data[1]),'Known by alt: Needle')
     v.rows[1].scripts.OnClick(v.rows[1]);check(not v.actions[4]:IsShown());check(not v.fields[1]:IsShown())
-    check(not P:ActionReady(v,4));check(not P:QueueDECraft(v.data[1].recipe,1));eq(#P:State().craftQueue,0)
     v.modeButton.scripts.OnClick();T.choose('This character');finish();eq(v.modeButton:GetText(),'This character');eq(#v.data,0)
     v.modeButton.scripts.OnClick();T.choose('Known alts');finish();eq(v.modeButton:GetText(),'Known alts');eq(#v.data,1)
     v.modeButton.scripts.OnClick();T.choose('All recipes');finish();eq(v.modeButton:GetText(),'All recipes');eq(#v.data,1)
@@ -100,7 +99,6 @@ test('catalogue uses complete imported ingredients while keeping planning separa
     A.BuiltinRecipes={Tailoring={raw(11)}}
     local v=view();eq(v.data[1].cost,300);eq(P:OwnDECraft(v.data[1]),r)
     r.incomplete=true;P:Changed();refresh();eq(v.data[1].cost,200)
-    check(not P:QueueDECraft(P:OwnDECraft(v.data[1]),1));eq(#state.craftQueue,0)
 end)
 test('catalogue details include ingredient quantities alt or request status faction skill and BoP restrictions',function()
     reset();local r=raw(11);r.side='A';r.ri=999;r.rn='Pattern: Vest'

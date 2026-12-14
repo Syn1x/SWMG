@@ -324,6 +324,92 @@ test('missing or untimed pending sale prices distinguish a known subtotal from z
     end)
 end)
 
+local function payout(id,seconds,gross,quantity)
+    local row=auction(id,101,quantity or 1,1,seconds)
+    row.buyoutAmount=gross
+    return row
+end
+local function hoverETA()
+    A.OpenSuite('My Auctions')
+    local button=A.suite.auctionETA
+    button.scripts.OnEnter(button)
+    check(button.panel:IsShown())
+    return button.panel,button
+end
+
+test('auction ETA shows timed proceeds cumulatively, ages in place and never queries the AH',function()
+    fixture(function(set,reads)
+        T.setupItem(101,2,7,1);A.RememberResolvedName(T.key(101),'Mana Potion')
+        A.db.settings.cut=5
+        local active=auction(99,101,1,0,120);active.buyoutAmount=1000000
+        set({payout(1,1801,40000),payout(2,900,20000),payout(3,1800,30000),
+            payout(4,300,10000,4),payout(5,0,77777),active,payout(6,nil,50000)})
+        P:CaptureAuctions();local before=reads()
+        local p=hoverETA()
+        local function expect(five,fifteen,thirty)
+            for i,n in ipairs({five,fifteen,thirty})do eq(T.plain(p.amounts[i]:GetText()),A.PlainMoney(n))end
+        end
+        expect(9500,28500,57000)
+        eq(T.plain(p.lines[1].item:GetText()),'4 × Mana Potion')
+        eq(p.lines[1].wait:GetText(),'5m 00s');eq(p.lines[1].clock:GetText(),date('%H:%M:%S',time()+300))
+        eq(p.lines[5].clock:GetText(),'Unknown');check(not p.lines[6]:IsShown())
+        eq(select(2,A.PendingAuctionMailText()),142500)
+        local schedule=A.AuctionMailSchedule()
+        T.advance(1);p.scripts.OnUpdate(p,1);expect(9500,28500,95000)
+        eq(p.lines[1].wait:GetText(),'4m 59s');eq(A.AuctionMailSchedule(),schedule)
+        T.advance(299);p.scripts.OnUpdate(p,1);expect(0,19000,85500)
+        eq(p.lines[1].wait:GetText(),'10m 00s');eq(select(2,A.PendingAuctionMailText()),133000)
+        A.db.settings.cut=10;A.RefreshSuite();expect(0,18000,81000)
+        eq(reads(),before);eq(#T.calls(),0);p:Hide()
+    end)
+end)
+
+test('auction ETA scrolls between sales and stays open across both hover targets only',function()
+    fixture(function(set)
+        local sales={}
+        for i=1,14 do sales[i]=payout(i,60*i,10000) end
+        set(sales);P:CaptureAuctions()
+        local p,b=hoverETA()
+        b.scripts.OnLeave(b);T.advance(.05);p.scripts.OnUpdate(p,.05);check(p:IsShown())
+        p.scripts.OnEnter(p);T.advance(.2);p.scripts.OnUpdate(p,.2);check(p:IsShown())
+        p.scripts.OnMouseWheel(p,-100)
+        eq(p.offset,6);eq(p.lines[8].clock:GetText(),date('%H:%M:%S',A.AuctionMailSchedule().at+840))
+        p.scripts.OnLeave(p);b.scripts.OnEnter(b);T.advance(.2);p.scripts.OnUpdate(p,.2)
+        check(p:IsShown());eq(p.offset,6)
+        p.scripts.OnMouseWheel(p,1);eq(p.offset,5)
+        b.scripts.OnLeave(b);p.scripts.OnEnter(p);p.scripts.OnLeave(p)
+        T.advance(.2);p.scripts.OnUpdate(p,.2);check(not p:IsShown())
+        b.scripts.OnEnter(b);eq(p.offset,0)
+        p.scripts.OnMouseWheel(p,-2);set({});P:CaptureAuctions();A.RefreshSuite()
+        eq(p.offset,0);check(p.empty:IsShown());check(not p.lines[1]:IsShown())
+        A.OpenSuite('Selling');check(not p:IsShown())
+    end)
+end)
+
+test('auction ETA keeps same-second sales separate, reconciles rounding and reads earlier saves',function()
+    fixture(function(set)
+        A.db.settings.cut=5
+        set({payout(1,30,101),payout(1,30,101),payout(2,45,nil)})
+        P:CaptureAuctions()
+        A.ahOpen=false;A.db.inventory=A.DecodeSavedData(A.EncodeSavedData(A.db.inventory))
+        local p=hoverETA()
+        local s,live=A.AuctionMailSchedule()
+        check(not live);eq(#s.rows,3);eq(s.rows[1].key.itemID,101)
+        eq(s.rows[1].net+s.rows[2].net,(select(2,A.PendingAuctionMailText())))
+        eq(T.plain(p.amounts[1]:GetText()),A.PlainMoney(191)..'+')
+        eq(T.plain(p.lines[3].amount:GetText()),'--')
+        local stock=A.db.inventory[M.scope].auctions
+        stock.pendingMail={at=time(),buckets={[time()+60]={gross=1200}}}
+        A.RefreshSuite();eq(p.lines[1].item:GetText(),'Saved payout')
+        eq(T.plain(p.lines[1].amount:GetText()),A.PlainMoney(1140));check(not p.lines[2]:IsShown())
+        stock.pendingMail={at=time(),buckets={[0]={gross=1200}}}
+        A.RefreshSuite();eq(T.plain(p.amounts[1]:GetText()),'--');eq(p.lines[1].clock:GetText(),'Unknown')
+        T.advance(3600);p.scripts.OnUpdate(p,1);check(p.empty:IsShown())
+        stock.pendingMail=nil;A.RefreshSuite();check(p.empty:IsShown());eq(p.source:GetText(),'No auction data')
+        p:Hide()
+    end)
+end)
+
 test('sold notices update crafting stock even with chat alerts disabled',function()
     fixture(function(set)
         local original=ERR_AUCTION_SOLD_S;ERR_AUCTION_SOLD_S='Your auction of %s sold.'

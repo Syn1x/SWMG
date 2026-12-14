@@ -88,11 +88,12 @@ test('Shopping tab returns refresh changed saved quotes but reuse unchanged resu
     for _=1,30 do A.OpenSuite('Scan');A.OpenSuite('Shopping');check(not M.savedBrowse);eq(M.rows,rows)end
     eq(#T.calls(),requests)
 end)
-test('saved Shopping labels catalogue starting asks distinctly from checked unit prices',function()
+test('Shopping commodities have a buyout and never invent a bid from the catalogue',function()
     reset();market();A.OpenSuite('Shopping');settle();A.RefreshSuite()
-    check(M.rows[1].starting);check(T.plain(A.suite.rows[1].cells[3]:GetText()):find('From ',1,true))
+    local function priceColumn(i) return T.plain(A.suite.rows[1].cells[i]:GetText()) end
+    check(M.rows[1].starting);eq(priceColumn(3),'--');eq(priceColumn(4),T.plain(A.UnitAskText(1000)))
     T.advance(2);M:Remember(T.key(101),'Potion',700,5);M:BrowseSaved('101');settle();A.RefreshSuite()
-    check(not T.plain(A.suite.rows[1].cells[3]:GetText()):find('From ',1,true))
+    eq(priceColumn(3),'--');eq(priceColumn(4),T.plain(A.UnitAskText(700)))
 end)
 test('History uses the latest observation consistently while last-known tooltip prices remain available',function()
     reset();T.archivePrice(450,{key=T.key(10940),at=time()-10});M:Remember(T.key(10940),'Dust',nil,0)

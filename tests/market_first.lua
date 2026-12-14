@@ -130,7 +130,7 @@ test('market dashboard stays on market provenance after a focused DE refresh',fu
     reset();seed({gear(101,500),gear(102,5000)});local source=A.LatestMarketRecord();S:Start('candidates');complete()
     A.OpenSuite('Home');drain();A.RefreshSuite()
     eq(A.suite.home.cards[2].title:GetText(),'Market variants');eq(A.suite.home.cards[2].value:GetText(),'4')
-    eq(A.suite.home.cards[3].title:GetText(),'Selling queue');eq(A.suite.home.cards[4].title:GetText(),'Profitable recipes')
+    eq(#A.suite.home.cards,3);eq(A.suite.home.cards[3].title:GetText(),'Profitable recipes')
     check(A.HomeScanText():find('4 variants',1,true));eq(A.LatestMarketRecord(),source);eq(count('browse'),1)
 end)
 

@@ -130,10 +130,10 @@ end)
 
 test('viewing every auction tab and profession page never sends a price query',function()
     reset();recipe(1,101);seed();A.options.autoCompetitors=true;local calls=#T.calls()
-    for _,tab in ipairs({'Home','Scan','Shopping','Selling','My Auctions','Disenchant','Materials','History','Deals','Crafting','Ledger','Settings','Workbench','SellQueue'}) do
+    for _,tab in ipairs({'Home','Scan','Shopping','Selling','My Auctions','Disenchant','Materials','History','Deals','Crafting','Ledger','Settings','Workbench'}) do
         A.OpenSuite(tab);drain();A.RefreshSuite();eq(#T.calls(),calls,tab)
     end
-    for _,page in ipairs({'Recipes','Queue','Materials','Restock','Cooldowns','Leveling','Sales','Groups','Transfers','Services','Gathering'}) do
+    for _,page in ipairs({'Recipes','Restock','Cooldowns','Leveling','Sales','Groups','Services','Gathering'}) do
         A.OpenProfessions(page);eq(A.professionPanel.page,page);A.RefreshProfessions();drain();eq(#T.calls(),calls,page)
     end
 end)
@@ -168,10 +168,8 @@ test('selected recipe checks resolve exact saved keys and failed checks never pr
     A.FindCraftProfits();eq(A.CraftQuote(r).profit,750)
 end)
 
-test('repost selection is local and the shared refresh button follows AH and busy state on dashboard pages',function()
+test('the shared refresh button follows AH and busy state on dashboard pages',function()
     reset();seed({row(101,1000,false)});T.bag({itemID=101,hyperlink='item:101',stackCount=1})
-    local q=A.RepostQueue();q[1]={id=1,key=T.key(101),stage='Ready to repost',remaining=1,collected=1}
-    local calls=#T.calls();check(A.SelectRepost(1));check(not M:Busy());eq(#T.calls(),calls)
     A.OpenSuite('Home');A.ahOpen=false;A.RefreshSuite();check(not A.suite.updateMarket.enabled)
     A.ahOpen=true;A.RefreshSuite();check(A.suite.updateMarket.enabled)
 end)

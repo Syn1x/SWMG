@@ -21,7 +21,7 @@ The TOC is the authoritative load order. All runtime modules receive the same ad
 | DE data and valuation | DisenchantData, Overrides, Engine, Inventory, DEBatch |
 | Auction transport and scans | Scanner, Market, SharedMarket, ListRefresh |
 | Saved observations and prices | Persistence, LibDeflate, ArchiveStorage, HistoryRetention, Snapshot, DECache, DEPreview, SavedMarket, HistoryIndex |
-| Quotes, orders and trade confirmation | Trading, TradeProgress, CraftShopping, SellingQueue, Reposting |
+| Quotes, orders and trade confirmation | Trading, TradeProgress, CraftShopping, SellingSelection, OwnedAuctions |
 | Crafting models and catalogue | Crafting, Professions, RecipeCatalogue, CraftCatalogue, CraftDE |
 | Recipe/Favor/writ/crate comparisons | RecipeDiscovery, FavorRecipes, Writs, Crates, FirstAid |
 | Inventory, accounts and accounting | Inventory, Ledger, Accounts, Mailbox, VendorTrade |
@@ -115,7 +115,7 @@ Confirmed postings apply temporary bag-quantity limits while the native cache se
 
 Use A.ActionText for shared action labels. Check prices requests a selected-item or recipe quote; View listings opens the listing comparison; Search filters or searches the current view. Keep Refresh list for the current list, Update market for the full market scan and Recalculate for local saved-data calculations.
 
-Use A.MaterialBuyText for material-order purchase labels: Buy now before a confirmed spend, Buy next after it, and Approve & buy for a price-limit review. First Aid includes the quoted purchase quantity. Keep bulk-buy scope explicit with Buy all at this price. Button text must never determine purchase authorization or replace existing transaction checks.
+Use A.MaterialBuyText for material orders. Buy now accepts a fresh quote, including a reviewed remainder. Buy next continues an accepted batch. First Aid includes the quoted purchase quantity. Keep bulk-buy scope explicit with Buy all at this price. Button text must never determine purchase authorization or replace existing transaction checks.
 
 Keep help/status instructions in sync with their button labels. Transaction reviews name the action (Post now, Cancel auction or Start cancelling); Back only dismisses the review.
 
@@ -163,9 +163,9 @@ Persistence format 2 accepts legacy raw tables and format 1, preserving unknown 
 
 ArchiveStorage schema 3 compresses immutable blocks of 64 rows, with a print-safe codec and checksum validation before publication. Compression is limited to one block per maintenance slice; blocks over 16 KiB remain raw. The session decompression LRU is capped at 128 blocks / 2 MiB of row text. Schema 1 and 2 readers remain supported. Account-wide metadata pooling and mark/sweep cleanup retain their original ownership rules.
 
-HistoryRetention runs through the shared maintenance budget, stages changes independently, and abandons work after archive/live-history revision changes. Keep seven complete UTC days plus the current day detailed. Older records become per-day, per-exact-variant and per-basis aggregates through 90 days. Store sums and counts, not averages of averages; count missing/sold-out observations without pricing them as zero. Keep complete-only price sums separately and only include fresh complete-market quantities in supply averages.
+HistoryRetention runs through the shared maintenance budget, stages changes independently, and abandons work after archive/live-history revision changes. Keep the five newest complete full-market snapshots per shared market and client interface within the 90-day window. Rank by completion time, owner scope, then local ID. Other scans and live checks keep the current UTC day and seven previous days of detail. Consolidate older observations by UTC day, exact variant and price basis. Store sums and counts, not averages of averages; count missing/sold-out observations without pricing them as zero. Keep complete-only price sums separately and only include fresh complete-market quantities in supply averages.
 
-Preserve latest actual observations (including sold-out states), latest positive quotes and their original timestamps separately from chart averages. Retain the latest market/gear/DE catalogues and the complete-scan pointer for offline consumers, but exclude their already-rolled rows from history. Live history keeps its latest actual point for existing quote readers; exclude its rolled copy from charts. Do not merge realms, interfaces or item variants, or treat starting asks as unit quotes. No migration may issue auction queries or rewrite the game save externally.
+Preserve latest actual observations (including sold-out states), latest positive quotes and their original timestamps separately from chart averages. Retain the latest gear and partial catalogues for offline consumers. When a character’s complete-scan pointer ages out of the five, restore from the newest compatible complete scan in the shared market. Exclude already-rolled rows from history. Live history keeps its latest actual point for existing quote readers; exclude its rolled copy from charts. Do not merge realms, interfaces or item variants, or treat starting asks as unit quotes. No migration may issue auction queries or rewrite the game save externally.
 
 Regression coverage: tests/history_retention.lua, tests/storage.lua and tests/persistence.lua. Before releasing a migration, replay a private save read-only, compare every original row through compression, compare independently calculated daily sums/counts, verify all latest actual quotes and cold reload, and measure size/encode cost. Never commit the replay input or its account paths.
 

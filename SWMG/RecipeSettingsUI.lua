@@ -1,9 +1,9 @@
 local _, A = ...
 local P,M=A.Profession,A.Market
 local function recipe(row)return row and (P:OwnDECraft(row) or row.recipe)end
-function A.RecipeFavorite(entry)
+function A.RecipeFavorite(entry,state)
     local r=entry and (entry.currentRecipe or entry.recipe)
-    return r and (r.favorite==true or (P:State().recipeFavorites or {})[tostring(r.id)]==true) or false
+    return r and (r.favorite==true or ((state or P:State()).recipeFavorites or {})[tostring(r.id)]==true) or false
 end
 function A.SelectedRecipeFavorite()
     return A.suite and A.RecipeFavorite({recipe=recipe(A.suite.selected)})

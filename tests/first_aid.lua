@@ -93,7 +93,7 @@ test('First Aid compact layout pages every recipe and restores shared profession
     check(v.actions[1]:IsShown() and v.actions[2]:IsShown());check(not v.status:IsShown())
     v.firstAid.details.scripts.OnClick();check(v.detailScroll:IsShown());check(not v.actions[2]:IsShown())
     v.firstAid.details.scripts.OnClick();check(v.actions[2]:IsShown());eq(P.firstAidCache,cache)
-    A.OpenProfessions('Recipes');eq(v.rows[1].point[3],-173);eq(v.actions[1].point[3],-578)
+    A.OpenProfessions('Recipes');eq(v.rows[1].point[3],-173);eq(v.actions[4].point[3],-578)
     check(not v.firstAid:IsShown());eq(v.query.searchHint:GetText(),'Search this page')
     A.OpenProfessions('First Aid');settle();eq(v.rows[1].point[3],-199);eq(v.visibleRows,13);eq(#T.calls(),0)
 end)
@@ -104,13 +104,13 @@ test('First Aid metadata arrivals and refreshed cloth prices update estimates wi
 end)
 test('First Aid warm tabs reuse estimates without building the full craft catalogue or querying auctions',function()
     reset();local v=view();local cache=P.firstAidCache;local full=P.craftCatalogue
-    for _=1,30 do A.OpenProfessions('Materials');A.OpenProfessions('First Aid');A.BackgroundTick();A.RefreshProfessions()end
+    for _=1,30 do A.OpenProfessions('Cooldowns');A.OpenProfessions('First Aid');A.BackgroundTick();A.RefreshProfessions()end
     eq(P.firstAidCache,cache);eq(P.craftCatalogue,full);eq(#T.calls(),0)
 end)
 test('First Aid work yields pauses offscreen and separates character caches',function()
     reset();local list=A.BuiltinRecipes['First Aid'];for i=3,400 do list[i]={s=8000+i,i=6450,n='Bandage '..i,c=1,req=1,r={{4306,1}}}end
     A.OpenProfessions('First Aid');check(P.firstAidJob);A.FirstAidWork(function()return true end);check(P.firstAidJob)
-    local job=P.firstAidJob;local index=job.index;A.OpenProfessions('Materials');for _=1,20 do A.BackgroundTick()end;eq(job.index,index)
+    local job=P.firstAidJob;local index=job.index;A.OpenProfessions('Cooldowns');for _=1,20 do A.BackgroundTick()end;eq(job.index,index)
     A.OpenProfessions('First Aid');settle();eq(#A.professionPanel.data,400)
     local cache=P.firstAidCache;M.scope=primary..'-alt';A.InitFeatures();A.OpenProfessions('First Aid');settle();check(P.firstAidCache~=cache);eq(#T.calls(),0)
 end)

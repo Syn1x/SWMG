@@ -4,14 +4,14 @@ local P = A.Profession
 local function signature()
     return table.concat({P:DECatalogueRevision(), A.PriceRevision(), A.inventoryRevision or 0, A.qualityRevision or 0,
         A.craftRefreshRevision or 0, A.db.settings.cut, A.db.settings.haircut,
-        tostring(A.Option("conservative")), tostring(A.Option("includeAlts")), tostring(A.craftUseScanOnly)}, "/")
+        tostring(A.Option("includeAlts")), tostring(A.craftUseScanOnly)}, "/")
 end
 local function viewKey(query)
     local f = A.FeatureState().filters
     local _,rangeKey=P:RecipeFilters("Crafting")
-    return table.concat({query,tostring(f.craftFavoritesOnly==true), tostring(f.craftProfitOnly == true), f.craftMinimum or 0,
+    return table.concat({query,tostring(A.Option("craftSafePrices")),tostring(f.craftFavoritesOnly==true), tostring(f.craftProfitOnly == true), f.craftMinimum or 0,
         (f.craftFavor and f.craftFavorProfession or not f.craftFavor and f.craftProfession) or "", f.craftAccess or "All recipes",rangeKey,tostring(f.craftDiscover==true),tostring(f.craftFavor==true),
-        f.craftDiscover and P:DiscoverySkill() or 0,tostring(f.craftLearnAllSkills==true)}, "\t")
+        f.craftDiscover and P:DiscoverySkill() or 0,tostring(f.craftLearnAllSkills==true),tostring(f.craftLearnProfitOnly==true)}, "\t")
 end
 function A.CraftCatalogueVisible()
     return A.suite and A.suite.tab == "Crafting" and A.FrameVisible(A.suite)
@@ -110,7 +110,9 @@ local function work(job, budget)
                     if (not job.profession or job.profession == (r.profession or "Imported recipes"))
                         and (job.query == "" or (r.name or ""):lower():find(job.query, 1, true)
                             or (r.profession or ""):lower():find(job.query, 1, true)
-                            or tostring(r.itemID) == job.query or tostring(r.id) == job.query or tostring(entry.spellID) == job.query) then
+                            or tostring(r.itemID) == job.query or tostring(r.id) == job.query or tostring(entry.spellID) == job.query
+                            or job.learning and entry.catalogue and (tostring(entry.catalogue.ri)==job.query
+                                or (entry.catalogue.rn or ""):lower():find(job.query,1,true))) then
                         local learningMatch,learningReason=true,nil
                         if job.learning then learningMatch,learningReason=P:DiscoveryMatches(entry,job.profession,job.skill,job.allSkills) end
                         local matches,requirement,item,excluded
@@ -124,6 +126,11 @@ local function work(job, budget)
                             if requirement=="metadata" then s.loading=s.loading+1 end
                         elseif row then
                             row.craftAccess = entry
+                            -- Prices determine whether a recipe appears in Profitable. Keep
+                            -- the eligible catalogue entries so a refresh can discover new winners.
+                            if job.summary.refreshEntries then
+                                job.summary.refreshEntries[#job.summary.refreshEntries+1]=entry
+                            end
                             if r.disabled or r.ambiguous then row.profit, row.roi = nil, nil; row.status = "Unavailable / ambiguous recipe" end
                             if row.profit and row.profit > 0 then s.profitable = s.profitable + 1 end
                             if not row.profit then
@@ -132,17 +139,20 @@ local function work(job, budget)
                                     or row.loadingPrices and "priceData" or r.incomplete and "priceData" or "prices")
                             end
                             if row.loading or row.loadingPrices then s.loading = s.loading + 1 end
+                            local show=not job.profitOnly
                             if row.profit then
-                                if row.loadingPrices then P:RecipeExcluded(s,"priceData")
-                                elseif not A.QualityCraft(row) then P:RecipeExcluded(s,"quality")
-                                elseif job.profitOnly and (row.profit<=0 or row.profit<job.minimum) then P:RecipeExcluded(s,"profit")
-                                else
-                                    if job.learning then P:DiscoveryQuote(row) end
-                                    s.priced=s.priced+1;job.rows[#job.rows+1]=row
-                                end
-                            elseif not job.profitOnly then
-                                -- Unknown is not a loss or a free ingredient. Keep
-                                -- these recipes inspectable below priced results.
+                                local reason
+                                if row.loadingPrices then reason="priceData"
+                                elseif not A.QualityCraft(row) then reason="quality"
+                                elseif job.profitOnly and (row.profit<=0 or row.profit<job.minimum) then reason="profit" end
+                                if reason then
+                                    P:RecipeExcluded(s,reason)
+                                    show=job.learning and not job.profitOnly
+                                    if show then row.profit,row.roi=nil,nil;s.unpriced=s.unpriced+1 end
+                                else show=true;s.priced=s.priced+1 end
+                            end
+                            if show then
+                                if job.learning then P:DiscoveryQuote(row) end
                                 job.rows[#job.rows+1]=row
                             end
                         end
@@ -162,13 +172,15 @@ function A.CraftingRows(query, defer)
     end
     if not job or job.state ~= state or job.revision ~= rev or job.viewKey ~= key then
         local f = state.filters;local favor=f.craftFavor==true;local learning=f.craftDiscover==true and not favor
-        job = {state=state, revision=rev, viewKey=key, query=query,favorites=f.craftFavoritesOnly==true,
+        job = {state=state, revision=rev, viewKey=key, query=query,favorites=not learning and f.craftFavoritesOnly==true,
             ranges=learning and {levelMin=0,levelMax=0,skillMin=0,skillMax=0} or P:RecipeFilters("Crafting"),catalogue=P:CraftCatalogue(), rows={}, empty={}, names={}, cursor=1,
             learning=learning,favor=favor,skill=learning and P:DiscoverySkill() or 0,allSkills=f.craftLearnAllSkills==true,
             mode=(learning or favor) and "All recipes" or f.craftAccess,
             profession=favor and f.craftFavorProfession or not favor and f.craftProfession,
-            profitOnly=not favor and (learning or f.craftProfitOnly == true), minimum=learning and 0 or tonumber(f.craftMinimum) or 0,
+            profitOnly=learning and f.craftLearnProfitOnly==true or not f.craftDiscover and f.craftProfitOnly==true,
+            minimum=learning and 0 or tonumber(f.craftMinimum) or 0,
             itemRevision=A.itemDataRevision or 0, summary={recipes=0, learned=0, profitable=0, unpriced=0, loading=0, shown=0, priced=0, rangeFiltered=0,requirementsMissing=0,professions={}}}
+        if not favor then job.summary.refreshEntries={} end
         A.craftCatalogueJob = job
         -- Small imported books can finish immediately. Larger catalogues always
         -- yield; the same 1ms budget covers all three initial slices combined.
@@ -193,6 +205,16 @@ end
 function A.AppendCraftCatalogueTooltip(tooltip, row)
     if not row or not row.recipe then return end
     A.AppendCraftAuctionTooltip(tooltip,row)
+    if row.outputQuote and row.price then
+        if row.capped then
+            tooltip:AddLine("Latest AH price per item  "..A.Money(row.outputQuote.price),1,.82,.35,true)
+            tooltip:AddLine("Safe price before fees  "..A.Money(row.price),.7,.85,1,true)
+        else
+            tooltip:AddLine("Sale price per item before fees  "..A.Money(row.price),1,.82,.35,true)
+        end
+        if row.historyPending then tooltip:AddLine("Safe price pending history",1,.7,.35,true) end
+        if row.historical then tooltip:AddLine("Includes historical prices. Check live prices.",1,.7,.35,true) end
+    end
     if row.favorMeta then
         tooltip:AddLine(row.favorCost.." Merchant's Favor",1,.82,.35,true)
         tooltip:AddLine(P:FavorVendorText(row.favorMeta),.6,.85,1,true)

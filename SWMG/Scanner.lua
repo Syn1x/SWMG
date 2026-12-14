@@ -217,7 +217,7 @@ function S:PrepareCandidatesTick()
             local key=A.Market.CopyKey(row.key)
             -- Keep old observation dates. Copying a catalogue is not a new quote.
             local saved={key=key,name=row.name,link=row.link,quantity=row.quantity,price=row.price,
-                checked=row.checked,browsePrice=row.browsePrice,
+                checked=row.checked,browsePrice=row.browsePrice,listingBid=row.listingBid,listingBuyout=row.listingBuyout,commodity=row.commodity,
                 seen=row.seen or r.sourceRecord.meta.completedAt or r.sourceRecord.meta.startedAt,bulk=row.bulk}
             r.catalogue[#r.catalogue+1]=saved
             r.marketByKey[A.Key(key)]=saved
@@ -311,6 +311,7 @@ function S:GearCatalogueTick()
         saved.link=row.appearanceLink
         saved.name=A.CachedItemName(saved.key,saved.link,saved.name)
         saved.quantity,saved.browsePrice,saved.seen,saved.checked=row.totalQuantity,row.minPrice,time(),false
+        saved.listingBid,saved.listingBuyout=nil,nil
         r.gearReadIndex=r.gearReadIndex+1
     end
     r.marketCount=#r.catalogue
@@ -530,6 +531,7 @@ function S:ReadBulkResult(index)
     local total = r.bulkTotals[keyString] or {quantity = 0}
     r.bulkTotals[keyString] = total
     total.quantity = total.quantity + quantity
+    A.ObserveListingPrices(total,(info[11] or 0)>0 and info[11] or info[8],buyout)
     if buyout and buyout > 0 then
         local unit = buyout / quantity
         total.price = math.min(total.price or unit, unit)
@@ -592,6 +594,7 @@ function S:NextSearch()
     run.current = entry
     run.currentPrices, run.currentOffers, run.currentSeen = {}, {}, {}
     run.currentMinimum, run.currentQuantity, run.priceSeen = nil, 0, {}
+    run.currentListingPrices={}
     run.lastCount, run.noProgress = 0, 0
     self:Queue("SendSearchQuery", entry.key, {}, true)
     report(string.format("Checking %d / %d: %s", run.queueIndex, #run.queue,
@@ -640,14 +643,10 @@ function S:SearchEvent(commodity, keyOrID)
         if keyOrID ~= current.key.itemID then return end
     elseif not keyOrID or A.Key(keyOrID) ~= A.Key(current.key) then return end
     run.waiting = nil
-    local full = commodity and AH.HasFullCommoditySearchResults(current.key.itemID)
-        or (not commodity and AH.HasFullItemSearchResults(current.key))
-    local count = commodity and AH.GetNumCommoditySearchResults(current.key.itemID)
-        or AH.GetNumItemSearchResults(current.key)
     -- Some clients signal an update before the search exists. Auctionator's
     -- installed scanner treats this as an unaccepted search, not a next page.
-    local absent = AH.HasSearchResults and not AH.HasSearchResults(current.key)
-    if absent or not full and count == 0 then
+    local count,full,missing=A.SearchResultState(current.key,commodity)
+    if missing then
         if run.emptyRetries < 1 then
             run.emptyRetries=run.emptyRetries+1
             self:Queue("SendSearchQuery",current.key,{},true);run.action.notBefore=GetTime()+2
@@ -672,22 +671,18 @@ end
 function S:ReadResult(index)
     local run = self.run
     local c = run.current
-    local row = c.commodity and AH.GetCommoditySearchResultInfo(c.key.itemID, index)
-        or AH.GetItemSearchResultInfo(c.key, index)
+    local row = A.ReadSearchListing(c.key,index,c.commodity)
     if not row then return false end
-    local price = c.commodity and row.unitPrice
-        or (row.buyoutAmount and row.quantity > 0 and row.buyoutAmount / row.quantity)
-    local priceID = row.auctionID or index
-    if not run.priceSeen[priceID] then
-        run.priceSeen[priceID] = true
+    local price,lot=A.SearchListingAmounts(row,c.commodity)
+    if A.FirstListingObservation(run.priceSeen,row.auctionID,index) then
         run.currentQuantity = run.currentQuantity + row.quantity
+        local bid=not c.commodity and ((row.bidAmount or 0)>0 and row.bidAmount or row.minBid)
+        A.ObserveListingPrices(run.currentListingPrices,bid,c.commodity and row.unitPrice or row.buyoutAmount)
         if price and price > 0 then run.currentMinimum = math.min(run.currentMinimum or price, price) end
+        if c.material then A.AddPrice(run.currentPrices,c.key.itemID,price,row.quantity) end
     end
-    if c.material then
-        local price = c.commodity and row.unitPrice
-            or (row.buyoutAmount and row.quantity > 0 and row.buyoutAmount / row.quantity)
-        A.AddPrice(run.currentPrices, c.key.itemID, price, row.quantity)
-    elseif c.gear and row.buyoutAmount and row.buyoutAmount > 0 and row.quantity > 0
+    if not c.material and c.gear and row.auctionID and row.auctionID>0
+        and row.buyoutAmount and row.buyoutAmount > 0 and row.quantity > 0
         and not row.containsOwnerItem and not row.containsAccountItem then
         if not row.itemLink then return false end
         local item = A.ReadItem(row.itemLink, c.key.itemID)
@@ -695,7 +690,7 @@ function S:ReadResult(index)
         if not run.currentSeen[row.auctionID] and not run.seenAuctions[row.auctionID] then
             run.currentSeen[row.auctionID] = true
             run.currentOffers[#run.currentOffers + 1] = {item = item, key = c.key,
-                auctionID = row.auctionID, quantity = row.quantity, buyout = row.buyoutAmount,
+                auctionID = row.auctionID, quantity = lot, buyout = row.buyoutAmount,
                 seenAt = time()}
         end
     end
@@ -742,6 +737,8 @@ function S:ReadTick()
     local saved = run.marketByKey[A.Key(run.current.key)]
     if saved then
         saved.price, saved.quantity, saved.checked, saved.seen = run.currentMinimum, run.currentQuantity, true, time()
+        saved.commodity=run.current.commodity
+        saved.listingBid,saved.listingBuyout=run.currentListingPrices.listingBid,run.currentListingPrices.listingBuyout or false
         saved.name = A.ResolveName(saved.key, saved.link, saved.name)
     end
     run.checked = run.checked + 1
@@ -760,6 +757,7 @@ function S:Finish()
             local total = run.bulkTotals[A.Key(saved.key)]
             if total then
                 saved.price, saved.quantity, saved.checked, saved.bulk = total.price, total.quantity, true, true
+                saved.listingBid,saved.listingBuyout=total.listingBid,total.listingBuyout or false
                 saved.seen = time(); run.checked = run.checked + 1
             end
             run.finalizeIndex = run.finalizeIndex + 1

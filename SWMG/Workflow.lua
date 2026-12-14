@@ -57,18 +57,27 @@ function A.WorkbenchResults()
     return rows
 end
 function A.RememberDepth(result)
-    local levels, lots = {}, {}
+    local levels, lots, ownLevels = {}, {}, {}
     for _, row in ipairs(result.rows) do
+        local listed=row.listedQuantity or row.quantity or 0
+        local available=A.ListingSupply(row)
+        local owned=listed-available
+        if owned>0 then
+            local last=ownLevels[#ownLevels]
+            if last and last.price==row.price then last.quantity=last.quantity+owned
+            else ownLevels[#ownLevels+1]={price=row.price,quantity=owned} end
+        end
         if (row.available or 0) > 0 and not (row.own and not result.commodity) then
             if not result.commodity then lots[#lots + 1] = {quantity = row.available, price = row.price,
                 total = row.total or row.price * row.available, auctionID = row.auctionID} end
             local last = levels[#levels]
-            if last and last.price == row.price then last.quantity = last.quantity + row.available
-            else levels[#levels + 1] = {price = row.price, quantity = row.available} end
+            if last and last.price == row.price then last.quantity = last.quantity + available
+            else levels[#levels + 1] = {price = row.price, quantity = available} end
         end
     end
     A.FeatureState().depth[A.Key(result.key)] = {at = result.seen, commodity = result.commodity, levels = levels,
-        lots = not result.commodity and lots or nil}
+        listingBid=result.listingBid,listingBuyout=result.listingBuyout,listingUnits=result.listingUnits,individualListings=result.individualListings,
+        ownLevels = #ownLevels>0 and ownLevels or false, lots = not result.commodity and lots or nil}
     A.depthRevision = (A.depthRevision or 0) + 1
 end
 function A.DepthQuote(key, quantity)
@@ -83,7 +92,7 @@ function A.DepthQuote(key, quantity)
     end
     return {cost = left == 0 and total or nil, quotedCost = total, filled = quantity - left, missing = left, highest = highest,
         average = left == 0 and total / quantity or nil, available = available, at = book.at, stale = time() - book.at > 86400,
-        commodity = book.commodity, lowest = book.levels[1] and book.levels[1].price}
+        commodity = book.commodity, individualListings = book.individualListings, lowest = book.levels[1] and book.levels[1].price}
 end
 -- One retained summary per recent range serves both reports and per-item
 -- profession metrics. It is session-only and invalidated by ledger edits.
@@ -168,6 +177,7 @@ function A.DiagnosticsText()
         "Transaction: " .. (M.pending and (M.pending.kind .. " / " .. M.pending.state) or "None"),
         "Last confirmation display issue: " .. tostring(M.reviewError or "None"),
         "Last transaction call: " .. (M.lastTradeCall and (M.lastTradeCall.action.." / "..M.lastTradeCall.state.." / "..tostring(M.lastTradeCall.detail or "No event yet")) or "None"),
-        "DE recorder: " .. (A.learningRun and "Matching cast and loot" or "Idle"),
+        "DE recorder: " .. (A.learningRun and "Matching cast and loot" or "Idle") ..
+            (A.MageTrades.IsMage() and "\nLast water trade: "..(A.FeatureState().lastWaterTrade or "None observed") or ""),
         "", A.PerformanceText()}, "\n")
 end

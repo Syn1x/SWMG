@@ -1,73 +1,45 @@
 local _,A=...
 local P,M=A.Profession,A.Market
-local tierReputation={Journeyman=75,Expert=125,Artisan=200}
 function A.WritsVisible()
     return A.FrameVisible(A.professionPanel) and A.professionPanel.page=="Writs"
 end
 function P:WritSettings()
     local s=self:State();s.writOptions=s.writOptions or {}
     local o=s.writOptions
+    if o.sort==nil then o.sort="Rep" end
     if o.owned==nil then o.owned=true end
     if o.available==nil then o.available=true end
     if not P.Whole(o.averageCount,1,150)then o.averageCount=5 end
-    if not tierReputation[o.tier]then o.tier=nil end
+    if not A.WritTiers[o.tier]then o.tier=nil end
     return o
 end
 function P:WritTierLabel(tier)
-    return tierReputation[tier] and (tier.." - "..tierReputation[tier].." rep") or "All difficulties"
-end
-local function resetSeconds(value)
-    return type(value)=="number" and value==value and value>=0 and value<=93600
-end
-function P:WritResetSeconds()
-    local now=GetTime();local cache=self.writReset
-    if not cache or cache.scope~=M.scope then cache={scope=M.scope};self.writReset=cache end
-    local expired=cache.deadline and now>=cache.deadline and not cache.expired
-    if expired then
-        cache.expired=true
-        A.writQuestRevision=(A.writQuestRevision or 0)+1;A.uiRevision=(A.uiRevision or 0)+1
-    end
-    if expired or not cache.nextCheck or now>=cache.nextCheck then
-        local seconds=P.Call((C_DateAndTime or {}).GetSecondsUntilDailyReset)
-        if not resetSeconds(seconds)then seconds=P.Call(GetQuestResetTime)end
-        if resetSeconds(seconds)then
-            if cache.expired and not expired and seconds>0 then
-                A.writQuestRevision=(A.writQuestRevision or 0)+1;A.uiRevision=(A.uiRevision or 0)+1
-            end
-            cache.deadline=now+seconds;cache.expired=seconds==0
-        elseif not cache.deadline or cache.deadline<now then cache.deadline=nil end
-        cache.nextCheck=now+(cache.expired and 5 or 30)
-    end
-    return cache.deadline and math.max(0,math.ceil(cache.deadline-now)) or nil
-end
-function P:WritResetText(seconds)
-    if seconds==nil then return "Reset unknown"end
-    if seconds<=0 then return "Resetting..."end
-    return string.format("%d:%02d:%02d",math.floor(seconds/3600),math.floor(seconds/60)%60,seconds%60)
+    local reward=A.WritTiers[tier]
+    return reward and (tier.." - "..reward.rep.." rep") or "All difficulties"
 end
 function P:WritUnlockText(row)
-    if row.done then
-        local seconds=self:WritResetSeconds()
-        return seconds==nil and "Completed today. Daily reset time is unavailable from the client."
-            or seconds==0 and "Completed today. Waiting for the server to reset daily quests."
-            or ("Completed today. Daily reset in "..self:WritResetText(seconds)..".")
-    end
-    return row.eligible and "Available today." or ("Requires character level "..row.writ.minLevel.."; a daily reset does not unlock this writ.")
+    if row.done then return "Already completed on this character." end
+    if row.status=="Level unknown" then return "Character level unavailable." end
+    if not row.eligible then return "Requires character level "..row.writ.minLevel.."." end
+    return "Available on this character."
 end
-function P:UpdateWritCountdown(v)
-    if not v or not v.writCooldown then return end
-    local locked=v.page=="Writs" and not self:WritSettings().available
-    v.writCooldown:SetShown(locked);if not locked then return end
-    local clock=self:WritResetText(self:WritResetSeconds())
-    A.UpdateText(v.writCooldown,"Daily reset: "..clock.." | Level locks require the listed level.")
-    for _,b in ipairs(v.rows)do
-        if b:IsShown() and b.data and b.data.done then A.UpdateText(b.batch,A.ValueText(clock,"warning",true))end
-    end
-    if v.selected and not v.selected.eligible and v.writBuy then A.UpdateText(v.writBuy.prices.status,self:WritUnlockText(v.selected))end
+local function recordCompleted(state,quest)
+    state.completedWrits=state.completedWrits or {}
+    state.completedWrits[quest]=true
 end
-function A.WritCountdownTick()
-    if not A.WritsVisible()then return end
-    P:WritResetSeconds();P:UpdateWritCountdown(A.professionPanel)
+local function writCompleted(w,state)
+    if state.completedWrits and state.completedWrits[w.quest] then return true end
+    local completed=P.Call((C_QuestLog or {}).IsQuestFlaggedCompleted or IsQuestFlaggedCompleted,w.quest)
+    if completed==true then recordCompleted(state,w.quest) end
+    return completed
+end
+local function writRepCosts(w,total)
+    if total==nil then return end
+    local reward=A.WritTiers[w.tier]
+    return total/w.rep,reward and (total-reward.pouchMax)/w.rep
+end
+local function repMoney(value)
+    return A.MoneyText(value and math.ceil(value),value and value<0 and "positive" or "cost")
 end
 local function destination(w)
     return w.zone and w.npc and (w.zone.."\031"..w.npc) or "?"
@@ -96,13 +68,13 @@ function P:WritDestinations()
 end
 local function viewKey(query,pricesOnly)
     local o=P:WritSettings()
-    return table.concat({query or "",pricesOnly and "" or o.sort or "Total",pricesOnly and "" or o.averageCount,
+    return table.concat({query or "",pricesOnly and "" or o.sort,pricesOnly and "" or o.averageCount,
         o.profession or "",o.zone or "",o.destination or "",o.tier or "",tostring(o.available),tostring(o.owned)},"\030")
 end
 local function revision(query,pricesOnly)
     local o=P:WritSettings()
     return table.concat({M.scope or "",tostring(A.Writs),tostring(P:State().recipes),P.revision,A.recipeRevision or 0,A.PriceRevision(),A.inventoryRevision or 0,A.craftMaterialRevision or 0,A.qualityRevision or 0,
-        A.writQuestRevision or 0,math.floor(time()/60),P.Call(UnitLevel,"player") or 0,query or "",
+        A.writQuestRevision or 0,P.Call(UnitLevel,"player") or 0,query or "",
         viewKey(query,pricesOnly)},"/")
 end
 local function stock()
@@ -117,27 +89,25 @@ local function stock()
     end
     return counts
 end
+local function considerVendor(part, vendor, need)
+    if not vendor or vendor.restricted or vendor.extended or not P.Whole(vendor.at, 0, 1e12) then return end
+    local now = time()
+    if vendor.at > now or vendor.at < now - A.HISTORY_SECONDS then return end
+    A.ObservePriceExpiry(nil, vendor.at + A.HISTORY_SECONDS + 1)
+    if not P.Whole(vendor.bundle, 1) or not P.Whole(vendor.price, 1, 1e12) then return end
+    local bundles = math.ceil(need / vendor.bundle)
+    local units, total = bundles * vendor.bundle, bundles * vendor.price
+    if vendor.available ~= -1 and (not P.Whole(vendor.available, units, 1e6)) then return end
+    if part.cost and total >= part.cost then return end
+    part.cost, part.at, part.method = total, vendor.at, "Vendor"
+    part.vendor, part.buyQuantity = vendor.vendor, units
+    part.starting, part.partial, part.reason = false, false, nil
+end
 local function cost(id,quantity,job,name)
-    local have=job.owned and (job.stock[id] or 0) or 0
-    local need=math.max(0,quantity-have)
-    local q=A.MarketEstimate(A.BasicKey(id))
-    local part={key=q.key or A.BasicKey(id),name=name,quantity=quantity,have=math.min(quantity,have),need=need,
-        at=q.at,starting=q.mayBeBid or q.starting,partial=q.partial,method="AH"}
-    if need==0 then part.cost,part.method=0,"Bags";return part end
-    if q.price and not q.ambiguous and A.QualityPrice(part.key,q.at,q.complete)then
-        if q.quantity~=nil and q.quantity<need then part.reason="Not enough scanned stock"
-        else part.cost=math.ceil(q.price*need)end
-    end
-    local vendor=P:State().vendorQuotes[id]
-    if vendor and vendor.at and vendor.at>=time()-A.HISTORY_SECONDS and not vendor.extended
-        and P.Whole(vendor.bundle,1) and P.Whole(vendor.price,1,1e12) then
-        local bundles=math.ceil(need/vendor.bundle);local units=bundles*vendor.bundle
-        local total=bundles*vendor.price
-        if (vendor.available==-1 or (vendor.available or 0)>=units) and (not part.cost or total<part.cost)then
-            part.cost,part.at,part.method,part.starting,part.partial=total,vendor.at,"Vendor",false,false
-            part.vendor,part.buyQuantity=vendor.vendor,units
-        end
-    end
+    local part=P:TurnInItemCost(id,name,quantity,job)
+    if part.need==0 then return part end
+    considerVendor(part,job.state.vendorQuotes[id],part.need)
+    for _,offer in ipairs(job.vendors[id] or {}) do considerVendor(part,offer,part.need) end
     return part
 end
 local function routeCost(parts)
@@ -151,11 +121,10 @@ local function routeCost(parts)
 end
 function P:WritQuote(w,job)
     local active=P.Call((C_QuestLog or {}).IsOnQuest,w.quest)==true
-    local completed=(C_QuestLog or {}).IsQuestFlaggedCompleted or IsQuestFlaggedCompleted
-    local completion=P.Call(completed,w.quest);local done=completion==true
+    local completion=writCompleted(w,job.state);local done=completion==true
     local level=job.level
     local row={key=A.BasicKey(w.id),name=w.name,quality=3,writ=w,done=done,active=active,
-        eligible=not done and level~=nil and level>=w.minLevel,dailyKnown=type(completion)=="boolean",rep=w.rep,recipeOptions=job.recipes[w.itemID] or {}}
+        eligible=not done and level~=nil and level>=w.minLevel,completionKnown=type(completion)=="boolean",rep=w.rep,recipeOptions=job.recipes[w.itemID] or {}}
     row.writPart=cost(w.id,active and 0 or 1,job,"Craftsman's Writ: "..w.name)
     row.buyPart=cost(w.itemID,w.quantity,job,w.name)
     local best={row.writPart,row.buyPart}
@@ -181,15 +150,16 @@ function P:WritQuote(w,job)
     end end
     local _,at,starting,partial=routeCost(row.parts)
     row.priceAt,row.starting,row.partial=at,starting,partial
-    row.perRep=row.total and row.total/w.rep
-    row.status=done and "Done today" or level==nil and "Level unknown" or level<w.minLevel and ("Level "..w.minLevel)
+    row.perRep,row.bestCasePerRep=writRepCosts(w,row.total)
+    row.status=done and "Completed" or level==nil and "Level unknown" or level<w.minLevel and ("Level "..w.minLevel)
         or row.total==nil and "Missing price" or active and "Active quest" or row.route
     return row
 end
 local function less(a,b,sort)
     if a.eligible~=b.eligible then return a.eligible end
     if (a.total~=nil)~=(b.total~=nil)then return a.total~=nil end
-    local x,y=sort=="Rep" and a.perRep or a.total,sort=="Rep" and b.perRep or b.total
+    local field=sort=="BestCase" and "bestCasePerRep" or sort=="Rep" and "perRep" or "total"
+    local x,y=a[field],b[field]
     if x~=y then return (x or math.huge)<(y or math.huge)end
     if a.name~=b.name then return a.name<b.name end
     return a.writ.id<b.writ.id
@@ -205,7 +175,7 @@ end
 function P:CacheWritRows(job)
     local rows,summary={},{}
     for i,row in ipairs(job.rows)do rows[i]=row end
-    for _,key in ipairs({"total","hidden","missing","priced"})do summary[key]=job.summary[key]end
+    for _,key in ipairs({"total","hidden","missing","priced","refreshMaterials"})do summary[key]=job.summary[key]end
     table.sort(rows,function(a,b)return less(a,b,job.sort)end)
     local hold=self.writOrder
     if hold and (hold.viewKey~=job.viewKey or hold.scope~=M.scope or hold.state~=self:State() or hold.source~=A.Writs)then self.writOrder=nil;hold=nil end
@@ -257,7 +227,7 @@ function P:CacheWritRows(job)
         summary.groups,summary.display=groups,display
     elseif hold then table.sort(rows,heldLess)end
     summary.display=summary.display or rows
-    self.writCache={revision=job.revision,pricingRevision=job.pricingRevision,viewKey=job.viewKey,scope=M.scope,
+    self.writCache={refreshAt=job.refreshAt,revision=job.revision,pricingRevision=job.pricingRevision,viewKey=job.viewKey,scope=M.scope,
         questRevision=A.writQuestRevision,level=P.Call(UnitLevel,"player"),baseRows=job.rows,rows=rows,summary=summary}
     self.writJob=nil
     return rows,summary,false
@@ -265,18 +235,23 @@ end
 function P:WritRows(query)
     query=(query or ""):lower():match("^%s*(.-)%s*$")
     local rev=revision(query);local cache=self.writCache
-    if cache and cache.revision==rev then return cache.rows,cache.summary,false end
+    local fresh=cache and (not cache.refreshAt or time()<cache.refreshAt)
+    if fresh and cache.revision==rev then return cache.rows,cache.summary,false end
     local pricingRevision=revision(query,true);local o=self:WritSettings()
-    if cache and cache.scope==M.scope and cache.pricingRevision==pricingRevision then
-        return self:CacheWritRows({revision=rev,pricingRevision=pricingRevision,viewKey=viewKey(query),rows=cache.baseRows,
+    if fresh and cache.scope==M.scope and cache.pricingRevision==pricingRevision then
+        return self:CacheWritRows({refreshAt=cache.refreshAt,revision=rev,pricingRevision=pricingRevision,viewKey=viewKey(query),rows=cache.baseRows,
             summary=cache.summary,sort=o.sort,averageCount=o.averageCount})
     end
     local job=self.writJob
     if not job or job.revision~=rev then
-        job={revision=rev,pricingRevision=pricingRevision,viewKey=viewKey(query),query=query,professions=A.OwnCraftingProfessions(),recipes={},index=1,phase="recipes",rows={},
+        job={revision=rev,pricingRevision=pricingRevision,viewKey=viewKey(query),query=query,professions=A.OwnCraftingProfessions(),recipes={},vendors={},index=1,phase="vendors",rows={},
             level=P.Call(UnitLevel,"player"),stock=stock(),owned=o.owned,available=o.available,profession=o.profession,sort=o.sort,
             zone=o.zone,destination=o.destination,tier=o.tier,averageCount=o.averageCount,
-            state=self:State(),scope=M.scope,summary={total=#A.Writs,hidden=0,missing=0,priced=0}}
+            state=self:State(),scope=M.scope,materialSeen={},summary={refreshMaterials={},total=#A.Writs,hidden=0,missing=0,priced=0}}
+        job.vendorStock = job.state.vendorStock or {}
+        local inv=A.db.inventory and A.db.inventory[M.scope]
+        local bags=o.owned and inv and inv.bags
+        if bags and bags.at and bags.at>=time()-A.HISTORY_SECONDS then job.refreshAt=bags.at+A.HISTORY_SECONDS+1 end
         self.writJob=job
     end
     local reusable=cache and cache.scope==M.scope and cache.viewKey==job.viewKey
@@ -286,12 +261,20 @@ end
 function A.WritWork(budget)
     local job=P.writJob;if not job or not A.WritsVisible()then return end
     if job.state~=A.FeatureState() or job.scope~=M.scope or job.revision~=revision(job.query)then P.writJob=nil;return end
-    local market=A.SavedMarketIndex()
-    if market and not market.ready or A.CurrentPricesPending()then return end
+    if A.CurrentPricesPending() then return end
     local slice=A.WorkBudget(32,1.5)
     while slice() and budget()do
         A.backgroundWorked=true
-        if job.phase=="recipes" then
+        if job.phase=="vendors" then
+            local token, offer = next(job.vendorStock, job.cursor)
+            job.cursor = token
+            if not token then job.phase = "recipes"
+            elseif offer.id and not offer.restricted and not offer.extended then
+                local entries = job.vendors[offer.id] or {}
+                job.vendors[offer.id] = entries
+                entries[#entries + 1] = offer
+            end
+        elseif job.phase=="recipes" then
             local key,r=next(job.state.recipes,job.cursor);job.cursor=key
             if not key then job.phase,job.index="writs",1
             else
@@ -311,9 +294,16 @@ function A.WritWork(budget)
                 and (not job.zone or w.zone==job.zone)
                 and (not job.destination or destination(w)==job.destination)
                 and (job.query=="" or text:find(job.query,1,true) or tostring(w.id)==job.query or tostring(w.itemID)==job.query)then
-                local row=P:WritQuote(w,job)
+                local row=A.WithPriceExpiry(job,P.WritQuote,P,w,job)
                 if (job.available and not row.eligible) or (not job.available and row.eligible) then job.summary.hidden=job.summary.hidden+1
                 else
+                    P:AddRefreshItem(job,w.id)
+                    P:AddRefreshItem(job,w.itemID)
+                    for _,recipe in ipairs(row.recipeOptions) do
+                        if not recipe.incomplete and not recipe.disabled and not recipe.ambiguous then
+                            P:AddRefreshMaterials(job,recipe.reagents)
+                        end
+                    end
                     job.rows[#job.rows+1]=row
                     local field=row.total==nil and "missing" or "priced";job.summary[field]=job.summary[field]+1
                 end
@@ -326,7 +316,7 @@ function P:WritPurchaseRecipe(row)
     if row.crate then return self:CratePurchaseRecipe(row)end
     local w=row.writ;local level=P.Call(UnitLevel,"player")
     if not level or level<w.minLevel then return nil,"This writ requires character level "..w.minLevel.."." end
-    if P.Call((C_QuestLog or {}).IsQuestFlaggedCompleted or IsQuestFlaggedCompleted,w.quest)==true then return nil,"This writ is already completed today." end
+    if writCompleted(w,self:State())==true then return nil,"Already completed on this character." end
     local active=P.Call((C_QuestLog or {}).IsOnQuest,w.quest)==true
     local cached=self.writPurchaseRecipe
     if cached and cached.writ==w and cached.active==active then return cached.recipe end
@@ -434,8 +424,9 @@ function P:RefreshWritPurchase(v)
     ui.check:Show();ui.buy:Show()
     ui.check:SetEnabled(not busy and A.ahOpen and recipe~=nil and target~=nil)
     ui.sets:SetEnabled(not busy and recipe~=nil)
-    ui.buy:SetEnabled(not busy and A.ahOpen and plan and plan==A.craftMaterialOrder and plan.ready and plan.prepared and A.CraftMaterialTotals(plan)>0)
-    ui.buy:SetText(A.MaterialBuyText(plan))
+    local buyText,canBuy,goldWarning=A.MaterialBuyText(plan)
+    ui.buy:SetEnabled(not busy and A.ahOpen and canBuy and plan.prepared~=nil)
+    ui.buy:SetText(buyText)
     ui.remainder:Hide()
     local tier=forged and plan and plan==A.craftMaterialOrder and plan.entries[1].forgedTier or nil
     local newBatch=tier and not plan.forgedBatch and (plan.entries[1].purchased or 0)==0
@@ -480,9 +471,16 @@ function P:RefreshWritPurchase(v)
     end
     A.UpdateText(prices.total,plan and ((priceChanged and "New live total: " or forged and "Empty crate to buy: " or "Total to buy: ")..A.MoneyText(not unknown and total or nil,"cost")) or "")
     local favor=crates and v.selected and v.selected.crate.favor
-    local reward=v.selected and v.selected.writ.rep
-    local repText=reward and (self:WritTierLabel(v.selected.writ.tier).." (base)\nBuy cost / rep: "..A.MoneyText(not unknown and math.ceil((total+(plan and plan.spent or 0))/reward) or nil,"cost")) or "Reputation unknown"
-    A.UpdateText(prices.limits,plan and (crates and (favor and (favor.." base Favor | Cost / Favor: "..A.MoneyText(not unknown and math.ceil((total+(plan.spent or 0))/favor) or nil,"cost")) or "Favor reward unknown") or repText) or "")
+    local rewardText=""
+    if plan and not crates then
+        local w=v.selected.writ
+        local upfront,bestCase=writRepCosts(w,not unknown and (total+(plan.spent or 0)) or nil)
+        rewardText=self:WritTierLabel(w.tier).." (base) | Pouch up to "..A.Money(A.WritTiers[w.tier].pouchMax)
+            .."\nBuy cost / rep: "..repMoney(upfront).."\nBest case / rep: "..repMoney(bestCase)
+    elseif plan and favor then
+        rewardText=favor.." base Favor | Cost / Favor: "..A.MoneyText(not unknown and math.ceil((total+(plan.spent or 0))/favor) or nil,"cost")
+    elseif plan then rewardText="Favor reward unknown" end
+    A.UpdateText(prices.limits,rewardText)
     if favorMode and plan then
         local reward=favor and favor*plan.crafts
         A.UpdateText(prices.limits,plan.crafts.." set(s) | "..(reward and (reward.." base Favor") or "Favor reward unknown")
@@ -505,6 +503,8 @@ function P:RefreshWritPurchase(v)
     if not A.ahOpen then text="Saved prices. Visit an auction house to buy."end
     if forged then text=text.."\nThis button buys only the empty crate."end
     if plan and not plan.priceReview then text=A.TradeProgressText(v.page,text,plan) end
+    if goldWarning and A.ahOpen and not busy then text=A.WarningText(goldWarning) end
+    if v.selected and not crates and not v.selected.eligible then text=self:WritUnlockText(v.selected) end
     A.UpdateText(prices.status,text)
 end
 function P:WritPurchaseText(row)
@@ -534,10 +534,13 @@ function P:WritPurchaseText(row)
     return table.concat(lines,"\n")
 end
 function P:WritDetail(row)
-    if not row then return "Ranks each writ independently using saved market prices.\n\nTotal includes the writ and the cheapest eligible supply route: buy the item or craft a recipe known by this character.\n\nBag items can reduce cash needed. Items reserved for other recipes are excluded.\n\nBase reputation; cost is before the Coin Pouch reward. Select a writ for its item, quantities and turn-in location."end
+    if not row then return "Ranks each writ independently using saved market prices.\n\nTotal includes the writ and the cheapest eligible supply route: buy the item or craft a recipe known by this character.\n\nBag items can reduce cash needed. Items reserved for other recipes are excluded.\n\nCost / rep uses the upfront cost. Best case / rep assumes the largest possible Coin Pouch. Select a writ for its item, quantities and turn-in location."end
     local w=row.writ;local lines={self:WritPurchaseText(row),"",A.ValueText("Turn-in comparison","value",true),A.ValueText(w.tier.." | "..w.profession,"value",true),
         "Deliver: "..w.quantity.." x "..w.name,A.ValueText(w.rep.." base reputation","positive",true),
-        "Total to spend: "..A.MoneyText(row.total,"cost"),"Cost / rep: "..A.MoneyText(row.perRep and math.ceil(row.perRep),"cost"),
+        "Total to spend: "..A.MoneyText(row.total,"cost"),"Cost / rep: "..repMoney(row.perRep),
+        "Coin Pouch pays up to "..A.Money(A.WritTiers[w.tier].pouchMax)..".",
+        "Best case / rep: "..repMoney(row.bestCasePerRep).." at the maximum payout.",
+        "A negative cost means the pouch could cover your spending with gold left over.",
         "Route: "..row.route..(row.status~=row.route and (" | "..row.status) or ""),""}
     for _,part in ipairs(row.parts)do
         if part==row.writPart and row.active then lines[#lines+1]="Writ already accepted; no additional writ needed."
@@ -552,19 +555,19 @@ function P:WritDetail(row)
     lines[#lines+1]="Craft route: "..(#row.recipeOptions==0 and "Recipe not known on this character" or A.MoneyText(row.craftCost,"cost"))
     lines[#lines+1]="";lines[#lines+1]=self:WritDestinationText(w)..(w.x and w.y and (" ("..w.x..", "..w.y..")") or "")
     if destination(w)=="?"then lines[#lines+1]="Turn-in location not recorded. Use the quest map."end
-    lines[#lines+1]="Requires character level "..w.minLevel..". Each writ is a separate daily."
-    if row.done then lines[#lines+1]="Completed today. The live daily-reset countdown is below the list."end
-    if not row.dailyKnown then lines[#lines+1]=A.WarningText("Client daily completion status unavailable; check your quest log.")end
+    lines[#lines+1]="Requires character level "..w.minLevel..". Each named writ can be completed once per character."
+    if row.done then lines[#lines+1]="Already completed on this character."end
+    if not row.completionKnown then lines[#lines+1]=A.WarningText("Completion status unavailable. Check your quest log.")end
     lines[#lines+1]=row.priceAt and ("Oldest used price: "..A.PriceAge(row.priceAt)) or "Uses owned items or missing prices."
     if row.starting then lines[#lines+1]=A.WarningText("Starting asks may be bids. View listings before buying.")end
     if row.partial then lines[#lines+1]=A.WarningText("Includes a partial market scan.")end
-    lines[#lines+1]="One turn-in estimate, before Coin Pouch rewards. Bag credit: "..(self:WritSettings().owned and "on (unreserved stock only)." or "off.")
+    lines[#lines+1]="Bag credit: "..(self:WritSettings().owned and "on (unreserved stock only)." or "off.")
     return table.concat(lines,"\n")
 end
 function P:WritChoices(v,kind)
     if v.page~="Writs" or M.pending or M:Busy() or A.Scanner:Busy()then return end
     local o=self:WritSettings();local choices,selected,anchor
-    if kind=="sort"then choices={{text="Lowest cost / rep",value="Rep"},{text="Lowest total",value="Total"},{text="By destination",value="Destination"},{text="Cheapest locations",value="DestinationCost"}};selected=o.sort or "Total";anchor=v.modeButton
+    if kind=="sort"then choices={{text="Lowest cost / rep",value="Rep"},{text="Best case / rep",value="BestCase"},{text="Lowest total",value="Total"},{text="By destination",value="Destination"},{text="Cheapest locations",value="DestinationCost"}};selected=o.sort;anchor=v.modeButton
     elseif kind=="tier"then
         choices={{text="All difficulties",value=false}};selected=o.tier or false;anchor=v.writTier
         for _,tier in ipairs({"Journeyman","Expert","Artisan"})do choices[#choices+1]={text=self:WritTierLabel(tier),value=tier}end
@@ -606,7 +609,7 @@ function P:WritScrollView(v,summary)
     local maximum=math.max(0,#v.writDisplay-(v.visibleRows or 15))
     v.offset=math.max(0,math.min(v.offset or 0,maximum))
     v.previousPage:Hide();v.nextPage:Hide();v.writWheel:Show()
-    local height=(v.visibleRows or 15)*25
+    local height=(v.visibleRows or 15)*(v.listStep or 25)
     local layout="writ:"..height
     if v.listScrollLayout~=layout then
         v.listScrollLayout=layout
@@ -673,10 +676,12 @@ function P:CheckWritPrices(row)
 end
 function A.WritQuestChanged(event,id)
     if not A.db then return end
-    if event=="DAILY_QUESTS_RESET"then P.writReset=nil end
     if event=="QUEST_TURNED_IN"then
         local found=false;for _,w in ipairs(A.Writs)do if w.quest==id then found=true;break end end
         if not found then return end
+        local state=A.FeatureState()
+        if not state then return end
+        recordCompleted(state,id)
     end
     A.writQuestRevision=(A.writQuestRevision or 0)+1;A.uiRevision=(A.uiRevision or 0)+1
 end

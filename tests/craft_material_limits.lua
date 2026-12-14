@@ -42,6 +42,52 @@ local function calls(name)local n=0;for _,c in ipairs(T.calls())do if c.name==na
 local function noPurchase()eq(calls('confirmPurchase'),0);eq(calls('buyItem'),0)end
 local function buy()click(A.suite.craftMaterials.buy.scripts.OnClick)end
 
+local function panelProgress()
+    A.RefreshCraftMaterialControls(A.suite,M:Busy())
+    return T.plain(A.suite.craftMaterials.purchaseProgress:GetText())
+end
+
+test('material progress keeps the original target, shows the next eligible tier, and counts only receipts',function()
+    local r=reset();r.reagents={{id=201,quantity=1,name='Silk Cloth'}}
+    A.SetCraftMaterialLimit(r,201,'2s 20c')
+    F.listings(201,{{unitPrice=200,quantity=13},{unitPrice=250,quantity=4,numOwnerItems=4},
+        {unitPrice=400,quantity=12}},true,true)
+    local p=checked(r,25);eq(p.crafts,13);eq(p.entries[1].nextAboveLimit,400)
+    local function counts(bought,left)
+        local text=panelProgress()
+        check(text:find('Bought '..bought..' of 25 ',1,true),text)
+        check(text:find(left..' remaining',1,true),text)
+        check(text:find('4s 00c each | Your limit 2s 20c',1,true),text)
+    end
+    counts(0,25);buy();T.event('COMMODITY_PRICE_UPDATED',200,2600);counts(0,25)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');counts(13,12)
+    T.event('COMMODITY_PURCHASE_SUCCEEDED');counts(13,12)
+    F.listings(201,{{unitPrice=400,quantity=12}},true,true)
+    p=checked(r,25);counts(13,12)
+    check(not p.prepared);eq(calls('startPurchase'),1)
+    F.listings(201,{{unitPrice=200,quantity=12},{unitPrice=500,quantity=15}},true,true)
+    p=checked(r,25);check(not panelProgress():find('Next tier',1,true))
+    buy();T.event('COMMODITY_PRICE_UPDATED',200,2400);T.event('COMMODITY_PURCHASE_SUCCEEDED')
+    check(panelProgress():find('0 remaining',1,true))
+    p=checked(r,25);check(panelProgress():find('Bought 0 of 25 ',1,true))
+end)
+
+test('a balanced multi-material order identifies the limiting ingredient and distinguishes missing stock',function()
+    local r=reset()
+    F.listings(201,{{unitPrice=200,quantity=25},{unitPrice=900,quantity=10}},true,true)
+    F.listings(202,{{unitPrice=50,quantity=0},{unitPrice=400,quantity=25}},true,true)
+    A.SetCraftMaterialLimit(r,202,'70c')
+    local p=checked(r,25);check(not p.ready);local text=panelProgress()
+    local vial=T.plain(A.ItemLabel(p.entries[2]))
+    check(text:find('Bought 0 of 25 '..vial..' | 25 remaining',1,true),text)
+    check(text:find('4s 00c each | Your limit 0s 70c',1,true),text)
+    check(not p.entries[1].nextAboveLimit)
+    F.listings(202,{},true,true)
+    p=checked(r,25);check(not p.ready);check(not panelProgress():find('Next tier',1,true))
+    A.suite.craftCount:SetText('2');panelProgress();check(not A.suite.craftMaterials.purchaseProgress:IsShown())
+    noPurchase()
+end)
+
 test('recipe Auto limits exclude expensive tiers and balance every material to complete crafts',function()
     local r=reset();local p=checked(r)
     eq(p.target,100);eq(p.requestedCrafts,100);eq(p.crafts,20);eq(p.output,20)
@@ -134,6 +180,7 @@ test('recipe caps pause a later ingredient when its eligible stock shrinks',func
     T.event('COMMODITY_PURCHASE_SUCCEEDED');settle()
     eq(p.spent,4000);check(not p.auto and not p.prepared);eq(calls('startPurchase'),1)
     eq(p.entries[2].need,20);buy();eq(calls('startPurchase'),1)
+    local text=panelProgress();check(text:find(T.plain(A.ItemLabel(p.entries[2])),1,true),text)
 end)
 
 test('recipe limit edits revoke the prepared purchase without starting another search',function()
@@ -175,11 +222,12 @@ test('recipe caps permit explicitly quoted indivisible stack extras without lift
     F.listings(201,{{auctionID=21,buyoutAmount=400,quantity=2,itemLink='item:201'},
         {auctionID=22,buyoutAmount=600,quantity=3,itemLink='item:201'},
         {auctionID=23,buyoutAmount=1000000,quantity=1,itemLink='item:201'}},false,true)
-    local p=checked(r,3);eq(p.crafts,3);eq(p.entries[1].quote.quantity,5);eq(p.entries[1].quote.extra,2)
+    local p=checked(r,4);eq(p.crafts,4);eq(p.entries[1].quote.quantity,5);eq(p.entries[1].quote.extra,1)
     buy();eq(calls('buyItem'),1);T.event('AUCTION_HOUSE_PURCHASE_COMPLETED',21)
     F.listings(201,{{auctionID=22,buyoutAmount=600,quantity=3,itemLink='item:201'}},false,true);settle()
     buy();eq(calls('buyItem'),2);T.event('AUCTION_HOUSE_PURCHASE_COMPLETED',22)
     eq(p.spent,1000);eq(p.entries[1].incoming,5);check(not p.auto)
+    check(panelProgress():find('4 needed | 1 extra',1,true))
 end)
 
 test('recipe incomplete final commodity depth cannot approve a purchase',function()
@@ -201,6 +249,10 @@ local function finishLimitedBatch(r)
 end
 local function review()
     check(A.ReviewCraftRemainder());settle();return A.craftMaterialOrder
+end
+local function readyToBuy()
+    local ui=A.suite.craftMaterials
+    eq(ui.buy:GetText(),'Buy now');check(ui.buy.enabled);check(not ui.remainder:IsShown())
 end
 
 test('default recipe tolerance accepts exactly twenty copper above the projected lowest price',function()
@@ -235,21 +287,25 @@ test('remainder review quotes unbought materials without raising limits reservin
     eq(p.entries[1].need,80);eq(p.entries[1].unitMaximum,300);eq(A.CraftMaterialTotals(p),28000)
     eq(A.CraftMaterialLimitText(r,201),'2s 20c');eq(calls('startPurchase'),buys)
     eq(A.FeatureState().craftShopping.orders[p.reservationKey].amounts[A.Key(T.key(201))],20)
-    eq(A.suite.craftMaterials.buy:GetText(),'Approve & buy');check(not A.suite.craftMaterials.rows[1].limit.enabled)
-    check(A.suite.craftMaterials.status:GetText():find('Approve & buy accepts this batch',1,true))
+    readyToBuy();check(not A.suite.craftMaterials.rows[1].limit.enabled)
+    local text=T.plain(A.suite.craftMaterials.status:GetText())
+    check(text:find(A.PlainMoney(28000),1,true));check(text:find(A.PlainMoney(220),1,true))
+    check(text:find('Buy now',1,true))
 end)
 
-test('declining higher recipe prices preserves the completed batch and original caps',function()
-    local r=reset();local old=finishLimitedBatch(r);local buys=calls('startPurchase');review()
-    A.DeclineCraftPriceReview();eq(A.craftMaterialOrder,old);eq(old.spent,5000)
-    eq(A.CraftMaterialLimitText(r,201),'2s 20c');eq(calls('startPurchase'),buys)
-    check(A.CanReviewCraftRemainder(old));buy();eq(calls('startPurchase'),buys)
+test('leaving a reviewed recipe alone keeps its original limits and purchased quantity',function()
+    local r=reset();local old=finishLimitedBatch(r);local starts=calls('startPurchase')
+    review();readyToBuy();T.advance(31);A.RefreshSuite()
+    eq(calls('startPurchase'),starts);check(not A.suite.craftMaterials.buy.enabled)
+    local p=checked(r);eq(A.CraftMaterialTotals(p),0);eq(p.spent,old.spent);eq(p.entries[1].purchased,20)
+    eq(p.entries[1].unitMaximum,220);eq(A.CraftMaterialLimitText(r,201),'2s 20c')
+    check(A.CanReviewCraftRemainder(p));buy();eq(calls('startPurchase'),starts)
 end)
 
 test('approving a remainder buys only its reviewed quantity and locks its higher limits',function()
     local r=reset();finishLimitedBatch(r);local p=review();local starts=calls('startPurchase')
-    buy();eq(calls('startPurchase'),starts+1);eq(M.pending.quantity,80);check(not p.priceReview)
-    eq(A.CraftMaterialLimitText(r,201),'3s');eq(p.approvedRemaining,28000)
+    readyToBuy();buy();eq(calls('startPurchase'),starts+1);eq(M.pending.quantity,80);check(not p.priceReview)
+    eq(A.CraftMaterialLimitText(r,201),'2s 20c');eq(p.entries[1].unitMaximum,300);eq(p.approvedRemaining,28000)
     T.event('COMMODITY_PRICE_UPDATED',300,24000);T.event('COMMODITY_PURCHASE_SUCCEEDED');settle()
     eq(p.entries[1].incoming,100);eq(p.prepared.quote.quantity,80)
     buy();T.event('COMMODITY_PRICE_UPDATED',50,4000);T.event('COMMODITY_PURCHASE_SUCCEEDED')
@@ -257,7 +313,7 @@ test('approving a remainder buys only its reviewed quantity and locks its higher
 end)
 
 test('a price increase after remainder approval still rejects the server purchase',function()
-    local r=reset();finishLimitedBatch(r);local p=review();buy();local confirmations=calls('confirmPurchase')
+    local r=reset();finishLimitedBatch(r);local p=review();readyToBuy();buy();local confirmations=calls('confirmPurchase')
     F.listings(201,{{unitPrice=301,quantity=80}},true,true)
     T.event('COMMODITY_PRICE_UPDATED',301,24080)
     eq(calls('confirmPurchase'),confirmations);check(not M.pending and not p.auto);eq(p.spent,5000)
@@ -267,21 +323,41 @@ test('target and recipe limit changes invalidate an unapproved remainder',functi
     for _,change in ipairs({function(r)A.suite.craftCount:SetText('200')end,
         function(r)A.SetCraftMaterialLimit(r,201,'1s')end})do
         local r=reset();finishLimitedBatch(r);local p=review();local starts=calls('startPurchase')
-        change(r);buy();eq(calls('startPurchase'),starts);check(p.priceReview)
+        readyToBuy();change(r);buy();eq(calls('startPurchase'),starts);check(p.priceReview)
         check(A.CraftMaterialLimitText(r,201)~='3s')
     end
 end)
 
 test('stale remainder quotes cannot approve or silently raise saved limits',function()
-    local r=reset();finishLimitedBatch(r);local p=review();local starts=calls('startPurchase');T.advance(61)
+    local r=reset();finishLimitedBatch(r);local p=review();readyToBuy();local starts=calls('startPurchase');T.advance(61)
     buy();eq(calls('startPurchase'),starts);eq(A.CraftMaterialLimitText(r,201),'2s 20c');check(not p.ready)
 end)
 
 test('remainder proposals exceeding available gold cannot enable a purchase',function()
     local r=reset();finishLimitedBatch(r);F.listings(201,{{unitPrice=1000000,quantity=80}},true,true)
     local starts=calls('startPurchase');local p=review();check(not p.ready and not p.prepared)
+    local ui=A.suite.craftMaterials
+    eq(ui.buy:GetText(),'Not enough gold');check(not ui.buy.enabled)
+    local reason=T.plain(ui.status:GetText())
+    check(reason:find(A.PlainMoney(80004000),1,true),reason);check(reason:find(A.PlainMoney(GetMoney()),1,true),reason)
     buy();eq(calls('startPurchase'),starts);eq(A.CraftMaterialLimitText(r,201),'2s 20c')
-    A.DeclineCraftPriceReview();check(A.CanReviewCraftRemainder(A.craftMaterialOrder))
+    check(not A.suite.craftMaterials.buy.enabled);check(not A.suite.craftMaterials.remainder:IsShown())
+end)
+
+test('material funding uses the whole remaining order and recovers safely at the exact balance',function()
+    local r=reset();local original=GetMoney;local gold=1249
+    GetMoney=function()return gold end
+    local ui=A.suite.craftMaterials
+    A.SetCraftMaterialLimit(r,201,'1c');checked(r,5);local p=review()
+    eq(p.goldRequired,1250);eq(ui.buy:GetText(),'Not enough gold');check(not ui.buy.enabled)
+    gold=1250;T.event('PLAYER_MONEY');A.eventFrame.scripts.OnUpdate(A.eventFrame,1)
+    eq(ui.buy:GetText(),'Recheck prices');check(not ui.buy.enabled)
+    ui.check.scripts.OnClick();settle();readyToBuy()
+    gold=1249;T.event('PLAYER_MONEY');A.eventFrame.scripts.OnUpdate(A.eventFrame,1)
+    eq(ui.buy:GetText(),'Not enough gold');check(not ui.buy.enabled)
+    gold=1250;T.event('PLAYER_MONEY');A.eventFrame.scripts.OnUpdate(A.eventFrame,1)
+    readyToBuy();eq(calls('startPurchase'),0);noPurchase()
+    GetMoney=original
 end)
 
 test('an empty cheap tier can be explicitly reviewed without any automatic higher-price purchase',function()
@@ -292,6 +368,77 @@ test('an empty cheap tier can be explicitly reviewed without any automatic highe
 end)
 
 
+test('crafting buys a fresh above-limit quote directly from Review remainder',function()
+    local r=reset();local ui=A.suite.craftMaterials
+    A.SetCraftMaterialLimit(r,201,'1c');A.suite.craftCount:SetText('5');A.RefreshSuite()
+    check(not ui.remainder:IsShown());ui.remainder.scripts.OnClick();eq(calls('search'),0)
+    ui.check.scripts.OnClick();settle();check(not ui.buy.enabled)
+    local searches=calls('search')
+    eq(ui.remainder:GetText(),'Review remainder');check(ui.remainder:IsShown() and ui.remainder.enabled)
+    F.listings(201,{{unitPrice=205,quantity=5}},true,true)
+    ui.remainder.scripts.OnClick();settle();readyToBuy()
+    eq(calls('search'),searches+2);eq(calls('startPurchase'),0)
+    eq(A.CraftMaterialTotals(A.craftMaterialOrder),1275)
+    check(T.plain(ui.status:GetText()):find(A.PlainMoney(1275),1,true))
+    buy();eq(M.pending.quantity,5);eq(calls('startPurchase'),1);eq(calls('search'),searches+2)
+    eq(A.CraftMaterialLimitText(r,201),'1c');eq(A.craftMaterialOrder.approvedRemaining,1275)
+    eq(A.craftMaterialOrder.entries[1].unitMaximum,205)
+end)
+
+test('an above-limit second ingredient is flagged and an expired review must be rechecked',function()
+    local r=reset();A.SetCraftMaterialLimit(r,202,'30c');checked(r,5)
+    local p=review();readyToBuy();check(T.plain(A.CraftPriceReviewText(p)):find('Vial',1,true))
+    T.advance(31);A.RefreshSuite();local ui=A.suite.craftMaterials;check(not ui.buy.enabled)
+    check(T.plain(ui.status:GetText()):find('Quote expired',1,true))
+    buy();eq(calls('startPurchase'),0)
+    ui.check.scripts.OnClick();settle();readyToBuy();eq(calls('startPurchase'),0)
+end)
+
+test('a reviewed remainder back within its original limits is immediately buyable',function()
+    local r=reset();finishLimitedBatch(r)
+    F.listings(201,{{unitPrice=220,quantity=80}},true,true)
+    local ui=A.suite.craftMaterials
+    eq(ui.remainder:GetText(),'Review remainder');ui.remainder.scripts.OnClick();settle()
+    readyToBuy()
+    local starts=calls('startPurchase');buy();eq(calls('startPurchase'),starts+1);eq(M.pending.quantity,80)
+end)
+
+test('missing ingredient explains a blocked market quote and recheck recovers without returning to limits',function()
+    local r=reset();local ui=A.suite.craftMaterials
+    A.SetCraftMaterialLimit(r,201,'1c');F.listings(202,{},true,true)
+    A.suite.craftCount:SetText('3');ui.check.scripts.OnClick();settle()
+    ui.remainder.scripts.OnClick();settle()
+    check(not ui.buy.enabled);eq(ui.buy:GetText(),'No quote')
+    check(T.plain(ui.status:GetText()):find('Vial',1,true));eq(ui.check:GetText(),'Recheck market prices')
+    F.listings(202,{{unitPrice=50,quantity=3}},true,true);ui.check.scripts.OnClick();settle()
+    readyToBuy();eq(A.CraftMaterialTotals(A.craftMaterialOrder),750)
+    T.advance(61);A.RefreshSuite();check(not ui.buy.enabled);eq(ui.buy:GetText(),'Quote expired')
+    ui.check.scripts.OnClick();settle();readyToBuy();eq(calls('startPurchase'),0)
+    eq(A.CraftMaterialLimitText(r,201),'1c')
+end)
+
+test('cold ingredient metadata finishes loading within the same market price check',function()
+    local r=reset();A.SetCraftMaterialLimit(r,201,'1c');checked(r,5)
+    local info=AH.GetItemKeyInfo;local readyAt=GetTime()+2
+    AH.GetItemKeyInfo=function(k)if k.itemID==202 and GetTime()<readyAt then return nil end;return info(k)end
+    local ui=A.suite.craftMaterials
+    ui.remainder.scripts.OnClick();eq(M.job.kind,'searchMetadata');settle();AH.GetItemKeyInfo=info
+    readyToBuy();eq(calls('startPurchase'),0)
+end)
+
+test('a profitable recipe remains actionable when its freshly quoted materials remove it from results',function()
+    local r=reset();A.SetCraftMaterialLimit(r,201,'1c')
+    M:Remember(T.key(201),'Herb',2,50);M:Remember(T.key(202),'Vial',3,50)
+    A.FeatureState().filters.craftProfitOnly=true;A.RefreshSuite()
+    A.SelectItemRow(A.suite.data[1]);A.suite.craftCount:SetText('5')
+    F.listings(201,{{unitPrice=2000,quantity=50}},true,true)
+    local ui=A.suite.craftMaterials;ui.check.scripts.OnClick();settle()
+    A.RefreshSuite();eq(#A.suite.data,0);check(A.suite.selected);check(ui.remainder.enabled)
+    ui.remainder.scripts.OnClick();settle();readyToBuy()
+    eq(A.CraftMaterialTotals(A.craftMaterialOrder),10250);eq(calls('startPurchase'),0)
+    buy();eq(M.pending.quantity,5);eq(calls('startPurchase'),1);check(not A.craftMaterialOrder.priceReview)
+end)
+
 test('delayed programmatic price-field notifications keep a remainder proposal actionable',function()
     local r=reset();finishLimitedBatch(r);local starts,confirmed=calls('startPurchase'),calls('confirmPurchase');local p=review()
     local revision=p.limits.revision
@@ -300,9 +447,9 @@ test('delayed programmatic price-field notifications keep a remainder proposal a
     for _,row in ipairs(fields)do if row.data then row.limit.scripts.OnTextChanged(row.limit,false)end end
     eq(p.limits.revision,revision);check(p.ready and p.prepared and p.priceReview)
     eq(A.suite.craftMaterials.plan,p);check(A.suite.craftMaterials.buy.enabled)
-    eq(A.suite.craftMaterials.buy:GetText(),'Approve & buy')
+    eq(A.suite.craftMaterials.buy:GetText(),'Buy now')
     eq(A.CraftMaterialLimitText(r,201),'2s 20c');eq(calls('startPurchase'),starts);eq(calls('confirmPurchase'),confirmed)
-    buy();check(M.pending);eq(M.pending.quantity,80)
+    readyToBuy();buy();check(M.pending);eq(M.pending.quantity,80)
 end)
 
 test('programmatic repaint after a price check does not revoke its live totals',function()

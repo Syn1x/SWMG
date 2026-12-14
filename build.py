@@ -10,6 +10,7 @@ DOCUMENTS = {
     "README.md": "SWMG/README.md",
     "LICENSE.txt": "SWMG/LICENSE.txt",
     "CHANGELOG.md": "SWMG/CHANGELOG.md",
+    "SWMG/Fonts/OFL.txt": "SWMG/Fonts/OFL.txt",
     "SWMG/COPYING-RECIPES.txt": "SWMG/COPYING-RECIPES.txt",
     "SWMG/THIRD-PARTY-NOTICES.txt": "SWMG/THIRD-PARTY-NOTICES.txt",
 }
@@ -57,6 +58,10 @@ def release_files(root=ROOT):
         raise ValueError(f"TOC/source mismatch: missing={set(modules)-actual}, unlisted={actual-set(modules)}")
     paths = {f"SWMG/{name}": addon / name for name in modules}
     paths["SWMG/SWMG.toc"] = toc
+    font = addon / "Fonts/BarlowSemiCondensed-SemiBold.ttf"
+    paths[font.relative_to(root).as_posix()] = font
+    chest = addon / "Art/FarmChest.tga"
+    paths[chest.relative_to(root).as_posix()] = chest
     paths.update({target: root / source for source, target in DOCUMENTS.items()})
     if "# " + version not in (root / "CHANGELOG.md").read_text(encoding="utf-8"):
         raise ValueError("CHANGELOG.md needs an entry for the TOC version")
@@ -67,7 +72,16 @@ def release_files(root=ROOT):
         data = path.read_bytes()
         if path.suffix == ".lua" and data.startswith(b"\xef\xbb\xbf"):
             raise ValueError(f"Lua file has a BOM: {path.name}")
-        data.decode("utf-8")
+        if path == font:
+            if not data.startswith(b"\x00\x01\x00\x00"):
+                raise ValueError(f"Invalid TrueType font: {path.name}")
+        elif path == chest:
+            # The client's uncompressed 64x64 BGRA texture, including eight alpha bits.
+            if (data[1:3] != bytes([0, 2]) or data[12:17] != bytes([64, 0, 64, 0, 32])
+                    or len(data) < 18 + 64 * 64 * 4 or data[17] & 15 != 8):
+                raise ValueError(f"Invalid chest texture: {path.name}")
+        else:
+            data.decode("utf-8")
         files[target] = data
     return version, files
 

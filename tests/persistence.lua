@@ -16,6 +16,22 @@ test("persistence preserves shared table references",function()
     local child={price=99};local db={first=child,second=child}
     local copy=A.DecodeSavedData(A.EncodeSavedData(db));eq(copy.first,copy.second);eq(copy.first.price,99)
 end)
+test("packed archive dictionaries round trip boundary IDs, shared references and wider pools",function()
+    for _,largest in ipairs({262143,262144,16777216,2147483647}) do
+        local values={}
+        for i=1,96 do values[i]=(i%2==0) and largest or i end
+        local db={ref=values,scanArchive={owner={scans={{packed={schema=3,values=values}}}}}}
+        local out=A.EncodeSavedData(db);eq(out._swmgStorage,3)
+        for _=1,2 do
+            local restored=A.DecodeSavedData(out);equal(db,restored)
+            eq(restored.ref,restored.scanArchive.owner.scans[1].packed.values)
+            out=A.EncodeSavedData(restored)
+        end
+    end
+    for _,text in ipairs({"v1;4:3###","v2;4:3##$","v1;4:3##!","v1;4:4##$","v1;5:3##$x"}) do
+        check(not pcall(A.DecodeSavedData,{_swmgStorage=3,bytes=#text,chunks={text}}),text)
+    end
+end)
 test("persistence retains strings across chunk boundaries",function()
     local db={text=string.rep("abc\000xyz\n",20000)}
     local saved=A.EncodeSavedData(db);check(#saved.chunks>3)

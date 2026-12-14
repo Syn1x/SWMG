@@ -40,17 +40,17 @@ test('market completion warms ordinary pages without DE work queries or snapshot
     finish()
     eq(A.snapshot,snapshot);eq(A.offers,offers);eq(A.prices,prices);eq(A.marketSnapshot,market);eq(A.rows,rows)
     eq(A.selected,selected);eq(A.status,status);eq(A.suite,nil);eq(A.window,nil);eq(A.professionPanel,nil)
-    check(A.craftCache);check(A.archiveIndex.overview);check(A.homeCache);check(A.vendorFlipCache);check(A.scanViewCache)
+    check(A.craftCache);check(not A.archiveIndex.overview and not A.historyOverviewJob);check(A.homeCache);check(A.vendorFlipCache);check(A.scanViewCache)
     check(not P.craftDEJob and not P.craftDECache and not A.deJob and not A.dePreviewJob and not A.dePreloadedPreview and not A.dePreviewWarm)
     eq(A.StorageIdentity(source),identity);eq(#A.ScanLog(),scans);eq(#T.calls(),calls)
 end)
 
 test('ordinary warmed caches are reused while DE first visit calculates from saved prices',function()
     reset();recipes(40);seed();finish()
-    local craft,history,scan=A.craftCache.rows,A.archiveIndex.overview,A.scanViewCache.rows
+    local craft,scan=A.craftCache.rows,A.scanViewCache.rows
     eq(#craft,40)
     local rows,_,pending=A.CraftingRows('');eq(rows,craft);check(not pending);check(not A.craftCatalogueJob)
-    rows,pending=A.ArchivedHistoryRows();eq(rows,history);check(not pending)
+    eq(#A.RecentTradeRows(),0);check(not A.historyOverviewJob and not A.archiveIndex.overview)
     rows,pending=A.ScanViewRows('');eq(rows,scan);check(not pending)
     local calls=#T.calls();A.OpenSuite('Disenchant')
     for _=1,1000 do A.BackgroundTick();if not A.deJob and not A.dePreviewJob then break end end

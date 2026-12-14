@@ -30,7 +30,7 @@ local function fixture(inbox, run)
     end
     GetInboxInvoiceInfo = function(index)
         local m = inbox[index]; if not m or m.invoiceMissing then return end
-        return m.kind, m.name, 'Buyer', m.bid, m.bid, m.deposit, m.fee, nil, nil, nil, m.quantity
+        return m.kind, m.name, m.player, m.bid, m.bid, m.deposit, m.fee, nil, nil, nil, m.quantity,m.commerce
     end
     GetInboxItem = function(index, slot)
         local i = inbox[index] and inbox[index].attachments[slot]
@@ -79,7 +79,7 @@ local function fixture(inbox, run)
         end
         error('collection did not finish')
     end
-    local ok, err = pcall(function() T.event('MAIL_SHOW'); run(c) end)
+    local ok, err = pcall(function() T.event('MAIL_SHOW'); T.event('MAIL_INBOX_UPDATE'); run(c) end)
     M.job, M.summary, M.view, M.status, M.hooks = nil, nil, nil, nil, {}
     M.ledgerHooks, M.ledgerScan, M.ledgerError, M.readingLedger = {}, nil, nil, nil
     A.mailOpen, A.mailboxPanel = false, nil
@@ -87,17 +87,85 @@ local function fixture(inbox, run)
     if not ok then error(err) end
 end
 
-test('mail returns advance repost entries only after the attachment was actually collected', function()
+test('ordinary letters inspect old receipt state once per inbox pass and partial invoices keep their match',function()
+    local inbox={}
+    for i=1,24 do inbox[i]=mail(nil,0) end
+    fixture(inbox,function()
+        local reads=0
+        local history=A.FeatureState().mailSeen
+        local inactive={__index=function(_,key)
+            if key=='active' then reads=reads+1;return false end
+        end}
+        for i=1,100 do history[i]=setmetatable({},inactive) end
+        local pending={active=true,sender='Auction House',subject='Pending invoice'}
+        history[101]=pending;inbox[1].subject='Pending invoice'
+        check(not A.ScanMailbox());check(pending.active);eq(reads,100)
+        inbox[1].subject='Personal letter';check(A.ScanMailbox());check(not pending.active)
+        eq(#A.features.ledger,0)
+    end)
+end)
+test('profession mail stock survives incomplete inbox pages and attachment loads and refreshes once on a real change',function()
+    local letter=mail(nil,0,{item(2447,5)})
+    fixture({letter},function(c)
+        local function amount()return A.Profession:Stock(T.key(2447),false).mail end
+        eq(amount(),5)
+        local revision=A.inventoryRevision
+        T.event('MAIL_INBOX_UPDATE');eq(A.inventoryRevision,revision)
+        letter.headerMissing=true;T.event('MAIL_INBOX_UPDATE');eq(amount(),5)
+        letter.headerMissing=nil;letter.attachments[1].missing=true
+        T.event('MAIL_INBOX_UPDATE');eq(amount(),5)
+        letter.attachments[1].missing=nil;letter.attachments[1].count=8;c.extra=1
+        T.event('MAIL_INBOX_UPDATE');eq(amount(),5);eq(A.inventoryRevision,revision)
+        c.extra=0;T.event('MAIL_INBOX_UPDATE');eq(amount(),8);eq(A.inventoryRevision,revision+1)
+        c.inbox[1]=nil;T.event('MAIL_SHOW');eq(amount(),8)
+        T.event('MAIL_INBOX_UPDATE');eq(amount(),0)
+    end)
+end)
+
+test('cancelled auction returns can be collected directly', function()
     local returned = mail(nil, 0, {item(101)})
     returned.subject = 'Auction cancelled: Item 101'
     fixture({returned}, function(c)
-        local q=A.RepostQueue();q[1]={id=1,auctionID=77,key=T.key(101),name='Vest',quantity=1,remaining=1,collected=0,stage='Collect return',at=time()}
-        check(M:Start('returns'));eq(q[1].stage,'Collect return');eq(q[1].collected,0)
-        T.event('MAIL_SUCCESS');c.tick();eq(q[1].collected,0)
-        c.ack();eq(q[1].stage,'Ready to repost');eq(q[1].collected,1)
-        c.tick();eq(q[1].collected,1)
+        check(M:Start('returns'));check(M.job)
+        c.ack();c.tick();check(not M.job)
     end)
 end)
+test('collection records each sale before taking its gold even when quantities arrive late', function()
+    local late, ready = mail('seller', 970), mail('seller', 970)
+    late.quantity = nil
+    fixture({ready, late}, function(c)
+        check(M:Start('sales')); eq(#c.requests, 1); eq(c.requests[1].mail, ready)
+        eq(c.requests[1].ledgerCount, 1); c.ack(); c.tick()
+        eq(#c.requests, 1); eq(#c.inbox, 1)
+        late.quantity = 3; c.tick(); eq(c.requests[2].mail, late)
+        eq(c.requests[2].ledgerCount, 2); c.finish()
+        eq(#A.FeatureState().ledger, 2); eq(A.FeatureState().ledger[2].quantity, 3)
+    end)
+end)
+
+test('late identical paid invoices cannot reuse a collected receipt while a partial inbox is loading', function()
+    for _,keep in ipairs({false,true}) do
+        local first,late = mail('seller',970),mail('seller',970)
+        first.keep=keep;late.quantity=nil
+        fixture({first,late},function(c)
+            M:Start('sales');c.ack();eq(#c.requests,1)
+            late.quantity=2;c.tick();c.finish()
+            eq(#c.requests,2);eq(#A.features.ledger,2)
+            A.ScanMailbox();eq(#A.features.ledger,2)
+        end)
+    end
+end)
+
+test('collector rechecks that the exact selected sale reached the ledger', function()
+    fixture({mail('seller', 970)}, function(c)
+        local scan = A.ScanMailbox
+        A.ScanMailbox = function() return true end
+        local ok, err = pcall(function() M:Start('all'); c.tick(); eq(#c.requests, 0) end)
+        A.ScanMailbox = scan; check(ok, err)
+        c.finish(); eq(#c.requests, 1); eq(#A.FeatureState().ledger, 1)
+    end)
+end)
+
 test('opening mail builds the collection bar without taking any money or items', function()
     fixture({mail('seller', 970)}, function(c)
         eq(#c.requests, 0); check(A.mailboxPanel:IsShown()); check(A.mailboxPanel.buttons.all.enabled)
@@ -279,6 +347,53 @@ test('settled sale details arriving without another inbox event reach Accounting
         eq(#c.requests, 0)
     end)
 end)
+test('Named sale mail survives reorder and collection alongside identical anonymous and named invoices',function()
+    local a,b,c=mail('seller',970),mail('seller',970),mail('seller',970)
+    a.player,b.player='Moon-Realm','Fern'
+    fixture({a,b},function(f)
+        local ledger=A.FeatureState().ledger
+        eq(#ledger,2);eq(ledger[1].buyer,'Moon-Realm');eq(ledger[2].buyer,'Fern')
+        f.inbox[1],f.inbox[2],f.inbox[3]=c,b,a
+        T.event('MAIL_INBOX_UPDATE');eq(#ledger,3);eq(ledger[3].buyer,nil)
+        local _,_,_,receipt=A.ScanMailbox(3);eq(receipt.buyer,'Moon-Realm')
+        TakeInboxMoney(2);f.ack(false);eq(#ledger,3);eq(A.ProfitLoss(30).saleNet,2850)
+        T.event('MAIL_CLOSED');T.event('MAIL_SHOW');eq(#ledger,3)
+    end)
+end)
+test('History shows a late buyer on the linked invoice without rebooking a sale, and hides commerce buyers',function()
+    local a=mail('seller',970)
+    fixture({a},function(f)
+        local ledger=A.FeatureState().ledger;eq(#ledger,1);eq(ledger[1].buyer,nil)
+        a.player='Ivy';T.event('MAIL_INBOX_UPDATE');eq(#ledger,1);eq(ledger[1].buyer,'Ivy')
+        local hidden=mail('seller',970);hidden.player,hidden.commerce='Hidden',true;table.insert(f.inbox,1,hidden)
+        T.event('MAIL_INBOX_UPDATE');eq(#ledger,2);eq(ledger[2].buyer,nil)
+        local old=mail('seller',970);old.name='Legacy';old.player='LegacyBuyer';f.inbox[3]=old
+        T.event('MAIL_INBOX_UPDATE');eq(#ledger,3)
+        local seen=A.FeatureState().mailSeen[3];seen.ledgerID,seen.buyer,ledger[3].buyer=nil,nil,nil
+        T.event('MAIL_INBOX_UPDATE');eq(#ledger,3);eq(ledger[3].buyer,nil)
+        A.OpenSuite('RecentTrades');A.RefreshSuite()
+        local tip=GameTooltip.AddLine;local buyer
+        GameTooltip.AddLine=function(_,line) if line:find('Buyer: ',1,true) then buyer=line end end
+        for _,row in ipairs(A.suite.rows) do
+            if row.data and row.data.entry==ledger[1] then row.scripts.OnEnter(row);break end
+        end
+        GameTooltip.AddLine=tip;eq(buyer,'Buyer: Ivy')
+    end)
+end)
+test('Collection rechecks the buyer if two otherwise identical invoices swap inbox positions',function()
+    local a,b=mail('seller',970),mail('seller',970)
+    a.player,b.player='Fern','Ivy'
+    fixture({a,b},function(c)
+        local scan=A.ScanMailbox
+        A.ScanMailbox=function(index)
+            local ok,sig,expiry,receipt=scan(index)
+            if index then c.inbox[1],c.inbox[2]=c.inbox[2],c.inbox[1] end
+            return ok,sig,expiry,receipt
+        end
+        local ok,err=pcall(M.Start,M,'sales');A.ScanMailbox=scan;check(ok,err)
+        eq(#c.requests,0);c.finish();eq(#c.requests,2);eq(#A.features.ledger,2)
+    end)
+end)
 
 test('ready sales import while an unrelated inbox header remains uncached', function()
     local letter = mail(nil, 0); letter.headerMissing = true
@@ -357,6 +472,31 @@ test('mail retries stop when complete after a timeout or when the mailbox closes
         end)
         A.ScanMailbox = scan
         check(ok, err)
+    end)
+end)
+
+test('frozen expiry, an empty reopening view, and reordering do not rebook settled mail',function()
+    local a,b=mail('seller',970),mail('seller',970)
+    a.player,b.player='Buyer','Buyer'
+    fixture({a},function(c)
+        local state=A.FeatureState()
+        for _,seconds in ipairs({200,460,900})do
+            T.advance(seconds);a.expires=a.expires+seconds;T.event('MAIL_INBOX_UPDATE')
+            eq(#state.ledger,1)
+        end
+        c.inbox[1]=nil;T.event('MAIL_CLOSED');T.event('MAIL_SHOW');T.event('MAIL_INBOX_UPDATE');T.advance(.3);M:LedgerTick()
+        c.inbox[1],c.inbox[2]=b,a;T.event('MAIL_INBOX_UPDATE');eq(#state.ledger,2)
+        c.inbox[1],c.inbox[2]=a,b;T.event('MAIL_INBOX_UPDATE');eq(#state.ledger,2)
+        eq(A.ProfitLoss(30).saleNet,1900)
+    end)
+end)
+
+test('native collection of one copy does not suppress an identical new paid receipt',function()
+    local a=mail('seller',970);a.keep=true
+    fixture({a},function(c)
+        TakeInboxMoney(1);c.ack(false)
+        c.inbox[2]=mail('seller',970);T.event('MAIL_INBOX_UPDATE')
+        eq(#A.FeatureState().ledger,2);A.ScanMailbox();eq(#A.FeatureState().ledger,2)
     end)
 end)
 

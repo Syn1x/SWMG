@@ -31,11 +31,11 @@ test('cold Home defers trading settings DE and charts and built pages are reused
 end)
 test('every page can be the first destination including standalone professions',function()
     for _,page in ipairs({'Home','Scan','Shopping','Selling','My Auctions','Disenchant','Materials','History','Deals','Crafting','Ledger','Settings',
-        'Workbench','Performance','ProfitLoss','Diagnostics','SellQueue','Profiles','Quality','Accounts','AccountExport','AccountTransfers','Repost','VendorFlips','Professions'}) do
+        'Workbench','Performance','ProfitLoss','Diagnostics','Profiles','Quality','Accounts','AccountExport','AccountTransfers','VendorFlips','Professions'}) do
         cold();A.OpenSuite(page);eq(A.suite.tab,page=='Professions' and 'Crafting' or page);settle();eq(#T.calls(),0)
     end
     cold();A.ahOpen=false;A.OpenProfessions('Recipes');check(A.professionHost:IsShown());check(not A.suite)
-    A.ahOpen=true;A.OpenProfessions('Queue');eq(A.professionPanel:GetParent(),A.suite.panels.Profession);eq(#T.calls(),0)
+    A.ahOpen=true;A.OpenProfessions('Cooldowns');eq(A.professionPanel:GetParent(),A.suite.panels.Profession);eq(#T.calls(),0)
 end)
 test('first chart and account export routes construct their destination before accessing it',function()
     cold();A.OpenSuite('Scan');check(not A.suite.itemView)
@@ -103,4 +103,51 @@ end)
 test('fresh empty market opens Scan without preparing forever or issuing queries',function()
     cold();A.OpenSuite('Scan');settle();eq(#A.suite.data,0);check(not A.scanViewJob)
     check(A.suite.empty:GetText():find('Update market',1,true));eq(#T.calls(),0)
+end)
+
+test('mage Home shows rolling profits before market prices load and opens this mage’s history',function()
+    cold()
+    local originalClass,originalPending=UnitClass,A.CurrentPricesPending
+    UnitClass=function()return 'Mage','MAGE' end
+    local now=time()
+    A.AddLedger({kind='Service',mageService='Water',name='Water',quantity=40,cash=4200,at=now-100})
+    A.AddLedger({kind='Service',mageService='Portal',name='Tip',quantity=1,cash=15000})
+    A.AddLedger({kind='Service',mageService='Water',cash=700,at=now-2*86400})
+    A.AddLedger({kind='Service',mageService='Portal',cash=500,at=now-12*86400})
+    A.AddLedger({kind='Sale',name='Other sale',cash=3000})
+    A.AddLedger({kind='Service',name='Enchant',cash=2000})
+    A.CurrentPricesPending=function()return true end
+    A.OpenSuite('Home')
+    local card=A.suite.home.mageCard
+    check(card);eq(#card.bars,30);eq(card.values[1]:GetText(),'…')
+    A.HomeWork(A.WorkBudget(30,100));eq(A.homeJob.phase,'recipes')
+    A.RefreshHome()
+    eq(T.plain(card.values[1]:GetText()),A.PlainMoney(17200))
+    eq(T.plain(card.values[2]:GetText()),A.PlainMoney(17900))
+    eq(T.plain(card.values[3]:GetText()),A.PlainMoney(16400))
+    eq(card.report.bars[18],-1500);check(card.bars[18].fill:IsShown())
+    eq(card.bars[18].fill.point[1],'TOP');eq(card.bars[30].fill.point[1],'BOTTOM')
+    A.CurrentPricesPending=originalPending
+    settle()
+    A.AddLedger({kind='Service',mageService='Water',name='Water tip',cash=500})
+    A.RefreshHome();settle();A.RefreshHome()
+    eq(T.plain(card.values[1]:GetText()),A.PlainMoney(17700))
+    card.rune.scripts.OnClick();card.editor.cost:SetCopper(1800);card.editor.save.scripts.OnClick()
+    eq(A.MageTrades.PortalCost(),1800);check(not card.editor:IsShown())
+    A.RefreshHome();eq(T.plain(card.values[1]:GetText()),A.PlainMoney(17700))
+    A.OpenSuite('Ledger');A.SetAccountingFilters('all',7);A.suite.ledgerQuery:SetText('does not exist')
+    A.FeatureState().filters.ledger='does not exist'
+    A.OpenSuite('Home');card.scripts.OnClick()
+    eq(A.suite.tab,'Ledger');eq(A.suite.ledgerQuery:GetText(),'')
+    eq(A.FeatureState().filters.ledgerType,'mage')
+    local scope,days=A.AccountingFilters();eq(scope,'character');eq(days,7)
+    settle();local rows,pending,cash=A.AccountingLedgerRows()
+    check(not pending);eq(#rows,4);eq(cash,20400)
+    A.OpenSuite('Home');local oldRevision=A.ledgerRevision
+    T.advance(86400);A.RefreshHome();settle();A.RefreshHome()
+    eq(A.ledgerRevision,oldRevision);eq(T.plain(card.values[1]:GetText()),A.PlainMoney(0));eq(#T.calls(),0)
+    UnitClass=function()return 'Warrior','WARRIOR' end
+    cold();A.OpenSuite('Home');settle()
+    eq(A.suite.home.mageCard,nil);eq(#A.suite.home.cards,3);eq(A.HomeData().mageTrend,nil)
+    UnitClass=originalClass
 end)

@@ -4,13 +4,13 @@ local pages = {"Crafting", "Writs"}
 local primaryActions = {
     ["First Aid"]={[1]=true,[2]=true,[3]=true},
     Writs={},Crates={},
-    ["Craft -> DE"]={[1]=true,[3]=true,[4]=true}, Recipes={[1]=true,[5]=true},
-    Queue={[1]=true,[2]=true,[4]=true}, Materials={[1]=true,[3]=true}, Restock={[1]=true,[2]=true},
-    Cooldowns={[1]=true}, Leveling={[1]=true,[2]=true}, Sales={[2]=true,[3]=true},
-    Groups={[1]=true}, Transfers={[1]=true,[2]=true}, Services={[2]=true}, Gathering={[1]=true,[2]=true,[3]=true},
+    ["Craft -> DE"]={[1]=true,[3]=true}, Recipes={[4]=true},
+    Restock={[1]=true},
+    Cooldowns={[1]=true}, Leveling={[1]=true}, Sales={[2]=true,[3]=true},
+    Groups={[1]=true}, Services={[2]=true}, Gathering={[1]=true,[2]=true,[3]=true},
 }
 -- Routes already available through tabs or contextual actions.
-local duplicateActions = {["Craft -> DE"]={[5]=true},Recipes={[4]=true},Queue={[5]=true},Restock={[4]=true}}
+local duplicateActions = {Recipes={[3]=true},Restock={[3]=true}}
 local function money(v) return v ~= nil and A.Money(v) or "Unknown" end
 local function label(parent, text, x, y, w, h)
     local f = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -42,6 +42,76 @@ function A.BuildProfessionNavigation(v, selectPage)
         v.enchantingTabs[name]:Hide()
     end
 end
+local function playerCraftCast()
+    if UnitCastingInfo then return UnitCastingInfo("player") end
+    if CastingInfo then return CastingInfo() end
+end
+
+local function craftCastFill()
+    local b=P.requestedBatch
+    if not b or b.db~=A.db or b.scope~=A.Market.scope then return 0 end
+    if b.status then return b.status=="Complete" and 1 or 0 end
+
+    local name,_,_,startMS,endMS,_,_,_,spell=playerCraftCast()
+    if issecretvalue and (issecretvalue(startMS) or issecretvalue(endMS) or issecretvalue(spell)) then return 0 end
+    if type(startMS)~="number" or type(endMS)~="number" or endMS<=startMS then return 0 end
+    if b.spell and type(spell)=="number" and spell>0 then
+        if spell~=b.spell then return 0 end
+    elseif (issecretvalue and issecretvalue(name)) or not name or name~=b.recipe.name then
+        return 0
+    end
+    return math.max(0,math.min(1,(GetTime()*1000-startMS)/(endMS-startMS)))
+end
+
+local function craftBatchBar(v)
+    local batch=P.requestedBatch
+    local bar=v.craftBatchBar
+    if not batch or batch.db~=A.db or batch.scope~=A.Market.scope then
+        if bar then bar:Hide() end
+        return
+    end
+    if not bar then
+        bar=A.CreateProgress(v,410,-80,260,craftCastFill)
+        v.craftBatchBar=bar
+        bar:SetHeight(18)
+        bar.name=label(bar,"",6,0,125,18)
+        bar.name:SetJustifyV("MIDDLE"); bar.name:SetWordWrap(false)
+        bar:EnableMouse(true)
+        A.HelpTip(bar,function()return bar.recipeName end,function()
+            return bar.summary
+        end)
+    end
+    local layout=v.craftBatchLayout
+    if bar.layout~=layout then
+        local narrow=layout=="Enchanting"
+        local width=narrow and 146 or layout=="Commerce" and 254 or 260
+        local x=narrow and 322 or layout=="Commerce" and 325 or 410
+        bar:ClearAllPoints();bar:SetPoint("TOPLEFT",x,-80);bar:SetWidth(width)
+        bar.text:ClearAllPoints();bar.text:SetPoint("RIGHT",bar,"RIGHT",-4,0)
+        bar.text:SetSize(narrow and width-8 or 128,18)
+        bar.name:SetWidth(width-142);bar.name:SetShown(not narrow)
+        bar.layout=layout
+    end
+    local name=batch.recipe.name or "Crafting"
+    if bar.recipeName~=name or bar.total~=batch.total or bar.done~=batch.done or bar.status~=batch.status then
+        bar.recipeName,bar.total,bar.done,bar.status=name,batch.total,batch.done,batch.status
+        local remaining=batch.total-batch.done
+        bar.summary=batch.done.." of "..batch.total.." crafts completed. "..remaining.." left."
+        local text=batch.done.."/"..batch.total.." · "..remaining.." left"
+        if batch.status=="Complete" then text="Complete · "..batch.total.."/"..batch.total
+        elseif batch.status then text=batch.status.." · "..remaining.." left" end
+        A.UpdateText(bar.name,bar.recipeName); A.UpdateText(bar.text,text)
+    end
+    A.SetProgressValue(bar,craftCastFill())
+    bar:Show()
+end
+function A.RefreshCraftBatchBars()
+    local f=A.suite
+    if f and f.tab=="Crafting" and f.craftNavigation then craftBatchBar(f.craftNavigation) end
+    if f and f.tab=="Disenchant" and f.deNavigation then craftBatchBar(f.deNavigation) end
+    if A.FrameVisible(A.professionPanel) then craftBatchBar(A.professionPanel) end
+end
+
 function A.RefreshProfessionNavigation(v, page)
     local enchanting=page=="Disenchant" or page=="Craft -> DE"
     if page=="Crafting" then
@@ -51,6 +121,8 @@ function A.RefreshProfessionNavigation(v, page)
         enchanting=profession=="Enchanting"
     end
     v.enchantingTitle:SetShown(enchanting)
+    v.craftBatchLayout=enchanting and "Enchanting" or (page=="Writs" or page=="Crates") and "Commerce" or "Crafting"
+    craftBatchBar(v)
     local parent=page=="Crates" and "Writs" or (page=="First Aid" or page=="Recipes") and "Crafting" or page
     for name,b in pairs(v.tabs) do
         local active=name==parent
@@ -114,10 +186,11 @@ local function buildFirstAid(v)
     for i=1,6 do
         local b=CreateFrame("Frame",nil,u.materials);b:SetPoint("TOPLEFT",0,-21-(i-1)*18);b:SetSize(395,18)
         b.icon=A.CreateItemIcon(b,15);place(b.icon,0,-1)
-        b.name=label(b,"",20,0,123,18);b.name:SetWordWrap(false)
+        b.name=label(b,"",20,0,123,18);A.SingleLineRowName(b)
         b.have=label(b,"",148,0,36,18);b.buy=label(b,"",192,0,29,18);b.cost=label(b,"",318,0,72,18)
         b.have:SetJustifyH("RIGHT");b.buy:SetJustifyH("RIGHT");b.cost:SetJustifyH("RIGHT");u.rows[i]=b
     end
+    u.purchaseProgress=label(u,"",655,-409,390,61);u.purchaseProgress:SetJustifyV("BOTTOM")
     u.feedback=A.TextRole(label(u,"",655,-409,390,61),"muted")
     u.details=button(u,"Recipe details",655,-501,165,function()v.firstAidExpanded=not v.firstAidExpanded;A.RefreshProfessions()end)
     u.history=button(u,A.ActionText.history,840,-501,165,function()if v.selected then A.ShowPriceHistory(v.selected)end end)
@@ -129,7 +202,8 @@ local function buildFirstAid(v)
 end
 function P:FirstAidLayout(v,enabled)
     local extra=enabled and A.CanvasExtraHeight(v) or 0
-    if v.firstAidLayout==enabled and v.firstAidExtra==extra then return end
+    if v.firstAidLayout==enabled and v.firstAidExtra==extra and v.firstAidStep==v.listStep then return end
+    v.firstAidStep=v.listStep
     v.firstAidExtra=extra;v.firstAidLayout=enabled;v.firstAid.geometryReady=nil
     if not enabled then
         v.craftDELayout=nil;v.craftDEToolbar=nil;v.formPage=nil
@@ -141,18 +215,18 @@ function P:FirstAidLayout(v,enabled)
         place(v.detailScroll,700,-185,333);v.detailBody:SetWidth(328);v.detail:SetWidth(326)
         v.fieldLabels[2]:SetJustifyH("LEFT")
         for i=1,8 do v.fields[i]:SetSize(230,24);v.fieldLabels[i]:SetSize(247,22)end
-        for i,b in ipairs(v.rows)do place(b,20,-173-(i-1)*25,650,24);place(b.name,28,-3);b.name:SetJustifyH("LEFT");b.batch:SetWidth(85)end
+        for _,b in ipairs(v.rows)do place(b.name,28,-1);b.name:SetJustifyH("LEFT");b.batch:SetWidth(85)end
         return
     end
     v.firstAid.queryX=nil;place(v.query,165,-127,190);place(v.modeButton,520,-127,150)
     v.query.searchHint:SetWidth(180)
     place(v.detailTitle,681,-164,369);place(v.detailIcon,655,-164)
     place(v.detailScroll,655,-243,390,250);v.detailBody:SetWidth(385);v.detail:SetWidth(380)
-    place(v.fieldLabels[1],655,-243,100);place(v.fields[1],757,-243,65)
-    place(v.fieldLabels[2],885,-276,78);v.fieldLabels[2]:SetJustifyH("CENTER");place(v.fields[2],885,-297,78,17)
+    place(v.fieldLabels[1],655,-243,108);place(v.fields[1],765,-243,60)
+    place(v.fieldLabels[2],885,-276,78);v.fieldLabels[2]:SetJustifyH("CENTER");place(v.fields[2],885,-297,78,18)
     place(v.firstAid.count,20,-611-extra)
     place(v.previousPage,20,-579-extra);place(v.nextPage,60,-579-extra);place(v.count,110,-586-extra)
-    for i,b in ipairs(v.rows)do place(b,20,-199-(i-1)*28,610,28)end
+    for i,b in ipairs(v.rows)do place(b,20,-199-(i-1)*v.listStep,610,v.listStep)end
 end
 function P:RefreshFirstAidUI(v,meta,preparing)
     local u=v.firstAid;local active=v.page=="First Aid";u:SetShown(active);u.heading:SetShown(active);if not active then return end
@@ -184,10 +258,11 @@ function P:RefreshFirstAidUI(v,meta,preparing)
     for i,c in ipairs(u.columns)do if not u.geometryReady then place(c[1],c[3],-164,c[4]);c[1]:SetJustifyH(i==1 and "LEFT" or "RIGHT")end
         A.UpdateText(c[1],i==3 and A.ValueText(c[2],"cost",true)or i>=4 and A.ValueText(c[2],"positive",true)or c[2])end
     for _,b in ipairs(v.rows)do
-        if not u.geometryReady then place(b.name,30,-7,183);place(b.amount,218,-7,40);place(b.status,270,-7,100);place(b.profit,386,-7,112);place(b.batch,514,-7,96)end
+        if not u.geometryReady then place(b.name,30,-1,183);place(b.amount,218,-1,40);place(b.status,270,-1,100);place(b.profit,386,-1,112);place(b.batch,514,-1,96)end
         local r=b.data;if r then
             b.name:SetText((r.known and "You: " or "Unlearned: ")..A.ItemLabel(r))
             b.amount:SetText(r.quantity);b.status:SetText(A.MoneyText(r.cost,"cost"));b.profit:SetText(A.MoneyText(r.profit,"profit"))
+            A.FitItemName(b.name,b.amount,183)
             b.batch:SetText(r.roi and A.ProfitText(string.format("%.1f%%",r.roi),r.roi) or "--")
         end
     end
@@ -207,7 +282,11 @@ function P:RefreshFirstAidUI(v,meta,preparing)
     end
     u.inventoryRevision,u.materialRevision=A.inventoryRevision,A.craftMaterialRevision;u.plan=plan
     for i,b in ipairs(u.rows)do local e=plan and plan.entries[i];b:SetShown(e~=nil)
-        if e then A.SetItemIcon(b.icon,e);b.name:SetText(A.ItemLabel(e));b.have:SetText(e.bags+e.incoming);b.buy:SetText(e.need);b.cost:SetText(A.CraftMaterialCostText(e))end
+        if e then
+            A.SetItemIcon(b.icon,e);b.name:SetText(A.ItemLabel(e));b.have:SetText(e.bags+e.incoming)
+            A.FitItemName(b.name,b.have,123)
+            b.buy:SetText(e.need);b.cost:SetText(A.CraftMaterialCostText(e))
+        end
     end
     local text=self.status or self:FirstAidBuyStatus(v)
     if not self.status and plan and plan~=A.craftMaterialOrder and self:FirstAidDraft(v) then
@@ -215,7 +294,11 @@ function P:RefreshFirstAidUI(v,meta,preparing)
             .."\n~ = saved estimate. Check prices for stock within your limit."
     end
     if plan then text=A.TradeProgressText("First Aid",text,plan) end
-    if plan and plan.priceReview and plan.prepared then text=A.WarningText(A.CraftPriceReviewText(plan))end
+    if plan and not busy then
+        local _,_,goldWarning=A.MaterialBuyText(plan)
+        if goldWarning or plan.priceReview then text=A.WarningText(goldWarning or A.CraftPriceReviewText(plan)) end
+    end
+    A.ShowCraftMaterialProgress(u.purchaseProgress,u.feedback,not expanded and plan or nil)
     u.feedback:SetText(text);v.status:Hide()
     v.count:SetText((#v.data>0 and v.offset+1 or 0).."-"..math.min(v.offset+(v.visibleRows or 8),#v.data).." of "..#v.data)
     u.count:SetText(preparing and "Reading saved recipes..." or (#v.data.." shown / "..(meta and meta.recipes or 0).." recipes loaded"))
@@ -241,11 +324,9 @@ function P:ConfigureView()
         local cap=limit and price and price>0 and math.min(limit,math.max(1,math.floor(price+20))) or nil
         v.firstAidAwaitingLimit=row and not cap or nil
         configure(v,{{"Items to make",20},row and {"Max / material (g s c)",cap and A.PlainMoney(cap) or ""} or nil})
-    elseif page == "Craft -> DE" then
-        configure(v, self:OwnDECraft(row) and {{"Craft count for queue", 1}} or {})
     elseif page == "Recipes" then
         local rule = r and s.craftRestock[tostring(r.id)] or {}
-        configure(v, {{"Craft count", 1}, {"Recipe source / personal note", r and s.recipeNotes[tostring(r.id)] or ""},
+        configure(v, {{"Recipe source / personal note", r and s.recipeNotes[tostring(r.id)] or ""},
             {"Restock target (units)", rule.target or 0}, {"Min profit / unit (g s c)", cointext(rule.minimum)}, {"Restock batch cap (crafts)", rule.cap or 20}})
     elseif page == "Restock" then
         local rule = row and row.rule or {}; configure(v, {{"Target units", rule.target or 0}, {"Min profit / unit (g s c)", cointext(rule.minimum)}, {"Batch cap (crafts)", rule.cap or 20}})
@@ -260,7 +341,6 @@ function P:ConfigureView()
             {"Normal unit price (g s c)", cointext(g.normal or 100)}, {"Maximum unit price (g s c)", cointext(g.maximum or 10000)},
             {"Active auction unit cap", g.cap or 20}, {"Keep in bags (units)", g.keep or 0},
             {"Stop after expirations (90d; 0 off)", g.expirations or 0}, {"Duration: 1=2h, 2=8h, 3=24h", g.duration or A.DefaultPostDuration()}})
-    elseif page == "Transfers" then configure(v, {{"Mail recipient (Name-Realm)", row and not row.current and row.recipient or s.mailRecipient or ""}})
     elseif page == "Services" then configure(v, {{"Service charge (g s c)", "0c"}, {"Tip received (g s c)", "0c"},
         {"Customer supplied mats? yes / no", "yes"}, {"Own material cost (g s c)", ""}})
     else configure(v, {}) end
@@ -270,7 +350,7 @@ function P:SelectPage(page)
     if A.Market.pending then A.Market:Status("Finish the transaction review before changing views.");return end
     if page=="Enchanting" then page=A.enchantingPage or "Disenchant" end
     if page=="Disenchant" then A.OpenProfessions(page);return end
-    if page=="Crafting" then A.OpenCraftingProfits();return end
+    if page=="Crafting" or page=="Queue" or page=="Materials" or page=="Transfers" then A.OpenCraftingProfits();return end
     if page=="Craft -> DE" then A.enchantingPage=page end
     local v = A.professionPanel; if not v then return end
     A.RememberProfessionPlace()
@@ -295,8 +375,6 @@ function P:PageRows(v)
     if v.page=="Writs"then return self:WritRows(query)end
     if v.page == "Recipes" then return self:RecipeRows(query, v.mode or "All") end
     if v.page == "Craft -> DE" then return self:CraftDERows(query, v.craftDEMode) end
-    if v.page == "Queue" then return self:QueueRows() end
-    if v.page == "Materials" then return self:QueuePlan().rows end
     if v.page == "Restock" then return self:RestockRows() end
     if v.page == "Cooldowns" then return self:CooldownRows() end
     if v.page == "Leveling" then return v.levelPlan and v.levelPlan.rows or {} end
@@ -326,7 +404,6 @@ function P:PageRows(v)
         if v.groupItem then table.insert(rows, 1, {key = v.groupItem.key, name = v.groupItem.name or A.ResolveName(v.groupItem.key), status = "Assign this item"}) end
         table.sort(rows, function(a, b) return (a.groupName or "") < (b.groupName or "") end); return rows
     end
-    if v.page == "Transfers" then return self:TransferRows() end
     if v.page == "Services" then
         local rows = {}
         for _, row in ipairs(self:RecipeRows(query, "Learned")) do
@@ -361,7 +438,6 @@ function P:Detail(row, v)
                 q.deSource=="Classic estimate" and "Drop chances unverified on Forever." or "Expected results; individual drops vary.",
             }
             if access and not access.currentRecipe then brief[#brief+1]=A.WarningText("Crafter fees / tips are not included.")end
-            if q.deProfit<=0 and self:OwnDECraft(row) then brief[#brief+1]="Queue requires positive expected profit."end
             if q.item.bindType==1 then brief[#brief+1]=A.WarningText("Binds on pickup: the crafter must be able to disenchant it.")end
             brief[#brief+1]="Ingredients and drops: Options > Full breakdown."
             return table.concat(brief,"\n")
@@ -377,7 +453,6 @@ function P:Detail(row, v)
             tostring(q.deSource) .. (q.deSource == "Classic estimate" and "; chances unverified on Forever." or "; expected results, not guaranteed drops."),
             "Fee " .. q.cut .. "% | Buffer " .. q.haircut .. "%"}
         if access and not access.currentRecipe then lines[#lines+1] = A.ValueText("Crafter fees / tips are not included.", "warning", true) end
-        if q.deProfit <= 0 and self:OwnDECraft(row) then lines[#lines+1] = "Queue requires positive expected profit." end
         if catalogue and catalogue.side then lines[#lines+1] = "Recipe faction: " .. (catalogue.side == "A" and "Alliance" or catalogue.side == "H" and "Horde" or catalogue.side) end
         if catalogue and catalogue.ri then lines[#lines+1] = "Learn from: " .. A.ItemLabel({itemID=catalogue.ri,name=catalogue.rn or "Recipe item " .. catalogue.ri}) end
         lines[#lines+1] = "Ingredients per craft:"
@@ -392,7 +467,6 @@ function P:Detail(row, v)
                 .. " | avg " .. string.format("%.3g", part.expected * q.quantity) .. " per craft"
                 .. " | " .. A.ValueText(money(part.price) .. " each", "value", part.price)
         end
-        if v.detailsExpanded then lines[#lines + 1] = "Queue count means crafts. Craft and disenchant manually after reviewing prices." end
         if q.item and q.item.bindType == 1 then lines[#lines + 1] = A.ValueText("Binds on pickup: the crafter must be able to disenchant it.", "warning", true) end
         if v.detailsExpanded then lines[#lines + 1] = "Verify live prices, supply and your DE skill before crafting." end
         return table.concat(lines, "\n")
@@ -402,7 +476,7 @@ function P:Detail(row, v)
     if r then
         lines[#lines + 1] = (r.profession or "Profession") .. " | " .. (r.ownerVerified and "Learned" or "Unlearned")
         if r.itemID then
-            local q = self:Returns(r, v.page == "Queue" and row.quantity or 1)
+            local q = self:Returns(r, 1)
             lines[#lines + 1] = A.ValueText("Material cost: " .. money(q.cost), "cost", q.cost)
             lines[#lines + 1] = A.ProfitText("AH profit: " .. money(q.profit), q.profit) .. " | " .. A.ProfitText("Vendor: " .. money(q.vendorProfit), q.vendorProfit)
             lines[#lines + 1] = A.ProfitText("DE profit: " .. money(q.deProfit), q.deProfit)
@@ -425,14 +499,7 @@ function P:Detail(row, v)
         end
         if r.requirements and #r.requirements > 0 then lines[#lines + 1] = "Requires: " .. table.concat(r.requirements, "; ") end
     end
-    if v.page == "Materials" then
-        lines = {"Need: " .. row.quantity .. " | Owned: " .. row.owned .. " | Queued: " .. row.queued,
-            A.ValueText("Missing: " .. row.missing, row.missing > 0 and "warning" or "muted", true),
-            A.ValueText("Owned material value: " .. money(row.ownedValue), "value", row.ownedValue), "Acquisition: " .. (row.source and row.source.method or "Stock / queued output"),
-            A.ValueText("Missing cost: " .. money(row.source and row.source.cost), "cost", row.source and row.source.cost), row.source and row.source.reason or "Prices are observed quotes; check before buying.",
-            "Bags " .. row.stock.bags .. " | Bank " .. row.stock.bank .. " | Mail " .. row.stock.mail,
-            "Stock includes last observed alt counts if Include alts is enabled.", "Vendor prices are last visited quotes. Buy-only excludes intermediate crafting."}
-    elseif v.page == "Cooldowns" then
+    if v.page == "Cooldowns" then
         lines = {row.character .. " | " .. row.status, "Last observed: " .. date("%m/%d %H:%M", row.at),
             "Alt timers are estimates from their last login. Open that character's profession to verify."}
     elseif v.page == "Leveling" then
@@ -451,9 +518,6 @@ function P:Detail(row, v)
     elseif v.page == "Groups" then
         lines = {"Group: " .. (row.groupName or "Unassigned"), "Save assigns the selected item to this group. Item-specific profiles override the group's suggested price; group limits still apply.",
             "Refresh My Auctions before posting. The cap counts active units. Keep stock protects units in your bags. Expirations count the last 90 days."}
-    elseif v.page == "Transfers" then
-        lines = {row.status, "Needed in bags: " .. row.quantity, "Crafter's bank: " .. row.bank .. " | Mail: " .. row.mail .. " | On alts: " .. row.alts,
-            "Retrieve moves one whole bank stack. Attach prepares one whole bag stack on the Send Mail tab. Review quantities and recipient before sending."}
     elseif v.page == "Services" then
         local q = self:ServiceQuote(r, v.fields[3]:GetText():lower() == "yes", coins(v, 1), coins(v, 2))
         lines = {A.ItemLabel(r), A.ValueText("Service + tip: " .. money(q and q.charge), "value", q and q.charge),
@@ -475,11 +539,9 @@ function P:Actions(v)
         local plan=A.craftMaterialOrder
         if not (plan and plan.firstAid and A.FirstAidOrderCurrent(plan)) then plan=nil end
         local review=plan and plan.priceReview
-        return {action(A.ActionText.checkPrices,function()self:CheckFirstAidMaterials(v)end),
-            action(A.MaterialBuyText(plan,true),function()A.BuyCraftMaterials()end),
-            (review or A.CanReviewCraftRemainder(plan)) and action(review and "Keep limits" or "Review remainder",function()
-                if review then A.DeclineCraftPriceReview()else A.ReviewCraftRemainder()end
-            end) or nil}
+        return {action(review and "Recheck market prices" or A.ActionText.checkPrices,function()self:CheckFirstAidMaterials(v)end),
+            action(A.MaterialBuyText(plan,true,A.Market:Busy()),function()A.BuyCraftMaterials()end),
+            A.CanReviewCraftRemainder(plan) and action("Review remainder",A.ReviewCraftRemainder) or nil}
     end
     if page=="Writs"then
         local o=self:WritSettings()
@@ -491,42 +553,23 @@ function P:Actions(v)
             action(A.ActionText.checkPrices,function()self:CheckWritPrices(row)end),
             action("View writ listings",function()if row then listings(row.writ.id,"Craftsman's Writ: "..row.name)end end),
             action("View item listings",function()if row then listings(row.writ.itemID,row.name)end end),
-            action(o.available and "Show completed / locked writs" or "Only available today",function()o.available=not o.available;v.selected,v.offset=nil,0;A.RefreshProfessions()end),
+            action(o.available and "Show completed / locked writs" or "Only available writs",function()o.available=not o.available;v.selected,v.offset=nil,0;A.RefreshProfessions()end),
             action(o.owned and "Ignore bag items in costs" or "Use unreserved bag items",function()o.owned=not o.owned;v.selected,v.offset=nil,0;A.RefreshProfessions()end)}
     end
     if page == "Craft -> DE" then return {
         action(A.ActionText.importProfession, function() A.ImportRecipes(); saved(true, A.craftingStatus) end),
         action(A.ActionText.recalculate, function() self.craftDECache, self.craftDEJob, self.status = nil, nil, nil; A.RefreshProfessions() end),
-        action(A.ActionText.checkPrices, function() if r then self:RefreshCraftDEPrices(r) else saved(false, "Select a recipe first.") end end),
-        action("Add to queue", function() local ok, why = self:QueueDECraft(self:OwnDECraft(row), numeric(v, 1)); saved(ok, why or "Added to the crafting queue. Open Queue to review materials and craft.") end),
-        action("Open queue", function() self:SelectPage("Queue") end)} end
+        action(A.ActionText.checkPrices, function() if r then self:RefreshCraftDEPrices(r) else saved(false, "Select a recipe first.") end end)} end
     if page == "Recipes" then return {
-        action("Add to queue", function() saved(self:AddQueue(r and r.id, numeric(v, 1))) end),
         action("Favorite", function() if r then r.favorite = not r.favorite; self:Changed(); A.RefreshProfessions() end end),
-        action("Save source note", function() if r then self:State().recipeNotes[tostring(r.id)] = v.fields[2]:GetText(); self:Changed(); saved(true) end end),
+        action("Save source note", function() if r then self:State().recipeNotes[tostring(r.id)] = v.fields[1]:GetText(); self:Changed(); saved(true) end end),
         action("Save settings", function()
-            local ok=self:SaveRestock(r and r.id, numeric(v, 3), coins(v, 4), numeric(v, 5))
-            if ok then self:State().recipeNotes[tostring(r.id)]=v.fields[2]:GetText();self:Changed() end
+            local ok=self:SaveRestock(r and r.id, numeric(v, 2), coins(v, 3), numeric(v, 4))
+            if ok then self:State().recipeNotes[tostring(r.id)]=v.fields[1]:GetText();self:Changed() end
             saved(ok,ok and "Recipe settings saved." or "Select a learned recipe and check the target, minimum profit and batch cap.")
         end),
         action(A.ActionText.checkPrices, function() if r and r.itemID then A.RefreshCraftPrices(r) end end)} end
-    if page == "Queue" then return {
-        action("Craft selected once", function() saved(self:Craft(row and row.queue)) end),
-        action("Remove selected", function() saved(row and self:RemoveQueue(row.queue)) end),
-        action("Queue intermediates", function() local n = self:PrepareDependencies(); saved(true, n .. " intermediate entries prepared. Review Materials again.") end),
-        action("Save shopping list", function() local n, text = self:ShopQueue(); saved(true, n .. " items. " .. text) end),
-        action("Materials", function() self:SelectPage("Materials") end)} end
-    if page == "Materials" then return {
-        action("Save shopping list", function() local n, text = self:ShopQueue(); saved(true, n .. " items. " .. text) end),
-        action("Material sources", function()
-            A.ChoiceMenu(v,v.options,{{text="Buy materials",value="Buy"},{text="Best source",value="Best"}},self:State().sourceMode or "Best",function(value)
-                self:State().sourceMode=value;self:Changed();saved(true,"Source mode: "..value)
-            end,"ForeverProfessionToolsMenu")
-        end),
-        action(A.ActionText.checkPrices, function() if row and A.Market:Ready() then A.Market:Search(row.key, function() self:Changed(); A.RefreshProfessions() end) end end),
-        action("Bank / alt materials", function() self:SelectPage("Transfers") end)} end
     if page == "Restock" then return {
-        action("Queue profitable restock", function() saved(true, self:QueueRestock() .. " recipes queued; existing queued outputs count toward targets.") end),
         action("Save selected rule", function() saved(self:SaveRestock(r and r.id, numeric(v, 1), coins(v, 2), numeric(v, 3))) end),
         action("Remove selected rule", function() if r then self:State().craftRestock[tostring(r.id)] = nil; self:Changed(); v.selected = nil; A.RefreshProfessions() end end),
         action("Choose a craft", function() A.OpenCraftingProfits() end)} end
@@ -534,9 +577,7 @@ function P:Actions(v)
         action(A.ActionText.importProfession, function() A.ImportRecipes(); saved(true, A.craftingStatus) end),
         action("Toggle ready reminders", function() self:State().silentCooldowns = not self:State().silentCooldowns; saved(true, self:State().silentCooldowns and "Ready reminders off." or "Ready reminders on.") end)} end
     if page == "Leveling" then return {
-        action("Build projection", function() local plan, err = self:LevelPlan(v.fields[1]:GetText(), numeric(v, 2), (numeric(v, 3) or 0) / 100, (numeric(v, 4) or 0) / 100); v.levelPlan = plan; v.selected = nil; saved(plan ~= nil, err or plan.note) end),
-        action("Queue selected projection", function() saved(self:AddQueue(r and r.id, row and row.crafts)) end),
-        action("Queue one / recheck", function() saved(self:AddQueue(r and r.id, 1)) end)} end
+        action("Build projection", function() local plan, err = self:LevelPlan(v.fields[1]:GetText(), numeric(v, 2), (numeric(v, 3) or 0) / 100, (numeric(v, 4) or 0) / 100); v.levelPlan = plan; v.selected = nil; saved(plan ~= nil, err or plan.note) end)} end
     if page == "Sales" then return {
         action("Apply relisting cost", function() local n = coins(v, 1); if n then v.relistCost = n; self.resale = nil; saved(true) else saved(false, "Use copper, silver or gold, for example 1g 20s 5c.") end end),
         action(v.personalSales and "Personal sales" or "Opportunities", function()
@@ -551,13 +592,9 @@ function P:Actions(v)
             cap = numeric(v, 5), keep = numeric(v, 6), expirations = numeric(v, 7), duration = numeric(v, 8)}, row and row.key.itemID > 0 and row.key or nil)) end),
         action("Remove selected item", function() if row and row.group then row.group.items[A.Key(row.key)] = nil; self:Changed(); v.selected = nil; saved(true) end end),
         action("Delete empty group", function() if row and row.group and not next(row.group.items) then self:State().sellGroups[row.groupName] = nil; v.selected = nil; self:Changed(); saved(true) else saved(false, "Remove assigned items before deleting a group.") end end)} end
-    if page == "Transfers" then return {
-        action("Retrieve bank stack", function() saved(self:RetrieveStack(row)) end),
-        action("Attach bag stack", function() local who = v.fields[1]:GetText(); self:State().mailRecipient = who; saved(self:PrepareMail(row, who)) end),
-        action("Refresh inventory", function() A.CaptureInventory(false, true); if A.bankOpen then A.CaptureInventory(true, true) end; self:CaptureMail(); self:Changed(); A.RefreshProfessions() end)} end
     if page == "Services" then return {
         action(A.ActionText.recalculate, function() A.RefreshProfessions() end),
-        action("Record completed service", function() saved(self:RecordService(r, v.fields[3]:GetText():lower() == "yes", coins(v, 1), coins(v, 2), coins(v, 4))) end)} end
+        action("Record service", function() saved(self:RecordService(r, v.fields[3]:GetText():lower() == "yes", coins(v, 1), coins(v, 2), coins(v, 4))) end)} end
     if page == "Gathering" then return {
         action("Start session", function() saved(self:GatherStart(), "Gathering session started; only collected gathering loot is counted.") end),
         action("Pause / resume", function() self:GatherPause(); A.RefreshProfessions() end),
@@ -568,23 +605,31 @@ end
 local searchable = {Recipes=true,["Craft -> DE"]=true,Sales=true,Groups=true,Services=true}
 local fieldSelection = {Recipes=true,["Craft -> DE"]=true,["First Aid"]=true,Restock=true,Services=true}
 local headings = {
-    Recipes={"Profession","Learned / available"},Queue={"Crafts","Ready / missing"},Materials={"Required","Missing / source"},
-    Restock={"Crafts to queue","Rule status"},Cooldowns={"Character","Ready in"},Leveling={"Cost / skill point","Estimated crafts"},
-    Sales={"Est. profit","Sale / use"},Groups={"Group","Unit cap"},Transfers={"Needed","Recipient"},
+    Recipes={"Profession","Learned / available"},
+    Restock={"Crafts needed","Rule status"},Cooldowns={"Character","Ready in"},Leveling={"Cost / skill point","Estimated crafts"},
+    Sales={"Est. profit","Sale / use"},Groups={"Group","Unit cap"},
     Services={"Profession","Status"},Gathering={"Collected","Est. value"},
 }
 local emptyHelp = {
     ["First Aid"]="No First Aid recipes match. Choose All recipes or clear the search. Open First Aid to import learned recipes.",
     Recipes="Open a profession, then Import profession.",["Craft -> DE"]="No fully priced DE crafts match. Check level/skill limits, search and missing prices below.",
-    Queue="Your queue is empty. Add recipes from Crafting, Craft -> DE or Recipes.",Materials="No materials needed. Add recipes to your queue first.",
     Restock="No restock rules yet. Select a recipe and open Options > Recipe settings.",
     Cooldowns="Open a profession to record its cooldowns.",Leveling="Choose a profession and target skill, then build a projection.",
     Groups="Create a selling group below, or assign an item from Selling.",Gathering="Start a session to track gathered items.",
 }
+local function layoutRows(v,base,space)
+    local count,step=A.ItemListSize(base,space)
+    if v.listStep~=step then
+        v.listStep=step
+        v.craftDELayout=nil
+    end
+    v:EnsureRows(count);v.visibleRows=count
+    return count
+end
 function P:LayoutView(v)
     local extra=A.CanvasExtraHeight(v)
     if v.page=="First Aid"then
-        v.visibleRows=math.min(80,13+math.floor(extra/28));v:EnsureRows(v.visibleRows)
+        layoutRows(v,28,364+extra)
         place(v.status,20,-616-extra)
         return v.visibleRows
     end
@@ -593,16 +638,15 @@ function P:LayoutView(v)
     for i=1,8 do
         local field=v.fieldConfig and v.fieldConfig[i]
         local visible=field~=nil and (not fieldSelection[v.page] or v.selected~=nil)
-            and (expanded or v.page~="Recipes" or i==1) and (expanded or v.page~="Groups" or i<=4)
+            and (expanded or v.page~="Recipes") and (expanded or v.page~="Groups" or i<=4)
         v.fields[i]:SetShown(visible);v.fieldLabels[i]:SetShown(visible)
         if visible then shown=shown+1 end
     end
     local rows=math.ceil(shown/4)
-    local visibleRows=math.min(80,(rows==0 and 15 or rows==1 and 12 or 10)+math.floor(extra/25))
-    v:EnsureRows(visibleRows);v.visibleRows=visibleRows
+    local visibleRows=layoutRows(v,25,(rows==0 and 375 or rows==1 and 300 or 250)+extra)
     if v.formRows~=rows or v.formPage~=v.page or v.formExpanded~=expanded or v.formExtra~=extra then
         v.formRows,v.formPage,v.formExpanded,v.formExtra=rows,v.page,expanded,extra
-        place(v.status,20,-616-extra);place(v.writCooldown,20,-579-extra)
+        place(v.status,20,-616-extra)
         for _,b in ipairs(v.actions)do if b.faActionSlot~=nil then
             place(b,20+b.faActionSlot*208,-578-extra);b.faActionExtra=extra
         end end
@@ -622,9 +666,9 @@ function P:LayoutView(v)
 end
 local selectedActions = {
     Writs={[1]=true,[2]=true,[3]=true},
-    ["Craft -> DE"]={[3]=true,[4]=true},Recipes={[1]=true,[2]=true,[3]=true,[4]=true,[5]=true},
-    Queue={[1]=true,[2]=true},Materials={[3]=true},Restock={[2]=true,[3]=true},Leveling={[2]=true,[3]=true},
-    Sales={[3]=true,[4]=true},Groups={[2]=true,[3]=true},Transfers={[1]=true,[2]=true},Services={[2]=true},
+    ["Craft -> DE"]={[3]=true},Recipes={[1]=true,[2]=true,[3]=true,[4]=true},
+    Restock={[1]=true,[2]=true},
+    Sales={[3]=true,[4]=true},Groups={[2]=true,[3]=true},Services={[2]=true},
 }
 function P:ActionReady(v,index)
     if A.Market.pending then return false end
@@ -632,12 +676,12 @@ function P:ActionReady(v,index)
         if not v.selected or P.firstAidJob or not A.ahOpen or A.Market:Busy() or A.Scanner:Busy()then return false end
         if index==1 then return self:FirstAidDraft(v)~=nil end
         local plan=A.craftMaterialOrder
-        if index==3 then return plan and plan.firstAid and A.FirstAidOrderCurrent(plan) and (plan.priceReview or A.CanReviewCraftRemainder(plan)) end
-        return plan and plan.firstAid and A.FirstAidOrderCurrent(plan) and plan.ready and plan.prepared~=nil and A.CraftMaterialTotals(plan)>0
+        if index==3 then return plan and plan.firstAid and A.FirstAidOrderCurrent(plan) and A.CanReviewCraftRemainder(plan) end
+        local _,canBuy=A.MaterialBuyText(plan)
+        return plan and plan.firstAid and A.FirstAidOrderCurrent(plan) and plan.prepared~=nil and canBuy
     end
     if v.page=="Writs" and index<=3 then return v.selected~=nil and v.selected.eligible and not P.writJob and A.ahOpen and not A.Market:Busy() and not A.Scanner:Busy()end
     if v.page=="Writs" and index==4 then return not A.Market:Busy() and not A.Scanner:Busy()end
-    if v.page == "Craft -> DE" and index == 4 then return self:OwnDECraft(v.selected) ~= nil and (v.selected.deProfit or 0) > 0 end
     return not (selectedActions[v.page] and selectedActions[v.page][index]) or v.selected~=nil
 end
 function P:OpenOptions(v)
@@ -652,7 +696,7 @@ function P:OpenOptions(v)
             self:LayoutView(v);A.RefreshProfessions()
         end}
     end
-    if v.page=="Recipes" or v.page=="Craft -> DE" or v.page=="Queue" or v.page=="Restock" then
+    if v.page=="Recipes" or v.page=="Craft -> DE" or v.page=="Restock" then
         entries[#entries+1]={text=v.detailsExpanded and "Compact details" or "Full breakdown",disabled=not v.selected,action=function()
             v.detailsExpanded=not v.detailsExpanded;A.RefreshProfessions()
         end}
@@ -661,7 +705,7 @@ function P:OpenOptions(v)
     for i,action in ipairs(self:Actions(v)) do
         if not (visibleActions and visibleActions[i]) and not (duplicates and duplicates[i]) then
             -- Saving hidden recipe fields is offered only after opening them.
-            if v.page~="Recipes" or i<3 or i>4 or v.advancedPages and v.advancedPages.Recipes then
+            if v.page~="Recipes" or i<2 or i>3 or v.advancedPages and v.advancedPages.Recipes then
                 local index=i;local fn=action[2]
                 entries[#entries+1]={text=action[1],disabled=not self:ActionReady(v,index),action=function()
                     if self:ActionReady(v,index)then fn()end
@@ -766,7 +810,7 @@ function A.BuildProfessionPanel(parent)
         A.RefreshProfessions()
     end
     v.query:SetScript("OnEnterPressed", search)
-    A.HelpTip(v.query,"Professions","Search the current page by name or item ID. Import from an open profession to update recipes. Money fields accept 1g 20s 5c. Saved prices and stock expire after 90 days; queues and rules remain saved.")
+    A.HelpTip(v.query,"Professions","Search the current page by name or item ID. Import from an open profession to update recipes. Money fields accept 1g 20s 5c. Saved prices and stock expire after 90 days; rules remain saved.")
     v.searchButton=button(v, A.ActionText.search, 390, -116, 100, search)
     v.options=button(v,"Options",700,-116,140,function() P:OpenOptions(v) end)
     A.HelpTip(v.options,"Page options","Extra actions, recipe settings and the full breakdown. Everyday actions stay below the list.")
@@ -805,7 +849,7 @@ function A.BuildProfessionPanel(parent)
     v.writDestination=button(v,"Deliver to: All",710,-116,235,function()P:WritDestinationChoices(v)end)
     A.MarkDropdown(v.writDestination);v.writDestination.faMenuAlignRight=true;v.writDestination:Hide()
     A.HelpTip(v.writDestination,function()return P:WritDestinationLabel()end,
-        "Choose a zone, then a delivery NPC. Counts are distinct writs in the catalogue, before other filters. Unknown destinations stay separate. Each named writ is a separate daily quest.")
+        "Choose a zone, then a delivery NPC. Counts are distinct writs in the catalogue, before other filters. Unknown destinations stay separate. Each named writ can be turned in once per character.")
     v.crateFill=button(v,"Select a crate",710,-116,235,function()P:CrateChoices(v,"fill")end)
     A.MarkDropdown(v.crateFill);v.crateFill.faMenuAlignRight=true;v.crateFill:Hide()
     v.cratePurpose=button(v,"Earn Merchant's Favor",810,-76,235,function()P:CrateChoices(v,"purpose")end)
@@ -813,7 +857,7 @@ function A.BuildProfessionPanel(parent)
     v.crateConversion=label(v,A.ValueText("15 Favor -> 50 base rep","positive",true),710,-119,235,23);v.crateConversion:Hide()
     v.writTier=button(v,"All difficulties",810,-76,235,function()P:WritChoices(v,"tier")end)
     A.MarkDropdown(v.writTier);v.writTier.faMenuAlignRight=true;v.writTier:Hide()
-    A.HelpTip(v.writTier,"Writ difficulty","Filter by Journeyman (75 base rep), Expert (125) or Artisan (200). Cost / rep includes the writ plus its required supplies. Completed daily writs stay hidden when Only available today is enabled.")
+    A.HelpTip(v.writTier,"Writ difficulty","Filter by the reputation awarded for each tier. Cost / rep uses the writ and supply costs. Best case / rep also credits the maximum coin payout.")
     A.HelpTip(v.crateFill,"Filling bundle","Each crate accepts ONE bundle. The list compares the cheapest saved option; choose a different bundle here to check or buy it.")
     v.nameHeading = label(v, "Item / recipe", 48, -152, 290)
     v.amountHeading = label(v, "Amount / value", 340, -152, 150)
@@ -834,7 +878,7 @@ function A.BuildProfessionPanel(parent)
         local b = CreateFrame("Button", nil, v); v.rows[i] = b; b:SetSize(650, 24); b:SetPoint("TOPLEFT", 20, -173 - (i - 1) * 25)
         A.ReadableRow(b,i)
         b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetSize(20, 20); b.icon:SetPoint("LEFT", 2, 0)
-        b.name = label(b, "", 28, -3, 280, 21); b.amount = label(b, "", 320, -3, 160, 21); b.status = label(b, "", 485, -3, 165, 21)
+        b.name = label(b, "", 28, -1, 280, 21); b.amount = label(b, "", 320, -3, 160, 21); b.status = label(b, "", 485, -3, 165, 21)
         b.groupTitle=A.TextRole(label(b,"",8,-3,370,21),"heading");b.groupTitle:SetWordWrap(false);b.groupTitle:Hide()
         b.groupAverage=label(b,"",382,-3,260,21);b.groupAverage:SetJustifyH("RIGHT");b.groupAverage:SetWordWrap(false);b.groupAverage:Hide()
         b.groupBackground=b:CreateTexture(nil,"BACKGROUND");b.groupBackground:SetAllPoints(b);b.groupBackground:SetColorTexture(.12,.2,.19,.9);b.groupBackground:Hide()
@@ -842,7 +886,8 @@ function A.BuildProfessionPanel(parent)
         b.profit:SetWordWrap(false); b.profit:Hide()
         b.batch = A.TextRole(label(b, "", 560, -3, 85, 21), "number")
         b.batch:SetWordWrap(false); b.batch:Hide()
-        b.name:SetWordWrap(false);b.amount:SetWordWrap(false);b.status:SetWordWrap(false)
+        b.cells={b.name,b.amount,b.status,b.profit,b.batch}
+        for _,cell in ipairs(b.cells) do A.SingleLineItemCell(cell) end
         A.TextRole(b.amount,"number");A.TextRole(b.status,"muted")
         b:SetScript("OnClick", function(self) if self.writGroup or not self.data then return end;v.craftDEFiltersOpen=false;if v.selected~=self.data then v.crateFillID=nil end;v.selected = self.data; v.detailScroll:SetVerticalScroll(0); P:ConfigureView(); A.RefreshProfessions() end)
         b:SetScript("OnEnter", function(self)
@@ -862,7 +907,10 @@ function A.BuildProfessionPanel(parent)
                     GameTooltip:AddLine(P:WritDestinationText(row.writ),.65,.85,.8,true)
                     if not row.eligible then GameTooltip:AddLine(P:WritUnlockText(row),1,.75,.4,true)end
                 end
+                A.AddItemOverflow(GameTooltip,self.cells,{v.nameHeading,v.amountHeading,v.statusHeading,v.profitHeading,v.batchHeading})
                 GameTooltip:Show()
+            elseif row and GameTooltip and self.name:IsTruncated() then
+                GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self.name:GetText());GameTooltip:Show()
             end
         end)
         b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -900,8 +948,8 @@ function A.BuildProfessionPanel(parent)
     average.count:SetScript("OnEscapePressed",function(self)average.error=nil;self:SetText(P:WritSettings().averageCount);self:ClearFocus();A.RefreshProfessions()end)
     A.HelpTip(average.count,"Writs per destination average","Use a whole number from 1 to 150. Press Enter or Apply. The average uses available, priced writs matching your filters; fewer than requested is shown explicitly.")
     v.detailIcon=A.CreateItemIcon(v,20);v.detailIcon:ClearAllPoints();v.detailIcon:SetPoint("TOPLEFT",700,-152)
-    v.writCooldown=A.TextRole(label(v,"",20,-579,650,25),"muted");v.writCooldown:Hide()
     v.detailTitle = A.TextRole(label(v, "", 726, -152, 324, 26),"title");v.detailTitle:SetWordWrap(false)
+    v.itemPrices=A.BuildItemPriceControl(v,v.detailTitle,155)
     local scroll = CreateFrame("ScrollFrame", nil, v, "UIPanelScrollFrameTemplate"); v.detailScroll = scroll
     scroll:SetPoint("TOPLEFT", 700, -185); scroll:SetSize(333, 266)
     local child = CreateFrame("Frame", nil, scroll); child:SetSize(328, 600); scroll:SetScrollChild(child)
@@ -917,14 +965,14 @@ function A.BuildProfessionPanel(parent)
     end
     for i=1,2 do
         local row=CreateFrame("Frame",nil,prices);row:SetPoint("TOPLEFT",0,-26-(i-1)*48);row:SetSize(340,44);prices.rows[i]=row
-        row.name=label(row,"",0,0,145);row.name:SetWordWrap(false)
+        row.name=label(row,"",0,0,145);A.SingleLineRowName(row)
         row.have=A.TextRole(label(row,"",0,-21,340),"muted")
         row.quantity=label(row,"",150,0,32);row.unit=label(row,"",190,0,65);row.total=label(row,"",263,0,77)
         row.quantity:SetJustifyH("RIGHT");row.unit:SetJustifyH("RIGHT");row.total:SetJustifyH("RIGHT")
     end
     prices.total=A.TextRole(label(prices,"",0,-128,340,26),"heading")
-    prices.limits=A.TextRole(label(prices,"",0,-157,340,40),"muted")
-    prices.status=label(prices,"",0,-206,340,90)
+    prices.limits=A.TextRole(label(prices,"",0,-155,340,55),"muted")
+    prices.status=label(prices,"",0,-214,340,82)
     v.writBuy.setsLabel=A.TextRole(label(v.writBuy,"Sets",700,-467,45,22),"heading")
     v.writBuy.sets=input(v.writBuy,"1",750,-465,110);v.writBuy.sets:SetMaxLetters(5);v.writBuy.sets:SetNumeric(true)
     v.writBuy.sets:SetScript("OnTextChanged",function()P:CrateSetsChanged(v)end)
@@ -932,10 +980,7 @@ function A.BuildProfessionPanel(parent)
     A.HelpTip(v.writBuy.sets,"Crate sets","Each set needs one empty crate plus one chosen filling bundle. Unreserved bags/mail reduce what you need to buy. Change the quantity, then Check prices. Purchases keep the checked price limits; separate auctions need separate clicks.")
     v.writBuy.check=button(v.writBuy,A.ActionText.checkPrices,700,-500,160,function()P:CheckWritPurchase(v)end)
     v.writBuy.buy=button(v.writBuy,A.ActionText.buyNow,870,-500,170,A.BuyCraftMaterials)
-    v.writBuy.remainder=button(v.writBuy,"Review remainder",700,-534,160,function()
-        local plan=A.craftMaterialOrder
-        if plan and plan.priceReview then A.DeclineCraftPriceReview()else A.ReviewCraftRemainder()end
-    end)
+    v.writBuy.remainder=button(v.writBuy,"Review remainder",700,-534,160,A.ReviewCraftRemainder)
     v.writBuy.details=button(v.writBuy,"More details",870,-534,170,function()
         v.writDetailsExpanded=not v.writDetailsExpanded;v.detailScroll:SetVerticalScroll(0);A.RefreshProfessions()
     end)
@@ -979,6 +1024,7 @@ function A.RefreshProfessions()
         P.craftDECheck = nil
     end
     local data, meta, preparing = P:PageRows(v); v.data = data or {};v.listPreparing=preparing
+    v.refreshMaterials=type(meta)=="table" and meta.refreshMaterials or nil
     if v.restorePlace then
         if preparing then v.selected=nil
         else v.offset,v.selected=v.restorePlace.offset,v.restorePlace.selected;v.restorePlace=nil end
@@ -997,24 +1043,25 @@ function A.RefreshProfessions()
         v.amountHeading:ClearAllPoints(); v.amountHeading:SetPoint("TOPLEFT",writs and 295 or comparison and 240 or 340, -152)
         v.amountHeading:SetWidth(writs and 105 or comparison and 100 or 150)
         v.statusHeading:ClearAllPoints(); v.statusHeading:SetPoint("TOPLEFT",writs and 410 or comparison and 355 or 505, -152)
-        v.statusHeading:SetWidth(crates and 100 or writs and 65 or comparison and 100 or 165)
+        v.statusHeading:SetWidth(crates and 100 or writs and 65 or comparison and 106 or 165)
         v.profitHeading:ClearAllPoints();v.profitHeading:SetPoint("TOPLEFT",crates and 525 or writs and 490 or 470,-152)
         v.profitHeading:SetWidth(crates and 55 or writs and 90 or 100)
-        v.batchHeading:ClearAllPoints();v.batchHeading:SetPoint("TOPLEFT",crates and 585 or writs and 595 or 580,-152)
-        v.batchHeading:SetWidth(crates and 85 or 90)
+        v.batchHeading:ClearAllPoints();v.batchHeading:SetPoint("TOPLEFT",crates and 582 or writs and 595 or 580,-152)
+        v.batchHeading:SetWidth(crates and 88 or 90)
         v.profitHeading:SetShown(comparison or writs)
         v.batchHeading:SetShown(comparison or writs)
         v.amountHeading:SetJustifyH((comparison or writs) and "RIGHT" or "LEFT")
         v.statusHeading:SetJustifyH((comparison or writs) and "RIGHT" or "LEFT")
         v.profitHeading:SetJustifyH("RIGHT");v.batchHeading:SetJustifyH(crates and "CENTER" or writs and "LEFT" or "RIGHT")
         for i, b in ipairs(v.rows) do
-            place(b,20,-173-(i-1)*25,650,24)
+            place(b,20,-173-(i-1)*v.listStep,650,v.listStep-1)
+            for _,cell in ipairs(b.cells) do cell:SetHeight(v.listStep-2) end
             b.name:SetWidth(writs and 235 or comparison and 180 or 280)
-            b.amount:ClearAllPoints(); b.amount:SetPoint("TOPLEFT",writs and 275 or comparison and 220 or 320, -3); b.amount:SetWidth(writs and 105 or comparison and 100 or 160)
-            b.status:ClearAllPoints(); b.status:SetPoint("TOPLEFT",writs and 390 or comparison and 335 or 485, -3); b.status:SetWidth(crates and 100 or writs and 65 or comparison and 100 or 165)
-            b.profit:ClearAllPoints();b.profit:SetPoint("TOPLEFT",crates and 505 or writs and 470 or 450,-3)
+            b.amount:ClearAllPoints(); b.amount:SetPoint("TOPLEFT",writs and 275 or comparison and 220 or 320, -1); b.amount:SetWidth(writs and 105 or comparison and 100 or 160)
+            b.status:ClearAllPoints(); b.status:SetPoint("TOPLEFT",writs and 390 or comparison and 335 or 485, -1); b.status:SetWidth(crates and 100 or writs and 65 or comparison and 106 or 165)
+            b.profit:ClearAllPoints();b.profit:SetPoint("TOPLEFT",crates and 505 or writs and 470 or 450,-1)
             b.profit:SetWidth(crates and 55 or writs and 90 or 100)
-            b.batch:ClearAllPoints();b.batch:SetPoint("TOPLEFT",crates and 565 or writs and 575 or 560,-3)
+            b.batch:ClearAllPoints();b.batch:SetPoint("TOPLEFT",crates and 565 or writs and 575 or 560,-1)
             b.profit:SetShown(comparison or writs)
             b.batch:SetShown(comparison or writs)
             b.amount:SetJustifyH((comparison or writs) and "RIGHT" or "LEFT")
@@ -1029,7 +1076,8 @@ function A.RefreshProfessions()
     v.statusHeading:SetText(forged and A.ValueText("Favor value*","cost",true) or crates and A.ValueText("Fill cost","cost",true) or firstAid and A.ValueText("Vendor / craft","value",true) or writs and A.ValueText("Rep","positive",true) or craftDE and A.ValueText("Net DE / craft", "value", true) or titles[2])
     v.profitHeading:SetText(forged and A.ValueText("Rep","positive",true) or crates and A.ValueText("Favor","positive",true) or writs and A.ValueText("Cost / rep","cost",true) or A.ValueText("Profit / craft","positive",true))
     v.batchHeading:SetText(forged and A.ValueText("Est. cost/rep","cost",true) or crates and A.ValueText("Cost / favor","cost",true) or firstAid and "Skill" or writs and "Status" or "Odds 1/5/10")
-    if writs and not crates and not P:WritSettings().available then v.batchHeading:SetText("Available in")end
+    local bestCase=writs and not crates and P:WritSettings().sort=="BestCase"
+    if bestCase then v.profitHeading:SetText(A.ValueText("Best case / rep","cost",true))end
     local selectedIndex
     if v.selected then
         local old, replacement = v.selected, nil
@@ -1108,7 +1156,7 @@ function A.RefreshProfessions()
     v.empty:SetShown(#v.data==0);A.UpdateText(v.empty,craftDE and P:RecipeEmptyText(meta,preparing)
         or preparing and "Reading saved prices..." or crates and "No crates match this view. Clear the search or tier filter." or writs and "No writs match this view.\nClear search / profession / difficulty / destination, or use Options to show completed and locked writs." or emptyHelp[v.page] or "No entries yet.")
     if writs and not crates and not P:WritSettings().available and not preparing then
-        A.UpdateText(v.empty,"No completed or locked writs match this view.\nOptions > Only available today returns to the available list.")
+        A.UpdateText(v.empty,"No completed or locked writs match this view.\nOptions > Only available writs returns to the available list.")
     end
     A.RefreshProfessionNavigation(v,v.page)
     for page,b in pairs(v.commerceTabs)do
@@ -1116,7 +1164,7 @@ function A.RefreshProfessions()
         b:GetFontString():SetTextColor(page==v.page and .53 or .9,page==v.page and .8 or .9,page==v.page and .7 or .9)
     end
     v.modeButton:SetShown(firstAid or v.page == "Recipes" or compact); v.modeButton:SetEnabled(not A.Market.pending)
-    v.modeButton:SetText(crates and (P:CrateSettings().sort=="Total" and "Lowest total" or forged and "Est. cost / rep" or "Cost / favor") or firstAid and P:FirstAidMode() or writs and (P:WritSettings().sort=="Rep" and "Lowest cost / rep" or P:WritSettings().sort=="Destination" and "By destination" or P:WritSettings().sort=="DestinationCost" and "Cheapest locations" or "Lowest total") or craftDE and (v.craftDEMode or "All recipes") or (v.mode or "All") .. " recipes")
+    v.modeButton:SetText(crates and (P:CrateSettings().sort=="Total" and "Lowest total" or forged and "Est. cost / rep" or "Cost / favor") or firstAid and P:FirstAidMode() or writs and (bestCase and "Best case / rep" or P:WritSettings().sort=="Rep" and "Lowest cost / rep" or P:WritSettings().sort=="Destination" and "By destination" or P:WritSettings().sort=="DestinationCost" and "Cheapest locations" or "Lowest total") or craftDE and (v.craftDEMode or "All recipes") or (v.mode or "All") .. " recipes")
     for i, b in ipairs(v.rows) do
         local entry=i<=pageSize and (v.writDisplay or v.data)[v.offset+i] or nil
         local group=entry and entry.writGroup;local row=not group and entry or nil
@@ -1131,9 +1179,7 @@ function A.RefreshProfessions()
         if row then
             local icon = row.key and row.key.itemID > 0 and P.Call((C_Item or {}).GetItemIconByID or GetItemIcon, row.key.itemID)
             b.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-            local access = craftDE and row.craftAccess
-            local tag = access and A.ValueText(access.currentRecipe and "You: " or next(access.alts) and "Alt: " or "Request: ",
-                access.currentRecipe and "positive" or next(access.alts) and "value" or "warning",true) or ""
+            local tag=craftDE and P:CraftAccessTag(row) or ""
             A.UpdateText(b.name,tag .. (row.favorite and "|cffffd65a* |r" or "") .. A.ItemLabel(row,row.name))
             local value, state = row.quantity or "", row.status or ""
             if v.page == "Recipes" then value, state = row.profession or "", row.status
@@ -1143,7 +1189,8 @@ function A.RefreshProfessions()
                 A.UpdateText(b.batch,A.MoneyText(row.perRep and math.ceil(row.perRep),"cost"))
             elseif writs then
                 value,state=A.MoneyText(row.total,"cost"),A.ValueText(tostring(row.rep),"positive",true)
-                A.UpdateText(b.profit,A.MoneyText(row.perRep and math.ceil(row.perRep),"cost"))
+                local perRep=bestCase and row.bestCasePerRep or row.perRep
+                A.UpdateText(b.profit,A.MoneyText(perRep and math.ceil(perRep),perRep and perRep<0 and "positive" or "cost"))
                 local status=row.done and "Done" or not row.eligible and ("Lvl "..row.writ.minLevel) or row.total==nil and "No price" or row.active and "Active" or row.route=="Owned item" and "Owned" or row.route=="Buy item" and "Buy" or "Craft"
                 A.UpdateText(b.batch,A.ValueText(status,row.eligible and row.total~=nil and "positive" or "warning",true))
             elseif firstAid then
@@ -1154,23 +1201,21 @@ function A.RefreshProfessions()
                 value, state = A.ValueText(money(row.cost), "cost", row.cost), A.ValueText(money(row.deNet), "value", row.deNet)
                 A.UpdateText(b.profit,A.ProfitText(money(row.deProfit), row.deProfit))
                 A.UpdateText(b.batch,P:CraftDEBatchCell(row, true))
-            elseif v.page == "Materials" then value, state = "Need " .. row.quantity,
-                A.ValueText("Missing " .. row.missing, row.missing > 0 and "warning" or "muted", true) .. " / " .. (row.source and row.source.method or "Stock")
-            elseif v.page == "Restock" then value = "Queue " .. row.quantity
+            elseif v.page == "Restock" then value = "Craft " .. row.quantity
             elseif v.page == "Cooldowns" then value = row.character
             elseif v.page == "Leveling" then value, state = A.ValueText(money(row.costPerPoint), "cost", row.costPerPoint), row.crafts .. " projected casts"
             elseif v.page == "Sales" then value, state = A.ProfitText(money(row.profit), row.profit), row.method or (row.metrics.sold .. " sold / 30d")
             elseif v.page == "Groups" then value, state = row.groupName or "Assign item", row.group and ("Cap " .. row.group.cap) or ""
-            elseif v.page == "Transfers" then state = row.recipient or "Unknown crafter"
             elseif v.page == "Gathering" then value, state = row.quantity, A.ValueText(money(row.value), "value", row.value) end
             A.UpdateText(b.amount,tostring(value)); A.UpdateText(b.status,state)
+            if craftDE or writs then A.FitItemName(b.name,b.amount,writs and 235 or 180) end
             A.SelectReadableRow(b,v.selected == row or v.selected and v.selected.recipe and v.selected.recipe == row.recipe)
         end
     end
     local countText = #v.data .. " entries"
     if firstAid then countText=#v.data.." recipes | "..(meta and meta.profitable or 0).." profitable | "..(meta and meta.missing or 0).." unpriced"..(preparing and " | Updating..." or "")end
     if writs then countText=#v.data.." / "..#A.Writs.." writs | "..(meta and meta.missing or 0).." unpriced"..(preparing and " | Updating saved costs..." or "")end
-    if writs and not crates then countText=#v.data..(P:WritSettings().available and " available today" or " completed / locked").." | "..(meta and meta.missing or 0).." unpriced"..(preparing and " | Updating saved costs..." or "")end
+    if writs and not crates then countText=#v.data..(P:WritSettings().available and " available" or " completed / locked").." | "..(meta and meta.missing or 0).." unpriced"..(preparing and " | Updating saved costs..." or "")end
     if crates then countText=#v.data.." / "..#A.Crates.." crates | "..(meta and meta.missing or 0).." unpriced | "..(meta and meta.unknownReward or 0).." rewards unknown"..(preparing and " | Updating..." or "")end
     if forged then countText=#v.data.." / "..#A.Crates.." crates | *15 Favor valued at saved filling cost | "..(meta and meta.missing or 0).." unpriced"..(preparing and " | Updating..." or "")end
     if craftDE then
@@ -1200,8 +1245,7 @@ function A.RefreshProfessions()
     local slot=0;local visibleActions=primaryActions[v.page]
     for i,b in ipairs(v.actions) do
         local visible=actions[i]~=nil and (visibleActions and visibleActions[i]==true
-            or v.page=="Recipes" and i==4 and v.advancedPages and v.advancedPages.Recipes)
-        if craftDE and i == 4 and v.selected and not P:OwnDECraft(v.selected) then visible = false end
+            or v.page=="Recipes" and i==3 and v.advancedPages and v.advancedPages.Recipes)
         b:SetShown(visible);b:SetEnabled(P:ActionReady(v,i))
         local dropdown=v.page=="Sales" and i==2
         if dropdown then A.MarkDropdown(b,true)end
@@ -1217,7 +1261,7 @@ function A.RefreshProfessions()
     end
     local text = P.status or "Saved recipes and prices"
     if firstAid and not P.status then text=P:FirstAidBuyStatus(v)end
-    if writs and not P.status then text=preparing and "Comparing writs locally using saved prices..." or "Each row is one independent turn-in. Base reputation; cost before Coin Pouch reward. "..(P:WritSettings().owned and "Unreserved bag items included." or "Bag credit off.")end
+    if writs and not P.status then text=preparing and "Comparing writs locally using saved prices..." or "Upfront cost includes the writ and supplies. Best case assumes the maximum pouch payout. "..(P:WritSettings().owned and "Unreserved bag items included." or "Bag credit off.")end
     if craftDE and not P.status then
         text = preparing and "Calculating locally from saved prices. No auction queries."
             or ((meta and meta.recipes or 0) .. " recipes | " .. A.ProfitText((meta and meta.profitable or 0) .. " profitable", meta and meta.profitable or 0) .. " | "
@@ -1227,12 +1271,11 @@ function A.RefreshProfessions()
         if not preparing and meta and (meta.requirementsMissing or 0)>0 then text=text.." | "..A.ValueText(meta.requirementsMissing.." unknown requirements","warning",true) end
     end
     if P.importJob then text = A.craftingStatus end
-    if not P.status and v.page == "Materials" then local plan = P:QueuePlan(); text = "Source mode: " .. (P:State().sourceMode or "Best") .. " | " .. A.ValueText("Material plan: " .. money(plan.cost), "cost", plan.cost) .. ". " .. (plan.estimated and "Includes estimated quotes. " or "") .. "Owned materials retain value; queued outputs are pending." end
     if not P.status and not P.importJob and v.page == "Recipes" then text = "Import an open profession to update learned recipes." end
     if not P.status and v.page == "Gathering" and type(meta) == "table" then text = A.ValueText("Collected " .. money(meta.total), "value", meta.total) .. " | " .. A.ValueText(money(meta.rate) .. "/hour", "value", meta.rate) .. " | " .. math.floor(meta.elapsed / 60) .. " min | " .. A.ValueText(meta.unknown .. " unpriced units", meta.unknown > 0 and "warning" or "muted", true) end
     v.status:SetShown(not writs);A.UpdateText(v.status,text)
     P:RefreshFirstAidUI(v,meta,preparing)
-    P:UpdateWritCountdown(v)
+    A.UpdateItemPriceControl(v.itemPrices,not filterOpen and v.selected or nil,firstAid and 369 or 324)
 end
 function A.RefreshCraftDEBatchCells()
     local v = A.professionPanel
@@ -1259,7 +1302,7 @@ function A.OpenProfessions(page, item)
     if not page then page=A.LastProfessionPage() or "Crafting" end
     if page=="Enchanting" then page=A.enchantingPage or "Disenchant" end
     if not page and A.suite and A.suite.tab=="Disenchant" then page="Disenchant" end
-    if page=="Crafting" then A.OpenCraftingProfits();return end
+    if page=="Crafting" or page=="Queue" or page=="Materials" or page=="Transfers" then A.OpenCraftingProfits();return end
     if A.Market.pending then A.Market:Status("Finish the current transaction before changing views."); return end
     if page=="Disenchant" then
         A.OpenSuite("Disenchant")
@@ -1295,6 +1338,16 @@ function A.BuildProfessionLinks(f)
         local nav=CreateFrame("Frame",nil,f.panels.Crafting);nav:SetAllPoints(f.panels.Crafting)
         nav.page="Crafting";f.craftNavigation=nav
         A.BuildProfessionNavigation(nav,A.OpenProfessions)
+        nav.pricing=button(nav,"",885,-76,160,function()
+            if A.Market.pending or A.Market:Busy() or A.Scanner:Busy() then return end
+            A.options.craftSafePrices=not A.Option("craftSafePrices")
+            -- Switching modes can rebuild a large catalogue over several frames.
+            f.restoreSelection=f.selected or f.restoreSelection
+            f.restorePlace=f.restorePlace or {offset=f.offset}
+            A.RefreshSuite()
+        end)
+        A.HelpTip(nav.pricing,"Crafting sale prices",
+            "Click to switch between Current and Safe. Current uses the latest observed AH price. Safe limits that price to 125% of the 30-day median when at least three days have prices. Both use the same material costs and AH fee. Switching modes saves your choice without scanning.")
         A.RefreshCraftingNavigation()
     end)
     A.RegisterSuiteBuilder(f,"Disenchant",function()
@@ -1311,4 +1364,6 @@ end
 function A.RefreshCraftingNavigation()
     local nav=A.suite and A.suite.craftNavigation;if not nav then return end
     A.RefreshProfessionNavigation(nav,"Crafting")
+    A.UpdateText(nav.pricing,A.Option("craftSafePrices") and "Prices: Safe" or "Prices: Current")
+    nav.pricing:SetEnabled(not A.Market.pending and not A.Market:Busy() and not A.Scanner:Busy())
 end

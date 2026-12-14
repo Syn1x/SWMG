@@ -100,8 +100,8 @@ function A.Profession:ListScrollView(v,count,firstAid)
     v.offset=math.max(0,math.min(v.offset or 0,maximum))
     v.previousPage:Hide();v.nextPage:Hide();v.writWheel:Show()
     local compact=firstAid
-    local top,step,width=compact and -199 or -173,compact and 28 or 25,compact and 610 or 650
-    local bar=v.writScroll;local layout=top..":"..count
+    local top,step,width=compact and -199 or -173,v.listStep,compact and 610 or 650
+    local bar=v.writScroll;local layout=top..":"..count..":"..step
     if v.listScrollLayout~=layout then
         v.listScrollLayout=layout
         v.writWheel:ClearAllPoints();v.writWheel:SetPoint("TOPLEFT",20,top);v.writWheel:SetSize(width,count*step)

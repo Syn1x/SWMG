@@ -29,7 +29,7 @@ local function begin(rows,label)
     A.ListRefreshContext=function()return {rows=rows,label=label or 'Test',count=#rows} end
     local ok=A.RefreshCurrentList();A.ListRefreshContext=context;check(ok);return M.sequence
 end
-local function run(answer)
+local function run(answer,detail)
     for i=1,2000 do
         A.BackgroundTick();T.tick()
         local j=M.job
@@ -41,7 +41,7 @@ local function run(answer)
                 end end
                 F.browse(rows,true);T.event('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
             elseif j.kind=='search' then
-                F.listings(j.key.itemID,j.commodity and {{unitPrice=321,quantity=8}}
+                F.listings(j.key.itemID,detail and detail(j.key) or j.commodity and {{unitPrice=321,quantity=8}}
                     or {{auctionID=1,quantity=1,buyoutAmount=654,itemLink='item:'..j.key.itemID}},j.commodity,true)
                 T.event(j.commodity and 'COMMODITY_SEARCH_RESULTS_UPDATED' or 'ITEM_SEARCH_RESULTS_UPDATED',j.commodity and j.key.itemID or j.key)
             end
@@ -55,6 +55,51 @@ local function ids()
     return set
 end
 
+local function searchEnchants(view,text)
+    view.search:SetText(text);view.search.scripts.OnTextChanged(view.search)
+end
+test('enchant lookup uses the unlearned service catalogue and prices each material offline',function()
+    reset();A.BuiltinRecipes=T.builtinRecipes;A.ahOpen=false;A.WindowState('auction').detached=true
+    A.OpenSuite('Enchant value');local v=A.suite.enchantValue
+    searchEnchants(v,'');check(#v.results>=170)
+    v.next.scripts.OnClick();check(v.offset>0)
+    v.rows[2].scripts.OnClick(v.rows[2]);eq(v.title:GetText(),v.rows[2].recipe.name)
+    A.SetCanvasHeight(A.suite,741);eq(v.visibleRows,v.baseRows+3);A.SetCanvasHeight(A.suite,660)
+    item(14344,true);item(12811,true)
+    M:Remember(T.key(14344),'Large Brilliant Shard',2500,20)
+    searchEnchants(v,'crUsader weapon');eq(#v.results,1);eq(v.offset,0)
+    eq(v.selected.id,20034);eq(v.title:GetText(),'Enchant Weapon - Crusader')
+    eq(T.plain(v.total:GetText()),'Unknown')
+    check(v.priceNote:GetText():find('one material',1,true))
+    local function row(id)
+        for _,r in ipairs(v.materialRows) do
+            if r:IsShown() and T.plain(r.name:GetText())==id then return r end
+        end
+    end
+    eq(row('Large Brilliant Shard').quantity:GetText(),'4');eq(row('Righteous Orb').quantity:GetText(),'2')
+    eq(T.plain(row('Righteous Orb').unit:GetText()),'Unpriced')
+    M:Remember(T.key(12811),'Righteous Orb',12500,12);A.RefreshSuite()
+    eq(T.plain(v.total:GetText()),T.plain(A.Money(35000)))
+    eq(T.plain(row('Large Brilliant Shard').cost:GetText()),T.plain(A.Money(10000)))
+    searchEnchants(v,'20034');eq(v.selected.id,20034)
+    searchEnchants(v,'wizard oil');eq(#v.results,0);check(v.empty:IsShown());check(not v.details:IsShown())
+    check(not A.ListRefreshContext());eq(#requests,0);eq(#T.calls(),0)
+    A.ahOpen=true;A.SetSuiteDetached(false)
+end)
+test('enchant refresh batches only the distinct reagents for matches and updates the selected value',function()
+    reset();A.BuiltinRecipes={Enchanting={
+        {s=5001,n='Enchant Bracer - Test',r={{201,2,'Dust'},{202,1,'Shard'}}},
+        {s=5002,n='Enchant Gloves - Test',r={{201,1,'Dust'}}},
+        {s=5003,n='Enchant Boots - Speed',r={{203,1,'Essence'}}}}}
+    item(201,true);item(202,true);item(203,true)
+    A.OpenSuite('Enchant value');local v=A.suite.enchantValue;searchEnchants(v,'test')
+    eq(#v.results,2);eq(#A.ListRefreshContext().rows,2);eq(#requests,0)
+    check(A.RefreshCurrentList());run()
+    eq(#requests,1);eq(#requests[1],2);check(ids()[201] and ids()[202] and not ids()[203])
+    eq(A.suite.tab,'Enchant value');eq(v.selected.id,5001)
+    eq(T.plain(v.total:GetText()),T.plain(A.Money(2*301+302)))
+end)
+
 test('list refresh batches every filtered row including offscreen items and never starts a full market scan',function()
     reset();local rows={};for id=1,125 do item(id,true);rows[#rows+1]={key=T.key(id)} end
     local calls=#T.calls();begin(rows);check(not A.Scanner:Busy());run()
@@ -62,17 +107,260 @@ test('list refresh batches every filtered row including offscreen items and neve
     eq(#T.calls(),calls);eq(A.suite.tab,'Home');eq(A.MarketEstimate(T.key(125)).price,225)
     check(A.listRefreshStatus.text:find('125 prices updated',1,true))
 end)
+test('Shopping sorts by the listed buyout, keeps bids separate and retains both prices offline',function()
+    reset();seed({item(11,false,16),item(22,true,139),item(33,false,1)})
+    A.FeatureState().sorts.Shopping=nil
+    A.OpenSuite('Shopping');drain();A.RefreshSuite()
+    local rows=A.suite.data
+    eq(rows[1].key.itemID,22);eq(rows[1].shoppingBuyout,139)
+    eq(rows[2].shoppingBuyout,nil);eq(rows[3].shoppingBuyout,nil)
+    T.advance(2);check(A.RefreshCurrentList())
+    local detailed={}
+    run(function(keys)
+        eq(#keys,1);eq(keys[1].itemID,22)
+        return {{itemKey=keys[1],minPrice=139,totalQuantity=7}}
+    end,function(key)
+        detailed[key.itemID]=true
+        local auctions={{auctionID=1,quantity=1,bidAmount=7,minBid=3,buyoutAmount=0}}
+        if key.itemID==11 then
+            auctions[2]={auctionID=2,quantity=60,minBid=11,buyoutAmount=30}
+            auctions[3]={auctionID=3,quantity=1,minBid=12,buyoutAmount=20}
+        end
+        return auctions
+    end)
+    check(detailed[11] and detailed[33]);eq(#requests,1)
+    local function compare()
+        A.RefreshSuite();rows=A.suite.data
+        eq(rows[1].key.itemID,11);eq(rows[2].key.itemID,22);eq(rows[3].key.itemID,33)
+        eq(rows[1].shoppingBid,7);eq(rows[1].shoppingBuyout,20);eq(rows[1].price,0.5)
+        local cells=A.suite.rows[1].cells
+        eq(T.plain(cells[3]:GetText()),T.plain(A.Money(7)));eq(T.plain(cells[4]:GetText()),T.plain(A.Money(20)))
+        eq(rows[2].shoppingBid,nil);eq(rows[2].shoppingBuyout,139)
+        eq(rows[3].shoppingBid,7);eq(rows[3].shoppingBuyout,nil);eq(rows[3].quantity,1)
+    end
+    compare()
+    A.ahOpen=false;local calls=#T.calls();M:BrowseSaved('');drain();compare();eq(#T.calls(),calls)
+    A.suite.headerButtons[4].scripts.OnClick();eq(A.suite.data[1].key.itemID,22);eq(A.suite.data[3].key.itemID,33)
+    A.ahOpen=true;T.advance(2);seed({item(11,false,25)})
+    M:BrowseSaved('11');drain();eq(M.rows[1].shoppingBid,7);eq(M.rows[1].shoppingBuyout,20)
+    T.advance(2);M:Remember(T.key(11),'Sold out',nil,0)
+    M:BrowseSaved('11');drain();eq(M.rows[1].shoppingBuyout,nil);eq(M.rows[1].shoppingBid,nil)
+end)
+test('older Shopping books recover the lowest exact auction buyout without inventing a bid',function()
+    reset();seed({item(211780,false,16)})
+    local key=T.key(211780)
+    A.FeatureState().depth[A.Key(key)]={at=time(),commodity=false,levels={{quantity=60,price=.5}},
+        lots={{quantity=60,price=.5,total=30},{quantity=1,price=20,total=20}}}
+    A.OpenSuite('Shopping');A.ahOpen=false;local calls=#T.calls();M:BrowseSaved('211780');drain();A.RefreshSuite()
+    local row=A.suite.data[1]
+    eq(row.key.itemID,211780);eq(row.shoppingBid,nil);eq(row.shoppingBuyout,20)
+    eq(M:SavedListingResult(row).listingBuyout,20);eq(#T.calls(),calls)
+    A.SelectItemRow(row);A.RefreshSuite()
+    eq(T.plain(A.suite.itemPane.shoppingCard.buyout.value:GetText()),T.plain(A.Money(20)))
+end)
 test('list refresh scopes recipe outputs reagents DE materials and learning scrolls without hidden recipes',function()
     reset();for id=101,110 do item(id,true) end
     local r={itemID=101,reagents={{id=102},{id=103},{id=102}}}
     begin({{recipe=r,learnItemID=104,breakdown={{id=105}}},{recipe={itemID=106,reagents={{id=103}}}}},'Crafting');run()
     local set=ids();for id=101,106 do check(set[id],id) end;check(not set[107]);eq(#requests,1);eq(#requests[1],6)
 end)
-test('writ and crate list refresh includes the displayed turn-in and favor source dependencies',function()
-    reset();for id=1,10 do item(id,true) end
-    begin({{writ={id=1,itemID=2},recipeOptions={{itemID=2,reagents={{id=3}}}}},
-        {crate={id=4,fills={{id=5},{id=6}}},favorSource={crate={id=7,fills={{id=8},{id=9}}}}}},'Crates');run()
-    local set=ids();for id=1,9 do check(set[id],id) end;check(not set[10]);eq(#requests[1],9)
+test('120 non-commodity outputs and five shared ingredients use three batches with pooled misses',function()
+    reset()
+    local recipes={}
+    for id=301,305 do item(id,true) end
+    for id=1001,1120 do
+        item(id,false)
+        recipes[#recipes+1]={recipe={itemID=id,reagents={{id=301},{id=302},{id=303},{id=304},{id=305}}}}
+    end
+    local s=begin(recipes,'Crafting')
+    local once,missing={},{}
+    run(function(keys,round)
+        eq(#keys,({50,50,25,3})[round])
+        local rows={}
+        for i,k in ipairs(keys) do
+            if round<4 then check(not once[k.itemID]);once[k.itemID]=true
+            else check(missing[k.itemID]) end
+            if round<4 and i==1 then missing[k.itemID]=true
+            else rows[#rows+1]={itemKey=k,minPrice=99,totalQuantity=8} end
+        end
+        return rows
+    end,function()error('Unexpected individual search')end)
+    eq(#requests,4);eq(s.done,125);eq(s.updated,125);eq(s.missing,0)
+    for id=301,305 do eq(A.MarketEstimate(T.key(id)).price,99) end
+    eq(A.HistorySummary(T.key(1001)).last.basis,'starting');check(not A.Scanner:Busy() and not M.pending)
+end)
+test('recipe lists without grouped search read the catalogue once and publish only matching items',function()
+    reset(false)
+    local source=seed({item(201,true,30),item(202,true,50)})
+    local recipes,rows={},{}
+    for id=1001,1060 do
+        local raw=item(id,false,200);rows[#rows+1]=raw
+        recipes[#recipes+1]={recipe={itemID=id,reagents={{id=201},{id=202}}}}
+    end
+    rows[#rows+1]=item(201,true,45)
+    rows[#rows+1]=item(300,true,900)
+    rows[#rows+1]=rows[1]
+    local prior=#T.calls();local s=begin(recipes,'Crafting')
+    for _=1,50 do A.BackgroundTick();T.tick();if M.job and M.job.waiting then break end end
+    check(M.job and M.job.kind=='listBrowse' and M.job.waiting)
+    F.browse({rows[1]},false);T.event('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
+    check(not M.history[A.Key(rows[1].itemKey)]);T.tick()
+    T.tick(1);check(A.listRefreshStatus.text:find('listings received: 1',1,true))
+    F.browse(rows,true);T.event('AUCTION_HOUSE_BROWSE_RESULTS_ADDED');run()
+    local counts={}
+    for i=prior+1,#T.calls() do local n=T.calls()[i].name;counts[n]=(counts[n] or 0)+1 end
+    eq(counts.browse,1);eq(counts.moreBrowse,1);check(not counts.search)
+    eq(s.done,62);eq(s.updated,61);eq(s.missing,1)
+    eq(A.MarketEstimate(T.key(201)).price,45);eq(A.MarketEstimate(T.key(202)).price,50)
+    check(not M.history[A.Key(T.key(300))]);eq(#M.history[A.Key(T.key(1001))].points,1)
+    eq(A.LatestMarketRecord(),source);check(not A.Scanner:Busy() and not M.pending)
+end)
+test('Alchemy Profitable refresh prices 117 distinct outputs and ingredients in three visible batches',function()
+    reset()
+    local recipes,prices={},{}
+    for i=1,47 do prices[#prices+1]=item(2000+i,true,100) end
+    for i=1,70 do
+        local output,herb=1000+i,2001+(i-1)%47
+        recipes[i]={s=3000+i,i=output,n='Test potion '..i,c=1,q=1,req=1,r={{herb,2,'Herb'}}}
+        prices[#prices+1]=item(output,true,1000)
+    end
+    seed(prices);A.BuiltinRecipes={Alchemy=recipes}
+    local filters=A.FeatureState().filters
+    filters.craftAccess,filters.craftProfession,filters.craftProfitOnly='All recipes','Alchemy',true
+    A.OpenSuite('Crafting');drain();A.RefreshSuite()
+    local calls=#T.calls()
+    A.suite.refreshList.scripts.OnClick()
+    local s=M.sequence
+    local seen={}
+    run(function(keys,batch)
+        eq(#keys,({50,50,17})[batch]);eq(s.total,117);eq(s.done,(batch-1)*50)
+        local rows={}
+        for _,key in ipairs(keys) do
+            check(not seen[key.itemID]);seen[key.itemID]=true
+            rows[#rows+1]={itemKey=key,minPrice=key.itemID<2000 and 1500 or 155,totalQuantity=12}
+        end
+        return rows
+    end,function()error('Unexpected individual Alchemy search')end)
+    eq(#requests,3);eq(#T.calls(),calls);eq(s.done,117);eq(s.updated,117)
+    eq(A.listRefreshStatus.text,'Crafting: List updated')
+    for id=2001,2047 do eq(A.MarketEstimate(T.key(id)).price,155) end
+end)
+test('ready browse pages without a later event complete once for grouped and fallback recipe refreshes',function()
+    for _,useGroups in ipairs({true,false}) do
+        reset(useGroups);local row=item(201,true,130)
+        local method=useGroups and 'SearchForItemKeys' or 'SendBrowseQuery'
+        local send,more=AH[method],AH.RequestMoreBrowseResults
+        local pages=0
+        AH[method]=function()pages=pages+1;F.browse({},false);return true end
+        AH.RequestMoreBrowseResults=function()pages=pages+1;F.browse({row},true);return true end
+        local s=begin({{recipe={itemID=201}}},'Crafting')
+        for _=1,20 do T.tick();if not M:Busy() then break end end
+        AH[method],AH.RequestMoreBrowseResults=send,more
+        check(not M:Busy());eq(pages,2);eq(s.updated,1)
+        T.event('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED');eq(#M.history[A.Key(row.itemKey)].points,1)
+    end
+end)
+test('a dropped crafting batch retries the same keys once and releases the list if rejected again',function()
+    for _,recover in ipairs({true,false}) do
+        reset();item(1,true);M:Remember(T.key(1),'Herb',15,20)
+        local s=begin({{recipe={itemID=1}}},'Crafting')
+        for _=1,8 do T.tick();if #requests==1 then break end end
+        eq(#requests,1);T.event('AUCTION_HOUSE_BROWSE_FAILURE')
+        T.event('AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED');T.tick(.5);eq(#requests,1)
+        T.tick(2);eq(#requests,2);eq(requests[2][1].itemID,1)
+        if recover then
+            run();eq(s.updated,1);eq(A.MarketEstimate(T.key(1)).price,101)
+        else
+            T.event('AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED')
+            check(A.listRefreshStatus.text:find('dropped the list request twice',1,true))
+            eq(A.MarketEstimate(T.key(1)).price,15)
+        end
+        T.tick(3);check(not M:Busy());eq(#requests,2)
+    end
+end)
+test('Profitable refresh updates shared ingredients and drops a loss even when neither output changes',function()
+    reset()
+    local source=seed({item(101,true,1000),item(102,true,2000),item(201,true,100),item(202,false,50)})
+    A.options.conservative=false
+    A.BuiltinRecipes={Alchemy={
+        {s=501,i=101,n='Potion one',c=1,q=1,req=1,r={{201,2,'Herb'},{202,1,'Catalyst'}}},
+        {s=502,i=102,n='Potion two',c=1,q=1,req=1,r={{201,1,'Herb'}}}}}
+    local filters=A.FeatureState().filters
+    filters.craftAccess,filters.craftProfession,filters.craftProfitOnly='All recipes','Alchemy',true
+    A.OpenSuite('Crafting');drain();A.RefreshSuite()
+    local f=A.suite;eq(#f.data,2);check(f.refreshList.enabled)
+    A.SelectItemRow(f.data[1]);f.refreshList.scripts.OnClick()
+    local calls=#T.calls()
+    run(function()
+        return {item(101,true,1000),item(102,true,2000),item(201,true,400),item(202,false,220)}
+    end,function()error('Unexpected individual recipe search')end)
+    drain();A.RefreshSuite()
+    eq(#requests,1);eq(#requests[1],4);eq(#T.calls(),calls)
+    eq(#f.data,1);eq(f.data[1].key.itemID,102)
+    eq(f.data[1].cost,400);eq(f.data[1].profit,1500);eq(f.selected.cost,400)
+    local estimate=A.MarketEstimate(T.key(202));eq(estimate.price,220);check(estimate.mayBeBid and not estimate.checked)
+    eq(A.listRefreshStatus.text,'Crafting: List updated');eq(A.LatestMarketRecord(),source);check(not M.pending)
+end)
+test('crafting catalogue fallback discovers winners from an empty Profitable list and matches a full scan',function()
+    reset(false)
+    item(203,true)
+    local source=seed({item(101,true,100),item(102,true,500),item(103,true,500),item(201,true,200),item(204,true,200)})
+    A.options.conservative=false
+    A.BuiltinRecipes={Alchemy={
+        {s=501,i=101,n='Potion one',c=1,q=1,req=1,r={{201,2,'Herb'}}},
+        {s=502,i=102,n='Potion two',c=1,q=1,req=1,r={{203,1,'Rare herb'}}}},
+        Tailoring={{s=503,i=103,n='Cloth',c=1,q=1,req=1,r={{204,1,'Thread'}}}}}
+    local filters=A.FeatureState().filters
+    filters.craftAccess,filters.craftProfession,filters.craftProfitOnly='All recipes','Alchemy',true
+    A.OpenSuite('Crafting');drain();A.RefreshSuite()
+    local f=A.suite;eq(#f.data,0);check(f.refreshList.enabled)
+    local oldInfo=C_Item.GetItemInfoInstant
+    C_Item.GetItemInfoInstant=function(id)return id,nil,nil,nil,nil,id<200 and 0 or 7 end
+    local rows={item(101,true,1700),item(102,true,2000),item(201,true,300),item(203,true,150),item(103,true,9000),item(204,true,1)}
+    T.advance(2);local calls=#T.calls()
+    f.refreshList.scripts.OnClick();run(function()return rows end)
+    C_Item.GetItemInfoInstant=oldInfo
+    eq(#requests,0);eq(#T.calls()-calls,1)
+    local query=T.calls()[calls+1];eq(query.name,'browse')
+    local classes={};for _,filter in ipairs(query.args[1].itemClassFilters)do classes[filter.classID]=true end
+    check(classes[0] and classes[7]);eq(#query.args[1].itemClassFilters,2)
+    eq(A.LatestMarketRecord(),source);check(not M.history[A.Key(T.key(103))]);check(not M.history[A.Key(T.key(204))])
+    local function margins()
+        drain();A.RefreshSuite();eq(#f.data,2)
+        eq(f.data[1].key.itemID,102);eq(f.data[1].price,2000);eq(f.data[1].cost,150);eq(f.data[1].profit,1750)
+        eq(f.data[2].key.itemID,101);eq(f.data[2].price,1700);eq(f.data[2].cost,600);eq(f.data[2].profit,1015)
+    end
+    margins()
+    T.advance(2);seed(rows);check(A.LatestMarketRecord()~=source);margins()
+end)
+test('only missing reagents repeat together and an omitted key keeps its dated saved price',function()
+    reset();seed({item(101,true,1000),item(201,true,100),item(202,true,100)})
+    local recipe={id=501,itemID=101,key=T.key(101),name='Potion',output=1,reagents={{id=201,quantity=2},{id=202,quantity=1}}}
+    begin({{recipe=recipe},{recipe=recipe}},'Crafting')
+    run(function(keys,attempt)
+        eq(#keys,attempt==1 and 3 or 2)
+        local rows={};for _,k in ipairs(keys)do
+            if k.itemID==101 then rows[#rows+1]={itemKey=k,minPrice=1000,totalQuantity=50} end
+            if attempt==2 and k.itemID==201 then rows[#rows+1]={itemKey=k,minPrice=250,totalQuantity=20} end
+        end;return rows
+    end,function()error('Unexpected individual reagent search')end)
+    eq(#requests,2);eq(A.MarketEstimate(T.key(201)).price,250)
+    eq(A.MarketEstimate(T.key(202)).price,100);check(not M.history[A.Key(T.key(202))])
+    eq(A.CraftQuote(recipe).cost,600)
+    check(A.listRefreshStatus.text:find('1 unavailable; saved prices kept',1,true));check(not M.pending)
+end)
+test('a failed ingredient lookup keeps its dated price and lets the remaining ingredients refresh',function()
+    reset();seed({item(101,true,900),item(201,false,200),item(202,false,300)})
+    local calls=0
+    begin({{recipe={itemID=101,reagents={{id=201},{id=202}}}}},'Leveling')
+    run(nil,function(k)
+        calls=calls+1
+        if k.itemID==201 then M:Fail('A listing disappeared during the query');return {} end
+        eq(k.itemID,202);return {{quantity=1,buyoutAmount=225}}
+    end)
+    eq(calls,2);eq(A.MarketEstimate(T.key(201)).price,200);eq(A.MarketEstimate(T.key(202)).price,225)
+    check(not M.history[A.Key(T.key(201))])
+    check(A.listRefreshStatus.text:find('1 unavailable; saved prices kept',1,true))
 end)
 test('grouped list refresh retries missing keys only and preserves old prices after three empty responses',function()
     reset();item(1,true);item(2,true);M:Remember(T.key(2),'Kept',777,5);T.advance(1)
@@ -100,8 +388,10 @@ test('list refresh resolves recipe item variants but skips ambiguous basic keys'
     reset();local one=item(1,false);one.itemKey.itemLevel=10
     local two=item(2,false);two.itemKey.itemLevel=10
     local other=item(2,false);other.itemKey.itemLevel=20
-    seed({one,two,other});begin({{recipe={itemID=1,reagents={{id=2}}}}});run()
-    eq(#requests[1],1);eq(requests[1][1].itemLevel,10);check(A.listRefreshStatus.text:find('1 ambiguous',1,true))
+    seed({one,two,other});begin({{recipe={itemID=1,reagents={{id=2}}}}})
+    local checked={}
+    run(nil,function(key) checked[#checked+1]=key;return {{quantity=1,buyoutAmount=700}} end)
+    eq(#checked,1);eq(checked[1].itemLevel,10);eq(checked[1].itemID,1);check(A.listRefreshStatus.text:find('1 ambiguous',1,true))
 end)
 test('soft refresh saves price history without replacing or modifying the full-market archive',function()
     reset();local source=seed({item(1,true,100),item(2,false,200)})
@@ -196,7 +486,8 @@ test('crafting and craft to DE share the same refreshed material prices without 
     reset();seed({item(101,false,1000),item(201,true,100),item(10940,true,1000),item(10938,true,4000)})
     local recipe={id=1,itemID=101,key=T.key(101),name='Test vest',output=1,profession='Tailoring',reagents={{id=201,quantity=2}}}
     A.craftUseScanOnly=true;begin({{recipe=recipe,breakdown={{id=10940},{id=10938}}}},'Craft -> DE')
-    run(function(keys)local rows={};for _,k in ipairs(keys) do rows[#rows+1]={itemKey=k,minPrice=k.itemID==201 and 50 or k.itemID==101 and 2000 or 3000,totalQuantity=30} end;return rows end)
+    run(function(keys)local rows={};for _,k in ipairs(keys) do rows[#rows+1]={itemKey=k,minPrice=k.itemID==201 and 50 or k.itemID==101 and 2000 or 3000,totalQuantity=30} end;return rows end,
+        function()error('Unexpected individual craft-to-DE search')end)
     local count=#requests;local quote=A.CraftQuote(recipe);eq(quote.cost,100);eq(quote.profit,1800)
     eq(A.MarketEstimate(T.key(10940)).price,3000);eq(#requests,count);check(not A.craftUseScanOnly)
 end)
@@ -211,10 +502,85 @@ test('Shopping and Selling show refreshed prices without retaining old live labe
     check(A.RefreshCurrentList());run();eq(bag.price,102);check(not bag.livePriceAt);eq(bag.quantity,1)
     eq(A.suite.sellPrice:Signature(),signature);check(not M.pending)
 end)
-test('profession context uses its current filtered rows and blocks preparing or hidden page data',function()
+local function refreshMaterials(rows,expected)
+    local source=A.LatestMarketRecord()
+    local calls,before=#T.calls(),#requests
+    check(A.suite.refreshList.enabled)
+    T.advance(2);A.suite.refreshList.scripts.OnClick()
+    check(M.sequence and M.sequence.materialsOnly and not A.Scanner:Busy())
+    run(function(keys)
+        eq(#keys,#expected)
+        local allowed={};for _,key in ipairs(keys) do allowed[key.itemID]=true end
+        for _,id in ipairs(expected) do check(allowed[id],id) end
+        return rows
+    end,function()error('Unexpected individual material search')end)
+    eq(#T.calls(),calls);eq(#requests-before,1)
+    eq(A.LatestMarketRecord(),source);check(not M.pending and not A.Scanner:Busy())
+    drain();A.RefreshProfessions()
+end
+test('First Aid refresh finds profitable bandages from an empty view using only the filtered recipes cloth',function()
+    reset()
+    seed({item(4306,true,300),item(2589,true,50)})
+    for _,id in ipairs({6450,6451,1251})do item(id,true);F.item(id).vendor=id==6451 and 400 or 200 end
+    A.BuiltinRecipes={['First Aid']={
+        {s=7928,i=6450,n='Silk Bandage',c=1,q=1,req=150,r={{4306,1}}},
+        {s=7929,i=6451,n='Heavy Silk Bandage',c=1,q=1,req=180,r={{4306,2}}},
+        {s=3275,i=1251,n='Linen Bandage',c=1,q=1,req=1,r={{2589,1}}}}}
+    A.SaveViewChoice('firstAidProfitOnly',true)
+    A.OpenProfessions('First Aid');local v=A.professionPanel
+    v.query:SetText('silk');v.query.scripts.OnEnterPressed();drain();A.RefreshProfessions()
+    eq(#v.data,0);eq(#v.refreshMaterials,1)
+    local cheap=item(4306,true,150)
+    refreshMaterials({cheap,item(2589,true,1)},{4306})
+    eq(#v.data,2);eq(v.data[1].cost,300);eq(v.data[1].vendorProceeds,400);eq(v.data[1].profit,100)
+    eq(v.data[2].profit,50);eq(A.MarketEstimate(T.key(2589)).price,50)
+    check(not M.history[A.Key(T.key(6451))]);eq(#M.history[A.Key(T.key(4306))].points,1)
+    refreshMaterials({item(4306,true,210)},{4306});eq(#v.data,0);check(A.suite.refreshList.enabled)
+end)
+test('Craft to DE refresh reprices hidden and unpriced recipes before ranking and excludes unrelated materials',function()
+    reset();A.options.conservative=false
+    seed({item(201,true,100),item(202,true,500),item(10940,true,1000),item(10938,true,4000)})
+    item(203,true);item(204,true)
+    local recipes={}
+    for n=1,28 do
+        local output=60000+n
+        item(output,false)
+        local reagent=n<=25 and 201 or n==26 and 202 or n==27 and 203 or 204
+        recipes[n]={s=7000+n,i=output,n=n==28 and 'Other vest' or 'Robe '..n,c=1,q=2,req=1,r={{reagent,1}}}
+    end
+    A.BuiltinRecipes={Tailoring=recipes}
+    A.OpenProfessions('Craft -> DE');local v=A.professionPanel
+    v.query:SetText('robe');v.query.scripts.OnEnterPressed();drain();A.RefreshProfessions()
+    eq(#v.data,25);eq(P.craftDECache.summary.priced,26);eq(#v.refreshMaterials,5)
+    for _,row in ipairs(v.data)do check(row.recipe.itemID~=60026 and row.recipe.itemID~=60027)end
+    local rows={item(201,true,1000),item(202,true,10),item(203,true,1),item(204,true,50),
+        item(10940,true,2000),item(10938,true,8000)}
+    refreshMaterials(rows,{201,202,203,10940,10938})
+    local function checkMargins()
+        eq(#v.data,25);eq(P.craftDECache.summary.priced,27)
+        eq(v.data[1].recipe.itemID,60027);eq(v.data[1].cost,1);eq(v.data[1].deNet,4104);eq(v.data[1].deProfit,4103)
+        eq(v.data[2].recipe.itemID,60026);eq(v.data[2].deProfit,4094)
+    end
+    checkMargins();check(not M.history[A.Key(T.key(204))])
+    T.advance(2);seed(rows);A.RefreshProfessions();drain();checkMargins()
+end)
+test('Craft to DE can price its first recipe and learned drops with no prior market scan',function()
+    reset()
+    A.options.conservative,A.options.useLearned,A.options.minDESamples=false,true,1
+    item(101,false);item(201,true);item(99999,true)
+    A.BuiltinRecipes={Tailoring={{s=501,i=101,n='Test robe',c=1,q=2,req=1,r={{201,2}}}}}
+    local robe=A.ReadItem('item:101',101);robe.key=T.key(101)
+    check(A.RecordDisenchant(robe,{[99999]=2}))
+    A.OpenProfessions('Craft -> DE');drain();A.RefreshProfessions()
+    local v=A.professionPanel;eq(#v.data,0);eq(A.LatestMarketRecord(),nil)
+    refreshMaterials({item(201,true,100),item(99999,true,1000)},{201,99999})
+    eq(#v.data,1);eq(v.data[1].cost,200);eq(v.data[1].deNet,1710);eq(v.data[1].deProfit,1510)
+    eq(v.data[1].breakdown[1].id,99999)
+end)
+test('profession refresh uses the current material list and blocks preparing or hidden page data',function()
     reset();A.OpenProfessions('Craft -> DE');local v=A.professionPanel
-    local rows={{recipe={itemID=1}}};v.data=rows;v.listPreparing=false
-    local c=A.ListRefreshContext();eq(c.rows,rows);eq(c.label,'Craft -> DE')
+    local ids={2,3};v.data={{recipe={itemID=1}}};v.refreshMaterials=ids;v.listPreparing=false
+    local c=A.ListRefreshContext();eq(c.rows,ids);eq(c.label,'Craft -> DE');check(c.materialsOnly)
     v.listPreparing=true;check(not A.ListRefreshContext());v.listPreparing=false
     v.page='Cooldowns';check(not A.ListRefreshContext())
 end)
@@ -232,21 +598,46 @@ local function settleProfession()
     end
     error('Profession list did not settle')
 end
+test('a writ with missing prices can be ranked without a prior scan and locked writs stay outside the refresh',function()
+    local savedWrits,level,quests=A.Writs,UnitLevel,C_QuestLog
+    reset();UnitLevel=function()return 60 end
+    C_QuestLog={IsQuestFlaggedCompleted=function(id)return id==903 end,IsOnQuest=function()return false end}
+    A.Writs={
+        {id=501,quest=901,itemID=101,name='First writ',quantity=2,rep=75,minLevel=10,profession='Alchemy',tier='Journeyman'},
+        {id=502,quest=902,itemID=101,name='Second writ',quantity=6,rep=200,minLevel=10,profession='Alchemy',tier='Artisan'},
+        {id=503,quest=903,itemID=103,name='Locked writ',quantity=1,rep=125,minLevel=10,profession='Tailoring',tier='Expert'}}
+    A.OpenProfessions('Writs');settleProfession()
+    local v=A.professionPanel;eq(#v.data,2);eq(P.writCache.summary.missing,2)
+    refreshMaterials({item(501,false,100),item(502,false,100),item(101,true,100),item(503,false,1),item(103,true,1)},
+        {501,502,101})
+    settleProfession();eq(P.writCache.summary.priced,2);eq(A.LatestMarketRecord(),nil)
+    eq(v.data[1].writ.id,502);eq(v.data[1].total,700);eq(v.data[1].perRep,3.5)
+    eq(v.data[2].total,300);eq(v.data[2].perRep,4)
+    eq(#M.history[A.Key(T.key(101))].points,1);check(not M.history[A.Key(T.key(503))] and not M.history[A.Key(T.key(103))])
+    A.Writs,UnitLevel,C_QuestLog=savedWrits,level,quests
+end)
 test('completed writ list refresh reapplies total rep and destination-cost sorting after a pinned purchase order',function()
     local savedWrits,level,quests=A.Writs,UnitLevel,C_QuestLog
     for _,sort in ipairs({'Total','Rep','DestinationCost'})do
         reset();UnitLevel=function()return 60 end
         C_QuestLog={IsQuestFlaggedCompleted=function()return false end,IsOnQuest=function()return false end}
         A.Writs={
-            {id=501,quest=901,itemID=101,name='First writ',quantity=1,rep=75,minLevel=10,profession='Alchemy',tier='Journeyman',npc='First vendor',zone='Alpha',x=10,y=10},
+            {id=501,quest=901,itemID=101,name='First writ',quantity=2,rep=75,minLevel=10,profession='Alchemy',tier='Journeyman',npc='First vendor',zone='Alpha',x=10,y=10},
             {id=502,quest=902,itemID=102,name='Second writ',quantity=1,rep=125,minLevel=10,profession='Alchemy',tier='Expert',npc='Second vendor',zone='Beta',x=20,y=20}}
-        for _,id in ipairs({501,502,101,102})do item(id,true);M:Remember(T.key(id),'Test '..id,id==501 and 100 or id==502 and 1000 or 10,100)end
+        for id,price in pairs({[501]=100,[502]=1000,[101]=300,[102]=10,[201]=10})do item(id,id<500);M:Remember(T.key(id),'Test '..id,price,100)end
+        P:State().recipes['11']={id=11,itemID=101,key=T.key(101),profession='Alchemy',name='Bright Potion',ownerVerified=true,
+            output=1,reagents={{id=201,quantity=1}}}
+        P:Changed()
         P:WritSettings().sort=sort;A.OpenProfessions('Writs');settleProfession()
-        local v=A.professionPanel;eq(v.data[1].writ.id,501);P:HoldWritOrder(v);check(P.writOrder)
-        A.RefreshSuite();check(A.suite.refreshList.enabled);A.suite.refreshList.scripts.OnClick()
-        run(function(keys)local rows={};for _,key in ipairs(keys)do rows[#rows+1]={itemKey=key,minPrice=key.itemID==501 and 2000 or key.itemID==502 and 100 or 10,totalQuantity=100}end;return rows end)
+        local v=A.professionPanel;eq(v.data[1].writ.id,501);eq(v.data[1].route,'Craft');eq(v.data[1].total,120)
+        v.selected=v.data[1];P:HoldWritOrder(v);check(P.writOrder)
+        A.RefreshSuite()
+        refreshMaterials({item(501,false,1800),item(502,false,265),item(101,true,70),item(102,true,25),item(201,true,250)},
+            {501,502,101,102,201})
         settleProfession();eq(v.data[1].writ.id,502,sort);eq(P:WritSettings().sort,sort);check(not P.writOrder);eq(v.offset,0)
         if sort=='DestinationCost' then eq(P.writCache.summary.groups[1].rows[1].writ.id,502)end
+        eq(v.data[1].total,290);eq(v.data[1].perRep,290/125)
+        eq(v.selected.writ.id,501);eq(v.selected.total,1940);eq(v.selected.route,'Buy item')
     end
     A.Writs,UnitLevel,C_QuestLog=savedWrits,level,quests
 end)
@@ -255,14 +646,37 @@ test('completed crate list refresh releases pinned order and reapplies selected 
     for _,sort in ipairs({'Favor','Total'})do
         reset();UnitLevel=function()return 60 end
         A.Crates={{id=501,name='First crate',minLevel=10,tier='Apprentice',favor=5,fills={{id=101,quantity=1,name='First fill'}}},
-            {id=502,name='Second crate',minLevel=10,tier='Journeyman',favor=10,fills={{id=102,quantity=1,name='Second fill'}}}}
-        for _,id in ipairs({501,502,101,102})do item(id,true);M:Remember(T.key(id),'Test '..id,id==501 and 100 or id==502 and 1000 or 10,100)end
+            {id=502,name='Second crate',minLevel=10,tier='Journeyman',favor=10,fills={{id=102,quantity=2,name='Second fill'},{id=103,quantity=4,name='Alternative'}}}}
+        for id,price in pairs({[501]=100,[502]=1000,[101]=10,[102]=10})do item(id,id<500);M:Remember(T.key(id),'Test '..id,price,100)end
+        item(103,true)
         P:CrateSettings().sort=sort;A.OpenProfessions('Crates');settleProfession()
         local v=A.professionPanel;eq(v.data[1].crate.id,501)
         P.crateOrder={viewKey=P.crateCache.viewKey,state=P:State(),scope=M.scope,source=A.Crates,ids={[501]=1,[502]=2}}
-        check(A.RefreshCurrentList());run(function(keys)local rows={};for _,key in ipairs(keys)do rows[#rows+1]={itemKey=key,minPrice=key.itemID==501 and 2000 or key.itemID==502 and 100 or 10,totalQuantity=100}end;return rows end)
+        refreshMaterials({item(501,false,200),item(502,false,80),item(101,true,30),item(102,true,60),item(103,true,5)},
+            {501,502,101,102,103})
         settleProfession();eq(v.data[1].crate.id,502,sort);eq(P:CrateSettings().sort,sort);check(not P.crateOrder);eq(v.offset,0)
+        eq(v.data[1].fill.id,103);eq(v.data[1].fillCost,20);eq(v.data[1].total,100);eq(v.data[1].perRep,10)
     end
+    A.Crates,UnitLevel=savedCrates,level
+end)
+test('forged list refresh discovers a cheaper hidden Favor source and reranks displayed empty crates',function()
+    local savedCrates,level=A.Crates,UnitLevel
+    reset();UnitLevel=function()return 40 end
+    local function crate(id,tier,favor,minLevel,fill,quantity)
+        return {id=id,name='Crate '..id,minLevel=minLevel,tier=tier,favor=favor,fills={{id=fill,name='Fill '..fill,quantity=quantity}}}
+    end
+    A.Crates={crate(501,'Apprentice',5,10,101,2),crate(502,'Journeyman',10,10,102,5),
+        crate(503,'Artisan',nil,35,103,10),crate(504,'Artisan',nil,35,104,10),crate(505,'Expert',50,60,105,1)}
+    for id,price in pairs({[501]=50,[101]=25,[503]=100,[504]=200})do item(id,id<500);M:Remember(T.key(id),'Test '..id,price,100)end
+    item(502,false);item(102,true)
+    local options=P:CrateSettings();options.tier,options.purpose='Artisan','Rep'
+    A.OpenProfessions('Crates');settleProfession()
+    local v=A.professionPanel;eq(#v.data,2);eq(v.data[1].crate.id,503);eq(v.data[1].favorSource.crate.id,501)
+    refreshMaterials({item(501,false,50),item(101,true,25),item(502,false,50),item(102,true,10),item(503,false,500),item(504,false,40)},
+        {501,101,502,102,503,504})
+    settleProfession();eq(#v.data,2)
+    local best=v.data[1];eq(best.crate.id,504);eq(best.favorSource.crate.id,502);eq(best.favorSource.perFavor,10)
+    eq(best.receiptValue,150);eq(best.total,190);eq(best.perRep,190/50)
     A.Crates,UnitLevel=savedCrates,level
 end)
 test('list refresh re-sorts fresh table prices in the chosen direction and returns to the first row',function()
@@ -366,7 +780,7 @@ test('exact list refresh starts while both saved indexes are still loading',func
     end
 end)
 test('recipe refresh uses ready market variants without waiting for unrelated old history',function()
-    reset();local source=coldHistory()
+    reset();item(20001,true);item(20002,true);local source=coldHistory()
     source.market[1].key.itemLevel=17
     while not A.SavedMarketIndex().ready do A.SavedMarketWork(A.WorkBudget(1000,100))end
     local s=begin({{recipe={itemID=20001,reagents={{id=20002}}}}},'Crafting')
@@ -375,7 +789,7 @@ test('recipe refresh uses ready market variants without waiting for unrelated ol
     check(A.HistoryPending());M:Stop('Test')
 end)
 test('recipe key preparation keeps waiting while history makes progress beyond thirty seconds',function()
-    reset();coldHistory()
+    reset();item(1,true);item(2,true);coldHistory()
     while not A.SavedMarketIndex().ready do A.SavedMarketWork(A.WorkBudget(1000,100))end
     local s=begin({{recipe={itemID=1,reagents={{id=2}}}}},'Crafting')
     for _=1,8 do A.HistoryWork(A.WorkBudget(10,100));T.tick(5)end

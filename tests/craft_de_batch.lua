@@ -110,7 +110,7 @@ test('only visible craft rows build odds and repeated redraws reuse completed re
     eq(P:CraftDEBatch(rows[1],false),cached);check(not cached.model.job);eq(#T.calls(),requests)
     v.offset=pageSize;A.RefreshProfessions();check(rows[2*pageSize].craftBatchRow);check(not rows[2*pageSize+1].craftBatchRow)
     v.offset=0;A.RefreshProfessions();eq(P:CraftDEBatch(rows[1],false),cached)
-    eq(#P:State().craftQueue,0);check(not M.pending);restore()
+    eq(P:State().craftQueue,nil);check(not M.pending);restore()
 end)
 test('all visible learned craft batches finish without selecting individual recipes',function()
     reset();learned(20);local rows=copies(row(1,1),20);local restore=mount(rows)

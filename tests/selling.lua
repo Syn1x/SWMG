@@ -23,9 +23,78 @@ local function last(name)
     local all=T.calls();for i=#all,1,-1 do if all[i].name==name then return all[i] end end
 end
 
+local function finishChecks()
+    local guard=0
+    while M:Busy() do
+        guard=guard+1;check(guard<30,'Selected-price checks failed to finish')
+        T.tick(1)
+        local job=M.job
+        if job and job.waiting then
+            T.event(job.commodity and 'COMMODITY_SEARCH_RESULTS_UPDATED' or 'ITEM_SEARCH_RESULTS_UPDATED',job.commodity and job.key.itemID or job.key)
+        end
+    end
+end
+local function checkLive(row,lowest)
+    if lowest then
+        T.scan.listings(row.itemID,row.commodity and {{unitPrice=lowest,quantity=100}} or {T.itemOffer(7,lowest,1)},row.commodity,true)
+    end
+    local f=A.suite
+    local before=calls('postItem')+calls('postCommodity')
+    f.undercutPost.scripts.OnClick()
+    check(M.job and M.job.liveSell and not M.pending,'Expected a live check for the selected item')
+    eq(A.Key(M.job.key),A.Key(row.key))
+    finishChecks()
+    eq(calls('postItem')+calls('postCommodity'),before)
+    check(not M.pending)
+end
+local function checkAndPost(f)
+    checkLive(f.selected)
+    eq(f.undercutPost:GetText(),'Undercut & post',M.status)
+    f.undercutPost.scripts.OnClick()
+end
+
+test('the reagent bag is sellable and its stock is distinct from every bank bag', function()
+    local f,row,id=selling(true)
+    local normal,equipped,bank=NUM_BAG_SLOTS,NUM_TOTAL_EQUIPPED_BAG_SLOTS,NUM_BANKBAGSLOTS
+    local slots,info,count=C_Container.GetContainerNumSlots,C_Container.GetContainerItemInfo,C_AuctionHouse.GetAvailablePostCount
+    local bagIndex=Enum.BagIndex
+    Enum.BagIndex={ReagentBag=5,BankBag_1=6,Reagentbank=-3}
+    NUM_BAG_SLOTS,NUM_TOTAL_EQUIPPED_BAG_SLOTS,NUM_BANKBAGSLOTS=4,4,7
+    C_Container.GetContainerNumSlots=function(bag) return (bag==5 or bag==12 or bag==-3) and 1 or 0 end
+    C_Container.GetContainerItemInfo=function(bag)
+        return {itemID=id,hyperlink=row.link,stackCount=bag==5 and 10 or bag==12 and 3 or 2}
+    end
+    C_AuctionHouse.GetAvailablePostCount=function() return 10 end
+    local ok,err=pcall(function()
+        local token=A.Key(row.key)
+        eq(A.CaptureInventory(false,true).counts[token],10)
+        eq(A.CaptureInventory(true,true).counts[token],5)
+        eq(A.InventoryCount(row.key,false),15)
+        M:ReadBags(true);eq(#M.bags,1);eq(M.bags[1].bag,5);eq(M.bags[1].quantity,10)
+    end)
+    Enum.BagIndex=bagIndex
+    NUM_BAG_SLOTS,NUM_TOTAL_EQUIPPED_BAG_SLOTS,NUM_BANKBAGSLOTS=normal,equipped,bank
+    C_Container.GetContainerNumSlots,C_Container.GetContainerItemInfo,C_AuctionHouse.GetAvailablePostCount=slots,info,count
+    check(ok,err)
+end)
+test('missing auction post metadata preserves the selling draft until bag data returns',function()
+    for _,field in ipairs({'GetItemKeyFromItem','GetAvailablePostCount'}) do
+        local f,row=selling(false);f.sellPrice:SetCopper(1234)
+        local original=C_AuctionHouse[field];C_AuctionHouse[field]=function() end
+        local ok,err=pcall(function()
+            M:PreparePost(row,1,1234,1,true);check(not M.pending);check(M.status:find('loading',1,true))
+            M.bagsDirty=true;M:RefreshDirtyBags();eq(f.selected,row);eq(f.sellPrice:GetCopper(),1234)
+            eq(#M.bags,1);eq(calls('postItem'),0)
+        end)
+        C_AuctionHouse[field]=original;check(ok,err)
+        M.bagsDirty=true;M:RefreshDirtyBags();eq(f.selected,row);eq(f.sellPrice:GetCopper(),1234)
+        check(M:ValidatePost(row,1,1234,1))
+    end
+end)
+
 test('one click undercut submits before opening a review or changing the price draft',function()
     for _,commodity in ipairs({false,true})do
-        local f,row=selling(commodity);A.HideReview();quote(row,3000);f.sellPrice:SetCopper(1234)
+        local f,row=selling(commodity);A.HideReview();f.sellPrice:SetCopper(1234);checkLive(row,3000)
         local action=commodity and 'PostCommodity' or 'PostItem';local old=C_AuctionHouse[action];local sent=0
         C_AuctionHouse[action]=function(...)
             check(not f.review:IsShown() and not f.reviewShade:IsShown(),'Review covered the clicked undercut button')
@@ -52,8 +121,46 @@ test('selling coin fields preserve exact copper and reject invalid denominations
     fields[1]:SetText('');fields[2]:SetText('');eq(f.sellPrice:GetCopper(),99)
     f.sellPrice:SetCopper(nil);f.post.scripts.OnClick();check(not M.pending)
 end)
+test('Selling restores two hours across reloads and old eight hour profiles for manual and undercut posts',function()
+    for _,commodity in ipairs({false,true}) do
+        local f,row=selling(commodity)
+        local id=A.Key(row.key)
+        if commodity then check(A.SaveViewChoice('duration',1)) end
+        A.features.profiles[id]={price=3000,quantity=1,floor=100,duration=2}
+        A.features=nil;A.InitFeatures();f.choiceStates.Selling=nil
+        A.RestoreViewChoices(f,'Selling')
+        eq(f.duration:GetText(),'Duration: 2h')
+        A.SelectItemRow(row)
+        eq(f.durationIndex,1);eq(f.duration:GetText(),'Duration: 2h')
+        eq(f.sellPrice:GetCopper(),3000);eq(f.sellFloor:GetCopper(),100)
+        eq(A.features.profiles[id].duration,2)
+        if commodity then
+            checkLive(row,4000);f.undercutPost.scripts.OnClick()
+        else
+            checkedEmpty(row);f.post.scripts.OnClick()
+        end
+        eq(last(commodity and 'postCommodity' or 'postItem').args[2],1)
+        eq(M.pending.duration,1);check(not A.features.profiles[id].fixedDuration)
+        T.event('AUCTION_HOUSE_AUCTION_CREATED',905)
+    end
+end)
+test('Selling keeps deliberate item and group durations separate from the last posted duration',function()
+    local f,row=selling()
+    local group={minimum=100,normal=3000,maximum=9000,cap=10,keep=0,expirations=0,duration=2}
+    check(A.Profession:SaveGroup('Test group',group,row.key))
+    A.SelectItemRow(row);eq(f.durationIndex,2)
+    check(A.SaveSellProfile(row,1,3000,100,1,true))
+    A.SelectItemRow(row);eq(f.durationIndex,2)
+    f.duration.scripts.OnClick();T.choose('24 hours');f.saveProfile.scripts.OnClick()
+    f.duration.scripts.OnClick();T.choose('2 hours')
+    eq(A.DefaultPostDuration(),1)
+    check(A.SaveSellProfile(row,1,4000,100,1,true))
+    A.SelectItemRow(row);eq(f.durationIndex,3);eq(f.sellPrice:GetCopper(),4000)
+    local profile=A.CaptureProfile();check(A.ValidateProfile(profile))
+    profile.profiles[A.Key(row.key)].fixedDuration='yes';check(not A.ValidateProfile(profile))
+end)
 test('undercut posts selected gear at ten copper below fresh competitors only once',function()
-    local f,row=selling();quote(row,38898);f.durationIndex=3
+    local f,row=selling();f.durationIndex=3;checkLive(row,38898)
     f.undercutPost.scripts.OnClick()
     eq(M.pending.price,38888);eq(M.pending.quantity,1);eq(M.pending.duration,3);eq(M.pending.state,'waiting')
     eq(f.sellPrice:GetCopper(),38888);eq(calls('postItem'),1)
@@ -72,7 +179,7 @@ test('manual gear posts use the exact entered buyout even at one copper',functio
 end)
 
 test('undercut posts the chosen commodity quantity with integer unit price',function()
-    local f,row=selling(true);quote(row,1234);f.sellQty:SetText('7');f.durationIndex=1
+    local f,row=selling(true);f.sellQty:SetText('7');f.durationIndex=1;checkLive(row,1234)
     f.undercutPost.scripts.OnClick();eq(calls('postCommodity'),1);eq(calls('postItem'),0)
     local sent=last('postCommodity');eq(sent.args[2],1);eq(sent.args[3],7);eq(sent.args[4],1224)
     eq(M.pending.price,1224)
@@ -86,27 +193,155 @@ test('undercut performs one targeted check and never posts from the search callb
     eq(f.undercutPost:GetText(),'Undercut & post')
     f.undercutPost.scripts.OnClick();eq(M.pending.price,2490);eq(calls('postItem'),1)
 end)
-test('stale mismatched or invalidated competitor checks cannot send a posting',function()
-    for _,kind in ipairs({'age','variant','serial','future'})do
-        local f,row=selling();quote(row,3000)
-        if kind=='age'then M.sellResult.seen=time()-31
+test('same-second gear and commodity previews never authorize an undercut',function()
+    for _,commodity in ipairs({false,true})do
+        local f,row=selling(commodity)
+        quote(row,9000);checkedEmpty(row)
+        checkLive(row,3100)
+        eq(calls('search'),1);eq(A.UndercutPrice(row),3090)
+        f.undercutPost.scripts.OnClick()
+        eq(M.pending.price,3090);eq(calls('search'),1)
+        M:ClearTrade()
+        checkLive(row,4500);eq(calls('search'),2);eq(A.UndercutPrice(row),4490)
+    end
+end)
+test('expired, changed or interrupted undercuts cannot submit the last live result',function()
+    for _,kind in ipairs({'age','variant','serial','draft','quantity','floor','amount','duration','book','reselect'})do
+        local f,row=selling();checkLive(row,3000)
+        if kind=='age'then T.advance(2)
         elseif kind=='variant'then M.sellResult.key=T.key(102)
         elseif kind=='serial'then M.serial=M.serial+1
-        else M.sellResult.seen=time()+1 end
+        elseif kind=='draft'then f.sellPrice:SetCopper(50)
+        elseif kind=='quantity'then f.sellQty:SetText('2')
+        elseif kind=='floor'then f.sellFloor:SetCopper(44)
+        elseif kind=='amount'then f.sellUndercut:SetCopper(15)
+        elseif kind=='duration'then f.durationIndex=f.durationIndex%3+1
+        elseif kind=='book'then checkedEmpty(row)
+        else A.SelectItemRow(row) end
+        A.RefreshSellingDraft();eq(f.undercutPost:GetText(),'Check & undercut',kind)
         f.undercutPost.scripts.OnClick();check(M:Busy());check(not M.pending);eq(calls('postItem'),0);M:Stop()
     end
 end)
+test('both selling checks use the same fresh potion listings and post at 30g less 10c instead of the cached 31g',function()
+    local api=C_AuctionHouse
+    local has,refresh,send=api.HasSearchResults,api.RefreshCommoditySearchResults,api.SendSearchQuery
+    local ok,err=pcall(function()
+        local f,row,id=selling(true)
+        local requested={}
+        f.sellPrice:SetCopper(310000)
+        M.lastInteractiveKey=A.Key(T.key(102))
+        api.HasSearchResults=function()return true end
+        api.RefreshCommoditySearchResults=function()
+            T.scan.listings(id,{{unitPrice=310010,quantity=5}},true,true)
+        end
+        api.SendSearchQuery=function(key,sorts,split)
+            requested[#requested+1]={key=key,sorts=sorts,split=split}
+            T.scan.listings(id,{{unitPrice=310010,quantity=5},{unitPrice=290000,quantity=3,numOwnerItems=3},
+                {unitPrice=300000,quantity=6,numOwnerItems=2,containsOwnerItem=true}},true,true)
+        end
+        f.sellQty:SetText("2")
+        checkLive(row)
+        local preview=T.plain(f.sellNote:GetText())
+        check(preview:find("Lowest rival: "..A.PlainMoney(300000),1,true),preview)
+        check(preview:find("Undercut: "..A.PlainMoney(299990),1,true),preview)
+        check(preview:find("Total: "..A.PlainMoney(599980),1,true),preview)
+        f.undercutPost.scripts.OnClick()
+        eq(last('postCommodity').args[4],299990)
+        M:ClearTrade()
+        f.checkSellPrices.scripts.OnClick();finishChecks()
+        eq(f.sellPrice:GetCopper(),300000);eq(M.sellResult.competitor,300000)
+        eq(#requested,2)
+        for _,q in ipairs(requested) do
+            eq(A.Key(q.key),A.Key(row.key));eq(q.split,true)
+            eq(q.sorts[1].sortOrder,0);eq(q.sorts[1].reverseSort,false)
+        end
+    end)
+    api.HasSearchResults,api.RefreshCommoditySearchResults,api.SendSearchQuery=has,refresh,send
+    check(ok,err)
+end)
+test('live selling waits for the matching item update even when old search results exist',function()
+    local api=C_AuctionHouse
+    local has,gear,cloth=api.HasSearchResults,api.RefreshItemSearchResults,api.RefreshCommoditySearchResults
+    local ok,err=pcall(function()
+        for _,commodity in ipairs({false,true})do
+            local f,row,id=selling(commodity)
+            local refreshed=0
+            M.lastInteractiveKey=A.Key(T.key(102))
+            api.HasSearchResults=function()return true end
+            api.RefreshItemSearchResults=function(key)eq(A.Key(key),A.Key(row.key));refreshed=refreshed+1;return true end
+            api.RefreshCommoditySearchResults=function(value)eq(value,id);refreshed=refreshed+1;return true end
+            quote(row,5000)
+            f.undercutPost.scripts.OnClick();eq(refreshed,0);check(M:Busy())
+            eq(M.job.sorts[1].sortOrder,commodity and 0 or 4)
+            local event=commodity and 'COMMODITY_SEARCH_RESULTS_UPDATED' or 'ITEM_SEARCH_RESULTS_UPDATED'
+            T.event(event,commodity and 102 or T.key(102));check(M:Busy())
+            f.undercutPost.scripts.OnClick();eq(refreshed,0);check(not M.pending)
+            T.scan.listings(id,commodity and {{unitPrice=2600,quantity=5}} or {T.itemOffer(1,2600,1)},commodity,true)
+            T.event(event,commodity and id or row.key);eq(A.UndercutPrice(row),2590)
+            T.event(event,commodity and id or row.key) -- duplicate update with unchanged listings
+            f.undercutPost.scripts.OnClick();eq(M.pending.price,2590)
+            eq(refreshed,0);eq(calls('search'),1);M:ClearTrade()
+        end
+    end)
+    api.HasSearchResults,api.RefreshItemSearchResults,api.RefreshCommoditySearchResults=has,gear,cloth
+    check(ok,err)
+end)
+test('a lower potion price without a second AH event cannot post the old 31g price',function()
+    local f,row,id=selling(true)
+    checkLive(row,310010)
+    eq(A.UndercutPrice(row),310000)
+    T.scan.listings(id,{{unitPrice=310010,quantity=5},{unitPrice=300000,quantity=3}},true,true)
+    f.undercutPost.scripts.OnClick()
+    eq(calls('postCommodity'),0);check(M:Busy())
+    finishChecks();eq(A.UndercutPrice(row),299990)
+    f.undercutPost.scripts.OnClick();eq(calls('postCommodity'),1)
+    eq(last('postCommodity').args[4],299990);eq(calls('search'),2)
+end)
+test('a changed lowest price between undercut clicks triggers a new live lookup',function()
+    local f,row,id=selling(true);checkLive(row,6000)
+    T.scan.listings(id,{{unitPrice=4000,quantity=5}},true,true)
+    T.event('COMMODITY_SEARCH_RESULTS_UPDATED',id)
+    checkAndPost(f);eq(calls('search'),2);eq(calls('postCommodity'),1);eq(M.pending.price,3990)
+end)
+test('a partial or missing book on the posting click cannot reuse the old low price',function()
+    local f,row,id=selling(true);checkLive(row,310010)
+    T.scan.listings(id,{{unitPrice=310010,quantity=5}},true,false)
+    f.undercutPost.scripts.OnClick()
+    eq(calls('postCommodity'),0);check(M:Busy())
+    T.scan.listings(id,{},true,true);finishChecks()
+    check(not A.UndercutPrice(row));eq(calls('postCommodity'),0)
+end)
+test('underpricing warnings use the latest next tier even without a second AH event',function()
+    local f,row,id=selling(true);checkLive(row,300000)
+    T.scan.listings(id,{{unitPrice=300000,quantity=1},{unitPrice=600000,quantity=8}},true,true)
+    f.undercutPost.scripts.OnClick();eq(calls('postCommodity'),0)
+    eq(M.pending.state,'priceGapWarning');eq(M.pending.price,299990)
+    eq(T.plain(f.review.nextPrice:GetText()),A.PlainMoney(600000))
+    f.review.cancel.scripts.OnClick();check(not M.pending)
+end)
+test('an immediately ready search without a live sell response never arms an undercut',function()
+    local f,row,id=selling(false)
+    quote(row,1200);T.scan.listings(id,{T.itemOffer(1,1200,1)},false,true)
+    local send=C_AuctionHouse.SendSearchQuery
+    C_AuctionHouse.SendSearchQuery=function()return true end
+    f.undercutPost.scripts.OnClick()
+    C_AuctionHouse.SendSearchQuery=send
+    check(M:Busy());check(not A.UndercutPrice(row))
+    T.tick(5);check(not M:Busy());check(not M.pending);check(not A.UndercutPrice(row))
+    eq(f.undercutPost:GetText(),'Check & undercut');eq(calls('postItem'),0)
+    checkLive(row,2250);eq(A.UndercutPrice(row),2240)
+end)
 test('undercut respects edited floors and cannot create a zero price or invent a competitor',function()
-    local f,row=selling();quote(row,2000)
-    f.sellFloor:SetCopper(2000);f.undercutPost.scripts.OnClick();check(not M.pending);eq(calls('postItem'),0)
+    local f,row=selling();f.sellFloor:SetCopper(2000)
+    checkLive(row,2000);check(not A.UndercutPrice(row));eq(calls('postItem'),0)
     f.sellFloor:SetCopper(0)
-    for _,price in ipairs({1,0.5,1.9,10,10.9})do quote(row,price);f.undercutPost.scripts.OnClick();check(not M.pending) end
-    quote(row,nil);f.undercutPost.scripts.OnClick();check(not M.pending);check(not M:Busy())
-    quote(row,11);f.undercutPost.scripts.OnClick();eq(M.pending.price,1)
+    for _,price in ipairs({1,0.5,1.9,10,10.9})do checkLive(row,price);check(not A.UndercutPrice(row)) end
+    T.scan.listings(row.itemID,{},false,true);checkLive(row);check(not A.UndercutPrice(row))
+    checkLive(row,11);f.undercutPost.scripts.OnClick();eq(M.pending.price,1)
 end)
 test('undercut validates bag protection availability groups and auction house state',function()
     for _,kind in ipairs({'moved','locked','protected','quantity','group','closed','busy'})do
-        local f,row=selling();quote(row,3000)
+        local f,row=selling();checkLive(row,3000)
         local old=A.Profession.ValidateGroup
         if kind=='moved'then T.bag({itemID=102,hyperlink='item:102'})
         elseif kind=='locked'then T.bag({itemID=101,hyperlink='item:101',isLocked=true})
@@ -120,13 +355,13 @@ test('undercut validates bag protection availability groups and auction house st
     end
 end)
 test('undercut keeps required server clicks inline and posts below vendor without a popup',function()
-    local f,row=selling();quote(row,3000)
+    local f,row=selling();checkLive(row,3000)
     local original=C_AuctionHouse.PostItem
     C_AuctionHouse.PostItem=function(...)original(...);return true end
     f.undercutPost.scripts.OnClick();eq(M.pending.state,'serverReview');eq(calls('postItem'),1)
     eq(f.undercutPost:GetText(),'Complete posting');check(f.undercutPost.enabled);check(not f.review:IsShown())
     f.undercutPost.scripts.OnClick();eq(calls('confirmPostItem'),1);C_AuctionHouse.PostItem=original
-    f,row=selling();quote(row,3000)
+    f,row=selling();checkLive(row,3000)
     local getInfo=C_Item.GetItemInfo
     C_Item.GetItemInfo=function(...)local data={getInfo(...)};data[11]=5000;return unpack(data,1,17)end
     f.undercutPost.scripts.OnClick();eq(M.pending.state,'waiting');eq(calls('postItem'),1)
@@ -155,7 +390,7 @@ test('selling saves the editable undercut without changing manual price or query
     f.sellUndercut:SetCopper(10203)
     eq(A.SellingUndercut(),10203);eq(A.FeatureState().sellUndercut,10203)
     eq(f.sellUndercut.fields[1]:GetText(),'1');eq(f.sellUndercut.fields[2]:GetText(),'2');eq(f.sellUndercut.fields[3]:GetText(),'3')
-    eq(A.UndercutPrice(row),39797);eq(f.sellPrice:GetCopper(),12345);eq(#T.calls(),before)
+    check(not A.UndercutPrice(row));eq(f.sellPrice:GetCopper(),12345);eq(#T.calls(),before)
     A.InitFeatures();eq(A.SellingUndercut(),10203)
     A.OpenSuite('Shopping');A.OpenSuite('Selling');eq(f.sellUndercut:GetCopper(),10203)
     check(not M.pending);eq(#T.calls(),before)
@@ -172,20 +407,20 @@ test('selling market details preserve manual price quantity undercut and duratio
     f.itemPane.marketToggle.scripts.OnClick();check(not f.sellOrder:IsShown());check(f.itemPane.insights:IsShown())
     f.itemPane.marketToggle.scripts.OnClick();check(f.sellOrder:IsShown());check(not f.itemPane.insights:IsShown())
     eq(f.sellPrice:GetCopper(),12345);eq(f.sellQty:GetText(),'1');eq(f.sellUndercut:GetCopper(),17);eq(f.durationIndex,3)
-    check(not f.refreshBags:IsShown() and not f.savedQueueLink:IsShown() and not f.sellAdvancedToggle:IsShown())
-    f.sellOptions.scripts.OnClick();T.choose('Saved queue');eq(f.tab,'SellQueue')
+    check(not f.refreshBags:IsShown() and not f.savedQueueLink and not f.sellAdvancedToggle:IsShown())
+    f.sellOptions.scripts.OnClick();for _,b in ipairs(A.actionMenu.rows)do if b:IsShown()then check(b:GetText()~='Saved queue')end end;A.CloseActionMenu()
     eq(#T.calls(),requests);check(not M.pending)
 end)
 
 test('custom undercuts apply per unit round fractional asks down and support zero to match',function()
     for _,commodity in ipairs({false,true})do
-        local f,row=selling(commodity);quote(row,50000.75);f.sellUndercut:SetCopper(10203)
+        local f,row=selling(commodity);f.sellUndercut:SetCopper(10203)
         if commodity then f.sellQty:SetText('7')end
-        f.undercutPost.scripts.OnClick();eq(M.pending.price,39797);eq(M.pending.quantity,commodity and 7 or 1)
+        checkLive(row,50000.75);f.undercutPost.scripts.OnClick();eq(M.pending.price,39797);eq(M.pending.quantity,commodity and 7 or 1)
         eq(M.pending.state,'waiting');eq(A.SellingUndercut(),10203)
         check(not A.SaveSellingUndercut(1));eq(A.SellingUndercut(),10203)
         M:ClearTrade()
-        f.sellUndercut:SetCopper(0);quote(row,1000)
+        f.sellUndercut:SetCopper(0);checkLive(row,1000)
         f.undercutPost.scripts.OnClick();eq(M.pending.price,1000);eq(M.pending.state,'waiting');M:ClearTrade()
     end
 end)
@@ -204,23 +439,25 @@ test('invalid undercut drafts block both posting and price checks without replac
     end
 end)
 
-test('advanced undercut suggestion uses the chosen amount and refuses expired quotes',function()
-    local f,row=selling();f.sellPrice:SetCopper(12345);f.sellUndercut:SetCopper(55);quote(row,20000.5)
-    local before=#T.calls();f.suggestUndercut.scripts.OnClick()
-    eq(f.sellPrice:GetCopper(),19945);check(not M.pending);eq(#T.calls(),before)
-    M.sellResult.seen=time()-31;f.sellPrice:SetCopper(12345);f.suggestUndercut.scripts.OnClick()
-    eq(f.sellPrice:GetCopper(),12345);eq(#T.calls(),before)
+test('advanced undercut refreshes its suggestion without enabling a post or overwriting edits',function()
+    local f,row=selling();f.sellPrice:SetCopper(12345);f.sellUndercut:SetCopper(55);quote(row,1000)
+    T.scan.listings(row.itemID,{T.itemOffer(2,40001,2)},false,true)
+    f.suggestUndercut.scripts.OnClick();check(M:Busy());finishChecks()
+    eq(f.sellPrice:GetCopper(),19945);check(not M.pending);eq(calls('search'),1)
+    check(not A.UndercutPrice(row));eq(f.undercutPost:GetText(),'Check & undercut')
+    f.suggestUndercut.scripts.OnClick();f.sellPrice:SetCopper(12345);finishChecks()
+    eq(f.sellPrice:GetCopper(),12345);eq(calls('search'),2)
 end)
 
 test('selling removes posted gear when the bag event follows the server receipt',function()
-    local f,row=selling();quote(row,3000)
+    local f,row=selling();checkLive(row,3000)
     f.undercutPost.scripts.OnClick();T.event('AUCTION_HOUSE_AUCTION_CREATED',912)
     check(not M.pending);eq(#M.bags,0) -- The confirmed posting disappears even before native bags change.
     T.bag(nil);T.event('BAG_UPDATE_DELAYED')
     A.eventFrame.scripts.OnUpdate(nil,.2)
     eq(#M.bags,0);eq(#f.data,0);check(not f.selected and not M.bagsDirty)
     check(M.status:find('Posting confirmed',1,true))
-    eq(calls('postItem'),1);eq(calls('search'),0)
+    eq(calls('postItem'),1);eq(calls('search'),1)
 end)
 
 test('selling bag refresh coalesces events preserves drafts and updates partial stacks',function()
@@ -317,15 +554,6 @@ test('a confirmed partial posting does not limit the next selection to the previ
     end)
 end)
 
-test('saved selling queue quantities stay fixed when stock grows after selection',function()
-    withSellStock(5,function(f,row,count)
-        check(A.SaveSellProfile(row,5,19990,0,2));check(A.QueueSellItem(row))
-        local entry=A.SellingQueue()[1];check(A.SelectQueuedSale(entry.id))
-        eq(f.sellQty:GetText(),'5');check(not f.sellAutoQuantity)
-        count(9,true);eq(f.selected.quantity,9);eq(f.sellQty:GetText(),'5')
-        eq(entry.quantity,5);eq(calls('postCommodity'),0)
-    end)
-end)
 
 local function withSellingBags(bags,fn)
     local AH=C_AuctionHouse;local old={slots=C_Container.GetContainerNumSlots,info=C_Container.GetContainerItemInfo,
@@ -364,8 +592,7 @@ test('selling merges commodity stacks across bags without summing the repeated n
         eq(#M.bags,1);eq(#f.data,1);eq(M.bags[1].quantity,25)
         A.SelectItemRow(M.bags[1]);eq(f.sellQty:GetText(),'25')
         local before=#T.calls();for _=1,5 do A.RefreshSuite()end;eq(#T.calls(),before)
-        check(A.QueueSellItem(M.bags[1]));eq(A.SellingQueue()[1].quantity,25)
-        eq(#A.SellingQueue(),1);eq(calls('search'),0);eq(calls('postCommodity'),0)
+        eq(calls('search'),0);eq(calls('postCommodity'),0)
     end)
 end)
 
@@ -453,33 +680,12 @@ test('a grouped posting still refuses a changed representative slot at confirmat
 end)
 
 
-test('grouped equipment reposting retains one-copy posting while showing every available copy',function()
-    local bags={[0]={[1]=bagItem(101),[2]=bagItem(101)}}
-    withSellingBags(bags,function(f,refresh)
-        local q=A.RepostQueue();q[1]={id=1,key=T.key(101),stage='Ready to repost',remaining=2,collected=2}
-        check(A.SelectRepost(1));eq(f.selected.quantity,2);eq(f.sellQty:GetText(),'1')
-        check(not f.sellAutoQuantity);bags[0][3]=bagItem(101);refresh()
-        eq(f.selected.quantity,3);eq(f.sellQty:GetText(),'1')
-        check(M:ValidatePost(f.selected,1,2000,2));eq(calls('postItem'),0)
-    end)
-end)
 
 local function chooseRows(f)
     local rows={};for i,row in ipairs(f.data)do rows[i]=row end
     f.selected=nil
     for _,row in ipairs(rows)do A.SellingRowClick(row,true)end
     return rows
-end
-local function finishChecks()
-    local guard=0
-    while M:Busy() do
-        guard=guard+1;check(guard<30,'Selected-price checks failed to finish')
-        T.tick(1)
-        local job=M.job
-        if job and job.waiting then
-            T.event(job.commodity and 'COMMODITY_SEARCH_RESULTS_UPDATED' or 'ITEM_SEARCH_RESULTS_UPDATED',job.commodity and job.key.itemID or job.key)
-        end
-    end
 end
 local function quotesFor(rows)
     for _,row in ipairs(rows)do
@@ -502,9 +708,9 @@ end)
 test('selected checks cover unique market keys once and never submit a posting',function()
     local bags={[0]={[1]=bagItem(101),[2]=bagItem(101,1,'item:101:2'),[3]=bagItem(102),[4]=bagItem(10940,20)}}
     withSellingBags(bags,function(f)
-        local rows=chooseRows(f);quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
+        local rows=chooseRows(f);quotesFor(rows);f.sellPrice:SetCopper(2345);f.checkSellPrices.scripts.OnClick();finishChecks()
         eq(#A.SellSelection().entries,4);eq(calls('search'),3);eq(calls('postItem'),0);eq(calls('postCommodity'),0)
-        eq(f.selected,rows[1]);eq(f.sellPrice:GetCopper(),4990)
+        eq(f.selected,rows[1]);eq(f.sellPrice:GetCopper(),2345);check(not A.UndercutPrice(f.selected))
         for _,row in ipairs(rows)do eq(A.SellSelectionQuote(row).competitor,5000)end
         check(not M.pending);check(not f.review:IsShown())
     end)
@@ -522,24 +728,24 @@ test('multi-selection posts in checked table order and advances only on successf
                 check(f.undercutPost:IsShown() and f.undercutPost.enabled,'Clicked post control changed before submission')
                 check(not f.review:IsShown());return original(...)
             end
-            f.undercutPost.scripts.OnClick();C_AuctionHouse.PostItem=original
+            checkAndPost(f);C_AuctionHouse.PostItem=original
             eq(M.pending.price,4990);eq(M.pending.row.itemID,row.itemID);eq(#A.SellSelection().entries,#rows-i+1)
             eq(last(row.commodity and 'postCommodity' or 'postItem').args[2],1,'Default batch post must use 2h')
             f.undercutPost.scripts.OnClick();eq(calls('postItem')+calls('postCommodity'),before+1)
             T.event('AUCTION_HOUSE_AUCTION_CREATED',950+i)
             eq(#A.SellSelection().entries,#rows-i);eq(calls('postItem')+calls('postCommodity'),before+1)
         end
-        check(not f.selected and not M.pending);eq(calls('search'),3)
+        check(not f.selected and not M.pending);eq(calls('search'),6)
     end)
 end)
 
 test('multi-selection failures retain the current item and cannot skip or submit the next',function()
     withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102)}},function(f)
         local rows=chooseRows(f);quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
-        f.undercutPost.scripts.OnClick();T.event('UI_ERROR_MESSAGE',1,ERR_AUCTION_DATABASE_ERROR)
+        checkAndPost(f);T.event('UI_ERROR_MESSAGE',1,ERR_AUCTION_DATABASE_ERROR)
         check(not M.pending);eq(#A.SellSelection().entries,2);eq(f.selected,rows[1]);eq(calls('postItem'),1)
         T.tick(1);eq(calls('postItem'),1)
-        f.undercutPost.scripts.OnClick();eq(M.pending.row.itemID,rows[1].itemID);eq(calls('postItem'),2)
+        checkAndPost(f);eq(M.pending.row.itemID,rows[1].itemID);eq(calls('postItem'),2)
         M:ClearTrade()
     end)
 end)
@@ -563,14 +769,28 @@ test('selected duplicate equipment stays on its next copy before advancing to th
     withSellingBags(bags,function(f)
         local rows=chooseRows(f);quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
         local first=f.selected;check(first.itemID==101);eq(first.quantity,2)
-        f.undercutPost.scripts.OnClick();T.event('AUCTION_HOUSE_AUCTION_CREATED',951)
+        checkAndPost(f);T.event('AUCTION_HOUSE_AUCTION_CREATED',951)
         eq(f.selected.itemID,101);eq(f.selected.slot,2);eq(#A.SellSelection().entries,2);eq(calls('postItem'),1)
-        f.undercutPost.scripts.OnClick();T.event('AUCTION_HOUSE_AUCTION_CREATED',952)
+        checkAndPost(f);T.event('AUCTION_HOUSE_AUCTION_CREATED',952)
         eq(f.selected.itemID,102);eq(#A.SellSelection().entries,1);eq(calls('postItem'),2)
-        eq(calls('search'),2)
+        eq(calls('search'),4)
     end)
 end)
 
+test('even a just-finished batch checks only the current item and uses its new price',function()
+    withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102)}},function(f)
+        local rows=chooseRows(f);quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
+        eq(calls('search'),2)
+        for i,row in ipairs(rows)do
+            eq(f.selected.itemID,row.itemID)
+            local price=i==1 and 2000 or 8100
+            checkLive(f.selected,price);eq(calls('search'),2+i)
+            f.undercutPost.scripts.OnClick();eq(M.pending.price,price-10)
+            T.event('AUCTION_HOUSE_AUCTION_CREATED',2010+i)
+            eq(calls('postItem'),i);check(not M:Busy())
+        end
+    end)
+end)
 test('expired selected prices check only the current item instead of restarting the entire selection',function()
     withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102)}},function(f)
         local rows=chooseRows(f);quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks();T.tick(31)
@@ -595,9 +815,9 @@ end)
 test('selected items remain protected by floors and Keep flags without opening confirmations',function()
     withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102)}},function(f)
         local rows=chooseRows(f);quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
-        local row=f.selected;f.sellFloor:SetCopper(5000);f.undercutPost.scripts.OnClick()
+        local row=f.selected;f.sellFloor:SetCopper(5000);checkLive(row)
         eq(calls('postItem'),0);check(not M.pending);eq(f.selected,row)
-        f.sellFloor:SetCopper(0);A.SetProtected(row.key,true);f.undercutPost.scripts.OnClick()
+        f.sellFloor:SetCopper(0);A.SetProtected(row.key,true);checkAndPost(f)
         eq(calls('postItem'),0);check(not M.pending);eq(#A.SellSelection().entries,2);check(not f.review:IsShown())
     end)
 end)
@@ -611,42 +831,72 @@ local function rangeBags(count)
     end
     return bags
 end
-local function clickSellingRow(f,index,shift,ctrl)
-    local oldShift,oldCtrl,oldLink=IsShiftKeyDown,IsControlKeyDown,ChatEdit_InsertLink
+local function clickSellingRow(f,index,modifier)
+    local oldShift,oldCtrl,oldAlt,oldLink=IsShiftKeyDown,IsControlKeyDown,IsAltKeyDown,ChatEdit_InsertLink
     local links=0
-    IsShiftKeyDown=function()return shift or false end
-    IsControlKeyDown=function()return ctrl or false end
+    IsShiftKeyDown=function()return modifier=='shift' or modifier=='ctrlShift' end
+    IsControlKeyDown=function()return modifier=='ctrl' or modifier=='ctrlShift' end
+    IsAltKeyDown=function()return modifier=='alt' end
     ChatEdit_InsertLink=function()links=links+1 end
     local ok,why=pcall(function()
         local row=f.rows[index-(f.offset or 0)];check(row and row.data==f.data[index])
         row.scripts.OnClick(row)
     end)
-    IsShiftKeyDown,IsControlKeyDown,ChatEdit_InsertLink=oldShift,oldCtrl,oldLink
-    check(ok,why);eq(links,0,'Selling range selection inserted a chat link')
+    IsShiftKeyDown,IsControlKeyDown,IsAltKeyDown,ChatEdit_InsertLink=oldShift,oldCtrl,oldAlt,oldLink
+    check(ok,why);eq(links,0,'Selling click inserted a chat link')
 end
 local function selectionRange(f,first,last)
     eq(#A.SellSelection().entries,last-first+1)
     for i,row in ipairs(f.data)do eq(A.SellSelectionEntry(row)~=nil,i>=first and i<=last)end
 end
 
+test('Alt-click fills the native Buy field with the exact bag variant and preserves the selling draft',function()
+    withSellingBags(rangeBags(4),function(f)
+        clickSellingRow(f,1);clickSellingRow(f,2,'ctrl')
+        local selected=f.selected;f.sellPrice:SetCopper(765)
+        local frame=AuctionHouseFrame
+        local oldBar=rawget(frame,'SearchBar')
+        local box={text='old search',SetFocus=function(self)self.focused=true end}
+        frame.SearchBar={SearchBox=box,SetSearchText=function(_,name)
+            eq(frame.displayMode,AuctionHouseFrameDisplayMode.Buy);box.text=name
+        end}
+        local row=f.data[3]
+        row.link='|cff1eff00|Hitem:101:0:0:0:0:0:7|h[Vest of the Owl]|h|r'
+        local ok,why=pcall(function()
+            local before=#T.calls()
+            M.pending={kind='post',state='waiting'};clickSellingRow(f,3,'alt');M.pending=nil
+            eq(box.text,'old search')
+            local open=A.ahOpen;A.ahOpen=false;clickSellingRow(f,3,'alt');A.ahOpen=open
+            eq(box.text,'old search')
+            clickSellingRow(f,3,'alt')
+            check(box.focused);eq(box.text,'Vest of the Owl');eq(f.selected,selected)
+            eq(f.sellPrice:GetCopper(),765);eq(#A.SellSelection().entries,2);eq(#T.calls(),before)
+            box.focused=false;box.text='keep this search'
+            clickSellingRow(f,4,'shift');selectionRange(f,2,4)
+            eq(box.text,'keep this search');check(not box.focused);eq(#T.calls(),before)
+        end)
+        frame.SearchBar=oldBar;check(ok,why)
+    end)
+end)
+
 test('Shift-click selects inclusive Selling ranges in either direction and can shrink the range',function()
     withSellingBags(rangeBags(6),function(f)
-        clickSellingRow(f,2);clickSellingRow(f,5,true);selectionRange(f,2,5)
+        clickSellingRow(f,2);clickSellingRow(f,5,'shift');selectionRange(f,2,5)
         for i=2,5 do check(f.rows[i].faSelection:IsShown())end
-        clickSellingRow(f,3,true);selectionRange(f,2,3)
-        clickSellingRow(f,5);clickSellingRow(f,2,true);selectionRange(f,2,5)
+        clickSellingRow(f,3,'shift');selectionRange(f,2,3)
+        clickSellingRow(f,5);clickSellingRow(f,2,'shift');selectionRange(f,2,5)
         eq(calls('search'),0);eq(calls('postItem'),0);check(not M.pending)
     end)
 end)
 
 test('Shift-click without an anchor starts one and Ctrl-Shift adds ranges without duplicate entries',function()
     withSellingBags(rangeBags(6),function(f)
-        f.selected=nil;clickSellingRow(f,2,true);selectionRange(f,2,2)
-        clickSellingRow(f,5,false,true);eq(#A.SellSelection().entries,2)
-        clickSellingRow(f,3,true,true);selectionRange(f,2,5)
-        clickSellingRow(f,3,true,true);selectionRange(f,2,5)
-        clickSellingRow(f,4,true);selectionRange(f,4,5)
-        clickSellingRow(f,4,false,true);selectionRange(f,5,5)
+        f.selected=nil;clickSellingRow(f,2,'shift');selectionRange(f,2,2)
+        clickSellingRow(f,5,'ctrl');eq(#A.SellSelection().entries,2)
+        clickSellingRow(f,3,'ctrlShift');selectionRange(f,2,5)
+        clickSellingRow(f,3,'ctrlShift');selectionRange(f,2,5)
+        clickSellingRow(f,4,'shift');selectionRange(f,4,5)
+        clickSellingRow(f,4,'ctrl');selectionRange(f,5,5)
         eq(calls('search'),0);eq(calls('postItem'),0)
     end)
 end)
@@ -656,7 +906,7 @@ test('Selling ranges use the current sorted list across scrolled offscreen rows'
         A.FeatureState().sorts.Selling={field='bag',descending=true};A.RefreshSuite()
         check(f.data[1].bag>f.data[24].bag);clickSellingRow(f,3)
         f.offset=#f.data-A.SuitePageSize(f);A.RefreshSuite()
-        check(f.offset>3);clickSellingRow(f,23,true);selectionRange(f,3,23)
+        check(f.offset>3);clickSellingRow(f,23,'shift');selectionRange(f,3,23)
         eq(calls('search'),0);eq(calls('postItem'),0)
     end)
 end)
@@ -668,20 +918,20 @@ test('Selling range anchors survive bag moves and reset to the clicked item when
         bags[1][7]=bags[anchor.bag][anchor.slot];bags[anchor.bag][anchor.slot]=nil;refresh()
         local first,last
         for i,row in ipairs(f.data)do if row.sellGroup==anchor.sellGroup then first=i else last=i end end
-        check(first and last);clickSellingRow(f,last,true)
+        check(first and last);clickSellingRow(f,last,'shift')
         selectionRange(f,math.min(first,last),math.max(first,last))
         clickSellingRow(f,first);bags[1][7]=nil;refresh()
-        clickSellingRow(f,2,true);selectionRange(f,2,2)
+        clickSellingRow(f,2,'shift');selectionRange(f,2,2)
         eq(calls('search'),0);eq(calls('postItem'),0)
     end)
 end)
 
 test('Selling range selection stays unchanged during pending trades and market searches',function()
     withSellingBags(rangeBags(5),function(f)
-        clickSellingRow(f,1);clickSellingRow(f,2,true);selectionRange(f,1,2)
-        M.pending={kind='post',state='waiting'};clickSellingRow(f,5,true);selectionRange(f,1,2);M.pending=nil
-        M.job={kind='search'};clickSellingRow(f,4,true);selectionRange(f,1,2);M.job=nil
-        clickSellingRow(f,3,true);selectionRange(f,1,3)
+        clickSellingRow(f,1);clickSellingRow(f,2,'shift');selectionRange(f,1,2)
+        M.pending={kind='post',state='waiting'};clickSellingRow(f,5,'shift');selectionRange(f,1,2);M.pending=nil
+        M.job={kind='search'};clickSellingRow(f,4,'shift');selectionRange(f,1,2);M.job=nil
+        clickSellingRow(f,3,'shift');selectionRange(f,1,3)
         eq(calls('search'),0);eq(calls('postItem'),0)
     end)
 end)
@@ -697,7 +947,7 @@ test('a Ctrl-selected batch posts every item at the chosen duration despite old 
         f.duration.scripts.OnClick();T.choose('2 hours')
         for i,row in ipairs(rows) do
             eq(f.selected.itemID,row.itemID);eq(f.duration:GetText(),'Duration: 2h')
-            f.undercutPost.scripts.OnClick()
+            checkAndPost(f)
             eq(last(row.commodity and 'postCommodity' or 'postItem').args[2],1)
             T.event('AUCTION_HOUSE_AUCTION_CREATED',1110+i)
         end
@@ -705,25 +955,6 @@ test('a Ctrl-selected batch posts every item at the chosen duration despite old 
     end)
 end)
 
-test('a duration chosen in the saved queue carries forward only during that posting run',function()
-    withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102),[3]=bagItem(10940,20)}},function(f)
-        local rows={f.data[1],f.data[2],f.data[3]}
-        for _,row in ipairs(rows) do
-            check(A.SaveSellProfile(row,1,4990,0,2));check(A.QueueSellItem(row));checkedEmpty(row)
-        end
-        check(A.SelectQueuedSale(A.SellingQueue()[1].id))
-        f.duration.scripts.OnClick();T.choose('2 hours')
-        for i=1,2 do
-            eq(f.selected.itemID,rows[i].itemID);eq(f.durationIndex,1)
-            f.post.scripts.OnClick()
-            eq(last(rows[i].commodity and 'postCommodity' or 'postItem').args[2],1)
-            T.event('AUCTION_HOUSE_AUCTION_CREATED',1130+i)
-        end
-        eq(f.selected.itemID,rows[3].itemID);eq(f.duration:GetText(),'Duration: 2h')
-        check(A.SelectQueuedSale(A.SellingQueue()[3].id))
-        eq(f.duration:GetText(),'Duration: 8h');check(not M.pending)
-    end)
-end)
 
 test('a Shift-selected range carries the first duration through price checking and can change midway',function()
     withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102),[3]=bagItem(10940,20)}},function(f)
@@ -731,7 +962,7 @@ test('a Shift-selected range carries the first duration through price checking a
         for _,row in ipairs(rows) do check(A.SaveSellProfile(row,1,4990,0,2)) end
         -- Start at the last row. Check prices selects the first row in table order.
         clickSellingRow(f,3);f.duration.scripts.OnClick();T.choose('2 hours')
-        clickSellingRow(f,1,true);quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
+        clickSellingRow(f,1,'shift');quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
         for i,row in ipairs(rows) do
             eq(f.selected.itemID,row.itemID)
             if i==2 then f.duration.scripts.OnClick();T.choose('24 hours') end
@@ -747,16 +978,16 @@ end)
 
 test('Shift-selected items preserve drafts and use the same checked-price and posting progression',function()
     withSellingBags({[0]={[1]=bagItem(101),[2]=bagItem(102),[3]=bagItem(10940,20)}},function(f)
-        clickSellingRow(f,1);clickSellingRow(f,3,true);selectionRange(f,1,3)
+        clickSellingRow(f,1);clickSellingRow(f,3,'shift');selectionRange(f,1,3)
         local rows={f.data[1],f.data[2],f.data[3]};local selected=f.selected
         f.sellPrice:SetCopper(4500);f.sellFloor:SetCopper(3000);A.SaveSellSelectionDraft()
-        clickSellingRow(f,2,true);selectionRange(f,1,2)
+        clickSellingRow(f,2,'shift');selectionRange(f,1,2)
         eq(f.selected,selected);eq(f.sellPrice:GetCopper(),4500);eq(f.sellFloor:GetCopper(),3000)
-        clickSellingRow(f,3,true);selectionRange(f,1,3)
+        clickSellingRow(f,3,'shift');selectionRange(f,1,3)
         quotesFor(rows);f.checkSellPrices.scripts.OnClick();finishChecks()
         eq(calls('search'),3);eq(calls('postItem'),0);eq(calls('postCommodity'),0)
         for i,row in ipairs(rows)do
-            eq(f.selected.itemID,row.itemID);f.undercutPost.scripts.OnClick()
+            eq(f.selected.itemID,row.itemID);checkAndPost(f)
             check(M.pending);eq(M.pending.row.itemID,row.itemID)
             T.event('AUCTION_HOUSE_AUCTION_CREATED',980+i)
             eq(#A.SellSelection().entries,3-i)
@@ -801,7 +1032,7 @@ test("gear undercut compares full stack unit asks and approves only the displaye
     local f,row=selling(false)
     checkSellingOffers(row,{T.itemOffer(41,120,1,true),T.itemOffer(42,10000,2),
         T.itemOffer(43,40000,2),T.itemOffer(44,20000,1)})
-    f.undercutPost.scripts.OnClick()
+    checkAndPost(f)
     eq(M.pending.state,"priceGapWarning");eq(M.pending.price,4990)
     eq(T.plain(f.review.lowest:GetText()),A.PlainMoney(5000))
     eq(T.plain(f.review.nextPrice:GetText()),A.PlainMoney(20000))
@@ -842,11 +1073,11 @@ test("price-gap review uses each selected item's book and advances only after a 
         T.scan.listings(first.itemID,{T.itemOffer(1,10000,1),T.itemOffer(2,50000,1)},false,true)
         T.scan.listings(second.itemID,{T.itemOffer(3,1100,1),T.itemOffer(4,1200,1)},false,true)
         f.checkSellPrices.scripts.OnClick();finishChecks()
-        f.undercutPost.scripts.OnClick();eq(M.pending.state,"priceGapWarning")
+        checkAndPost(f);eq(M.pending.state,"priceGapWarning")
         f.review.cancel.scripts.OnClick();eq(f.selected,first);eq(#A.SellSelection().entries,2)
-        f.undercutPost.scripts.OnClick();f.review.confirm.scripts.OnClick();eq(calls("postItem"),1)
+        checkAndPost(f);f.review.confirm.scripts.OnClick();eq(calls("postItem"),1)
         T.event("AUCTION_HOUSE_AUCTION_CREATED",975);eq(f.selected.itemID,second.itemID)
-        f.undercutPost.scripts.OnClick();eq(calls("postItem"),2);check(not f.review:IsShown());eq(calls("search"),2)
+        checkAndPost(f);eq(calls("postItem"),2);check(not f.review:IsShown());eq(calls("search"),5)
     end)
 end)
 
@@ -867,7 +1098,7 @@ test("price-gap approval rechecks the book, bag, and floor and expires safely",f
     for _,change in ipairs({"book","bag","floor","age"}) do
         local f,row=selling(false)
         checkSellingOffers(row,{T.itemOffer(1,1000,1),T.itemOffer(2,5000,1)})
-        f.undercutPost.scripts.OnClick();eq(M.pending.state,"priceGapWarning")
+        checkAndPost(f);eq(M.pending.state,"priceGapWarning")
         if change=="book" then
             A.RememberDepth({key=row.key,seen=time(),rows={{price=1000,available=1},{price=7000,available=3}}})
         elseif change=="bag" then T.bag(nil)
@@ -948,7 +1179,7 @@ test("item-type sorting groups named bag items, preserves Shift ranges and reuse
             A.RefreshSuite();local count=reads
             for i=1,5 do A.RefreshSuite() end
             eq(reads,count)
-            clickSellingRow(f,1);clickSellingRow(f,2,true);selectionRange(f,1,2)
+            clickSellingRow(f,1);clickSellingRow(f,2,'shift');selectionRange(f,1,2)
             f.sellPrice:SetCopper(9876)
             chooseSellingSort(f,"Bag order");eq(f.data[1].itemID,101);eq(f.selected.itemID,102)
             eq(f.sellPrice:GetCopper(),9876);eq(#A.SellSelection().entries,2)
@@ -989,14 +1220,33 @@ test("Alchemy first groups actual Forever crafts, shared materials and recipes i
     withSellingBags(bags,function(f)
         A.BuiltinRecipes=T.builtinRecipes
         chooseSellingSort(f,"Alchemy first");eq(f.headers[5]:GetText(),"Alchemy");eq(#f.data,8)
-        for i,id in ipairs({12360,6370,2455,12363,3371,765,12958,101}) do
+        for i,id in ipairs({2455,12360,6370,12363,3371,765,12958,101}) do
             eq(f.data[i].itemID,id)
-            eq(f.rows[i].cells[5]:GetText(),i<=3 and "Crafted" or i<=6 and "Material" or i==7 and "Recipe" or "Other")
+            eq(f.rows[i].cells[5]:GetText(),i==1 and "Potion" or i<=3 and "Crafted" or i<=6 and "Material" or i==7 and "Recipe" or "Other")
         end
-        clickSellingRow(f,1);clickSellingRow(f,3,true);selectionRange(f,1,3)
+        clickSellingRow(f,1);clickSellingRow(f,3,'shift');selectionRange(f,1,3)
         f.headerButtons[5].scripts.OnClick();eq(f.data[1].itemID,12958);eq(f.data[8].itemID,101)
         chooseSellingSort(f,"Alchemy first");eq(#A.SellSelection().entries,3)
         A.OpenSuite("Home");A.OpenSuite("Selling");eq(f.sellSort:GetText(),"Sort: Alchemy first")
+        eq(calls("search"),0);eq(calls("postItem")+calls("postCommodity"),0)
+    end)
+end)
+
+test("Alchemy first keeps consumables together above Fermenters and separates tools from their blueprints",function()
+    local function item(id,name)return bagItem(id,1,"|Hitem:"..id.."|h["..name.."]|h")end
+    local bags={[0]={item(279970,"Fermenter"),item(3383,"Elixir of Wisdom"),item(2455,"Minor Mana Potion"),
+        item(765,"Silverleaf"),item(13510,"Flask of the Titans"),item(5997,"Elixir of Minor Defense"),
+        item(273085,"Blueprint: Fermenter"),item(2460,"Draught of Tongues")}}
+    withSellingBags(bags,function(f,refresh)
+        A.BuiltinRecipes=T.builtinRecipes
+        chooseSellingSort(f,"Alchemy first")
+        local ids={2455,5997,3383,13510,2460,765,279970,273085}
+        local labels={"Potion","Elixir","Elixir","Flask","Draught","Material","Tool","Recipe"}
+        for i,id in ipairs(ids) do
+            eq(f.data[i].itemID,id);eq(f.rows[i].cells[5]:GetText(),labels[i])
+        end
+        clickSellingRow(f,1);clickSellingRow(f,5,'shift');selectionRange(f,1,5)
+        refresh();eq(f.data[7].itemID,279970);eq(#A.SellSelection().entries,5)
         eq(calls("search"),0);eq(calls("postItem")+calls("postCommodity"),0)
     end)
 end)
@@ -1015,10 +1265,33 @@ test("Alchemy sorting includes new character recipes and reuses its packaged cla
             learned["9003"]={professionID=171,itemID=101,reagents={{id=102,quantity=1}}}
             A.recipeRevision=(A.recipeRevision or 0)+1;A.RefreshSuite()
             for _,row in ipairs(f.data) do eq(row.sellGroupLabel,row.itemID==102 and "Material" or "Crafted") end
+            learned["9003"].name="New Elixir";A.recipeRevision=A.recipeRevision+1;A.RefreshSuite()
+            eq(f.data[1].itemID,101);eq(f.data[1].sellGroupLabel,"Elixir")
             learned["9003"]=nil;A.recipeRevision=A.recipeRevision+1;A.RefreshSuite()
             eq(f.data[2].sellGroupLabel,"Material");eq(f.data[3].sellGroupLabel,"Other")
             refresh();A.RefreshSuite();eq(decoded,1);eq(calls("search"),0)
         end)
         p.DecodeDERecipe=old;check(ok,err)
+    end)
+end)
+
+test("Alchemy sorting recognizes a consumable by native subclass when its item data arrives",function()
+    withSellingBags({[0]={bagItem(101),bagItem(102)}},function(f)
+        A.BuiltinRecipes={Alchemy={{i=101,n="Traveler's Tonic"},{i=102,n="Mana Potion"}}}
+        local original=C_Item.GetItemInfoInstant
+        local ready,reads=false,0
+        C_Item.GetItemInfoInstant=function(id)
+            if id==101 then
+                reads=reads+1
+                if ready then return id,"Consumable","Elixir","",0,0,2 end
+            elseif original then return original(id) end
+        end
+        local ok,err=pcall(function()
+            chooseSellingSort(f,"Alchemy first");eq(f.data[2].itemID,101);eq(f.data[2].sellGroupLabel,"Crafted")
+            ready=true;A.ItemDataLoaded(101,true);A.RefreshSuite()
+            eq(f.data[2].sellGroupLabel,"Elixir")
+            local after=reads;A.RefreshSuite();eq(reads,after)
+        end)
+        C_Item.GetItemInfoInstant=original;check(ok,err)
     end)
 end)

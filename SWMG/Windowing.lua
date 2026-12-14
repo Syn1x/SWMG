@@ -76,8 +76,8 @@ function A.LayoutGrowingList(view,canvas)
     return changed
 end
 function A.GrowingPage(f)
-    return f.tab=="SellQueue" and f.savedQueue or f.tab=="Accounts" and f.accountsUI
-        or f.tab=="Repost" and f.repostUI
+    if f.tab=="Enchant value" then return f.enchantValue end
+    return f.tab=="Accounts" and f.accountsUI
 end
 function A.SetCanvasHeight(canvas, height)
     if canvas.faCanvasHeight == height then return end
@@ -98,6 +98,8 @@ function A.ResizeWindowLists(canvas)
             end
         elseif canvas.tab=="Disenchant" and A.LayoutDEList then
             if A.LayoutDEList() and A.FrameVisible(canvas)then A.Refresh()end
+        elseif canvas.tab=="ProfitLoss" and canvas.profitLoss and canvas.profitLoss.plot then
+            A.ResizeProfitChart(canvas.profitLoss)
         elseif canvas.tab=="GoldOverview" and canvas.goldOverview then
             A.LayoutGoldActivity(canvas.goldOverview)
         elseif A.GrowingPage(canvas) then
@@ -105,7 +107,8 @@ function A.ResizeWindowLists(canvas)
         elseif A.IsSuiteTablePage and A.IsSuiteTablePage(canvas.tab) and canvas.rows and A.LayoutSuiteTable then
             local previous = canvas.visibleRows
             local count = A.LayoutSuiteTable(canvas)
-            if previous ~= count and A.FrameVisible(canvas) then A.RefreshSuite() end
+            if previous ~= count and A.FrameVisible(canvas) then A.RefreshSuite()
+            elseif canvas.tab=="Crafting" and canvas.bagCrafts and canvas.bagCrafts.frame:IsShown() then A.RefreshBagCrafting(canvas) end
         end
     elseif canvas == A.professionPanel and canvas.fields and canvas.EnsureRows then
         local previous = canvas.visibleRows
@@ -320,10 +323,11 @@ function A.RelayoutWindows()
             host:StopMovingOrSizing(); host.faResizing = nil; A.RestoreWindowGeometry(host)
         end
     end
+    A.MageRequests:RestorePosition()
     A.LayoutSuite(); A.LayoutProfessions()
 end
 function A.ResetWindows()
-    for _, id in ipairs({"auction", "professions"}) do
+    for _, id in ipairs({"auction", "professions", "mageRequest"}) do
         local s = A.WindowState(id); s.width, s.height, s.x, s.y = nil, nil, nil, nil
     end
     A.RelayoutWindows()

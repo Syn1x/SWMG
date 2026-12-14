@@ -1,10 +1,9 @@
 local _, A = ...
 local M=A.Market
-for child,parent in pairs({SellQueue="Selling",Profiles="Settings",Quality="Settings"}) do A.WorkflowParents[child]=parent end
+for child,parent in pairs({Profiles="Settings",Quality="Settings"}) do A.WorkflowParents[child]=parent end
 local gold={.93,.76,.39};local muted={.74,.77,.79};local green={.45,.88,.64}
-local function label(p,t,x,y,w,h,color,size)
+local function label(p,t,x,y,w,h,color)
     local f=p:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-    f.faFontSize=size
     A.AnchorTableControl(f,p,x,y);f:SetSize(w,h or 22);f:SetJustifyH("LEFT");f:SetJustifyV("TOP");f:SetText(t)
     A.Style(f,"Font");if color then f:SetTextColor(unpack(color)) end;return f
 end
@@ -39,19 +38,120 @@ function A.SyncSettingsFields()
     end
     for _,field in ipairs(f.inputs or {}) do field:SetText(tostring(A.db.settings[field.key]/field.factor)) end
 end
+local function editPortalCost(card)
+    local editor=card.editor
+    if not editor then
+        editor=CreateFrame("Frame",nil,card)
+        editor:SetAllPoints(card);editor:EnableMouse(true)
+        editor:SetFrameLevel(card:GetFrameLevel()+5)
+        local fill=editor:CreateTexture(nil,"BACKGROUND")
+        fill:SetAllPoints(editor);fill:SetColorTexture(.08,.08,.08,1)
+        editor.caption=label(editor,"Rune cost per new portal tip",12,-10,360,18,gold)
+        editor.cost=A.CreateCoinInput(editor,12,-40,0)
+        editor.save=button(editor,"Save",235,-40,64,function()
+            local value=editor.cost:GetCopper()
+            if value==nil then editor.caption:SetText("Enter a valid gold, silver and copper amount.");return end
+            A.FeatureState().magePortalCost=value
+            editor:Hide()
+        end)
+        button(editor,"Cancel",305,-40,66,function()editor:Hide()end)
+        card.editor=editor
+        card:SetScript("OnHide",function()editor:Hide()end)
+    end
+    editor.caption:SetText("Rune cost per new portal tip")
+    editor.cost:SetCopper(A.MageTrades.PortalCost());editor:Show()
+end
+
+local function buildMageCard(f,p)
+    local card=surface(p,672,-151,384,88)
+    label(card,"Mage service profit",12,-7,148,18,gold)
+    card.values={}
+    for i,text in ipairs({"24h","7d","30d"}) do
+        local y=-27-(i-1)*19
+        label(card,text,12,y,31,18,muted)
+        card.values[i]=label(card,"…",46,y,115,18)
+    end
+    label(card,"30-day profit",167,-7,126,18,muted)
+    card.rune=button(card,"Rune cost",296,-3,82,function()editPortalCost(card)end)
+    card.rune:SetHeight(20)
+    A.HelpTip(card.rune,"Portal rune cost",function()
+        return A.Money(A.MageTrades.PortalCost()).." per new portal tip. Click to change."
+    end)
+    local function history()
+        A.OpenSuite("Ledger")
+        if f.tab~="Ledger" then return end
+        local filters=A.FeatureState().filters
+        filters.ledgerType,filters.ledger="mage",""
+        f.ledgerQuery:SetText("")
+        A.SetAccountingFilters("character")
+    end
+    card:SetScript("OnClick",history)
+    A.HelpTip(card,"Mage service profit","Water payments plus portal tips after rune costs. Click to open service receipts.")
+    local plot=CreateFrame("Frame",nil,card)
+    plot:SetPoint("TOPLEFT",167,-29);plot:SetSize(210,49)
+    card.zero=plot:CreateTexture(nil,"BACKGROUND")
+    card.zero:SetSize(210,1);card.zero:SetColorTexture(.55,.55,.55,.7)
+    card.bars={}
+    for i=1,30 do
+        local bar=CreateFrame("Button",nil,plot)
+        bar:SetPoint("BOTTOMLEFT",(i-1)*7,0);bar:SetSize(7,49)
+        bar.fill=bar:CreateTexture(nil,"ARTWORK")
+        bar:SetScript("OnClick",history)
+        A.HelpTip(bar,function()
+            local right=time()-(30-i)*86400
+            return date("%b %d %H:%M",right-86400).." – "..date("%b %d %H:%M",right)
+        end,function()
+            return card.report and A.MoneyText(card.report.bars[i],"profit") or "Reading trades..."
+        end)
+        card.bars[i]=bar
+    end
+    return card
+end
+
+local function refreshMageCard(card)
+    local report=A.MageTrades.TrendAt(card.trend,time())
+    if card.report==report then return end
+    card.report=report
+    local scale=47/math.max(1,report and report.high-report.low or 0)
+    local zero=1-(report and report.low or 0)*scale
+    card.zero:ClearAllPoints();card.zero:SetPoint("BOTTOMLEFT",0,zero)
+    local amounts=report and {report.bars[30],report.week,report.month}
+    for i,value in ipairs(card.values) do A.UpdateText(value,amounts and A.MoneyText(amounts[i],"profit") or "…") end
+    for i,bar in ipairs(card.bars) do
+        local value=report and report.bars[i] or 0
+        bar.fill:SetShown(value~=0)
+        if value~=0 then
+            local height=math.max(1,math.abs(value)*scale)
+            bar.fill:ClearAllPoints()
+            bar.fill:SetPoint(value>0 and "BOTTOM" or "TOP",bar,"BOTTOM",0,zero)
+            bar.fill:SetSize(5,height);bar.fill:SetColorTexture(A.ValueRGB(A.ProfitRole(value)))
+        end
+    end
+end
+
 function A.BuildHomeUI(f)
     A.RegisterSuiteBuilder(f,"Home",function()
     local p=f.panels.Home;local v={};f.home=v
-    label(p,"Your auction day",24,-66,680,28,gold,22)
+    label(p,"Your auction day",24,-66,680,28,gold)
     v.cards={}
-    for i,c in ipairs({{"Today's realized profit","ProfitLoss"},{"Market variants","Shopping"},{"Selling queue","SellQueue"},{"Profitable recipes","Crafting"}}) do
-        local card=surface(p,24+(i-1)*262,-151,246,88)
-        card.title=label(card,c[1],14,-10,222,20,muted);card.value=label(card,"Preparing...",14,-33,222,25,gold,22);card.note=label(card,"",14,-62,222,20,muted)
+    local mage=A.MageTrades.IsMage()
+    local cardWidth=mage and 200 or 333
+    for i,c in ipairs({{"Today's realized profit","ProfitLoss"},{"Market variants","Shopping"},{"Profitable recipes","Crafting"}}) do
+        local card=surface(p,24+(i-1)*(cardWidth+16),-151,cardWidth,88)
+        local textWidth=cardWidth-28
+        card.title=label(card,c[1],14,-10,textWidth,20,muted);card.value=label(card,"Preparing...",14,-33,textWidth,25,gold);card.note=label(card,"",14,-62,textWidth,20,muted)
         local target=c[2]
-        A.HelpTip(card,c[1],"Open "..(target=="ProfitLoss" and "the profit / loss report" or target=="Crafting" and "crafting profits" or target=="SellQueue" and "your selling queue" or "the saved market")..".")
+        A.HelpTip(card,c[1],"Open "..(target=="ProfitLoss" and "the profit / loss report" or target=="Crafting" and "crafting profits" or "the saved market")..".")
         card:SetScript("OnClick",function()if target=="ProfitLoss"then A.EnsureSuitePage(target);A.RestoreViewChoices(f,target);f.profitLoss.accountSelection=nil end;A.OpenSuite(target)end);v.cards[i]=card
     end
-    label(p,"Worth a closer look",24,-259,455,24,gold)
+    if mage then v.mageCard=buildMageCard(f,p) end
+    v.section=label(p,"Since last scan",24,-259,190,24,gold)
+    v.toggle=button(p,"Opportunities",221,-254,145,function()
+        v.showOpportunities=not v.showOpportunities;A.RefreshHome()
+    end)
+    local function page(delta) v.changeOffset=math.max(0,(v.changeOffset or 0)+delta);A.RefreshHome() end
+    v.prev=button(p,"<",372,-254,32,function()page(-3)end)
+    v.next=button(p,">",407,-254,32,function()page(3)end)
     button(p,"DE / craft filters",450,-254,188,open("Quality"))
     label(p,"Pick up where you left off",672,-259,378,24,gold)
     v.opportunities={}
@@ -62,13 +162,19 @@ function A.BuildHomeUI(f)
             local d=self.data;if not d then return end
             A.OpenSuite(d.kind)
             if A.suite.tab~=d.kind then return end
-            if d.kind=="Disenchant" then A.ShowDetails(d.row) else A.SelectItemRow(d.row) end
+            if d.kind=="Disenchant" then A.ShowDetails(d.row)
+            elseif d.kind=="Shopping" then M:OpenListings(d.row)
+            elseif d.detail then
+                local quote=A.CraftQuote(d.row.recipe)
+                if quote then A.SelectItemRow(quote) end
+            else A.SelectItemRow(d.row) end
         end)
+        A.SingleLineRowName(row)
         v.opportunities[i]=row
     end
     v.empty=label(p,"Preparing opportunities from saved data...",38,-306,575,138,muted)
     v.tasks={}
-    for i,c in ipairs({{"Review your auctions",open("My Auctions")},{"Resume selling queue",open("SellQueue")},{"Restock crafted sellers",function()A.OpenProfessions("Restock")end}}) do
+    for i,c in ipairs({{"Review your auctions",open("My Auctions")},{"Sell from your bags",open("Selling")},{"Restock crafted sellers",function()A.OpenProfessions("Restock")end}}) do
         local b=surface(p,672,-290-(i-1)*59,384,53);b.name=label(b,c[1],14,-8,352,22);b.note=label(b,"",14,-30,352,20,muted);b:SetScript("OnClick",c[2]);v.tasks[i]=b
     end
     label(p,"Known realized profit - last 7 days",24,-482,490,24,gold)
@@ -94,7 +200,6 @@ function A.BuildHomeUI(f)
     end
     v.footer=label(p,"",24,-637,860,22,muted)
     end)
-    A.RegisterSuiteBuilder(f,"SellQueue",function() A.BuildSavedQueueUI(f) end)
     A.RegisterSuiteBuilder(f,"Profiles",function() A.BuildProfilesUI(f) end)
     A.RegisterSuiteBuilder(f,"Quality",function() A.BuildQualityUI(f) end)
     A.RegisterSuiteBuilder(f,"Settings",function()
@@ -105,27 +210,42 @@ function A.BuildHomeUI(f)
 end
 function A.RefreshHome()
     local v=A.suite.home;local model=A.HomeData()
-    if not model and v.model and v.model.state==A.FeatureState() then model=v.model end
+    local job=A.homeJob
+    if not model and job and v.model and v.model.state==job.state and v.model.day==job.model.day then model=v.model end
+    if v.mageCard then
+        local trend=job and job.model.mageTrend
+        v.mageCard.trend=trend and trend.ready and trend or model and model.mageTrend
+    end
     local dePending=A.DEPreparing()
-    local queue=A.SellQueueCount()
     local missing=model and model.unknown>0 and model.todayValued==0
     A.UpdateText(v.cards[1].value,missing and "Costs missing" or model and signed(model.today) or "Preparing...")
     v.cards[1].value:SetTextColor(A.ValueRGB(missing and "warning" or model and A.ProfitRole(model.today) or "muted"))
-    A.UpdateText(v.cards[1].note,model and (model.sales.." sales | "..A.WarningText(model.unknown.." unknown costs",model.unknown)) or "Reading recorded outcomes")
+    A.UpdateText(v.cards[1].note,model and (model.sales.." sales"..(model.unknown>0 and (" | "..A.WarningText(model.unknown.." unpriced",model.unknown)) or "")) or "Reading recorded outcomes")
     local market=A.LatestMarketRecord()
     A.UpdateText(v.cards[2].value,tostring(market and A.ArchiveCount(market,"market") or 0));A.UpdateText(v.cards[2].note,market and A.PriceAge(market.meta.completedAt or market.meta.startedAt) or "Update market to collect prices")
-    A.UpdateText(v.cards[3].value,tostring(queue));A.UpdateText(v.cards[3].note,"Saved across reloads")
-    A.UpdateText(v.cards[4].value,model and tostring(model.crafts) or "Preparing...");A.UpdateText(v.cards[4].note,model and (model.learned.." learned recipes") or "Reading learned recipes")
-    local rows=A.HomeOpportunities(model)
+    A.UpdateText(v.cards[3].value,model and tostring(model.crafts) or "Preparing...");A.UpdateText(v.cards[3].note,model and (model.learned.." learned recipes") or "Reading learned recipes")
+    local changes=not v.showOpportunities and A.HomeScanChanges()
+    if changes and changes~=v.changes then v.changes=changes;v.changeOffset=0 end
+    local rows=changes and (changes.ready and changes.rows or {}) or A.HomeOpportunities(model)
+    local offset=changes and math.min(v.changeOffset or 0,math.max(0,math.floor((#rows-1)/3)*3)) or 0
+    A.UpdateText(v.section,changes and "Since last scan" or "Worth a closer look")
+    v.toggle:SetText(changes and "Opportunities" or "Since last scan")
+    v.prev:SetShown(changes and #rows>3 or false);v.next:SetShown(changes and #rows>3 or false)
+    v.prev:SetEnabled(offset>0);v.next:SetEnabled(offset+3<#rows)
     for i,b in ipairs(v.opportunities) do
-        local d=rows[i];b.data=d;b:SetShown(d~=nil)
-        if d then A.SetItemIcon(b.icon,d);A.UpdateText(b.name,A.ItemLabel(d));A.UpdateText(b.detail,d.kind.." | Cost "..A.MoneyText(d.cost,"cost"));A.UpdateText(b.profit,signed(d.profit).." est.") end
+        local d=rows[offset+i];b.data=d;b:SetShown(d~=nil)
+        if d then
+            A.SetItemIcon(b.icon,d);A.UpdateText(b.name,A.ItemLabel(d))
+            A.UpdateText(b.detail,d.detail or d.kind.." | Cost "..A.MoneyText(d.cost,"cost"))
+            A.UpdateText(b.profit,d.value or signed(d.profit).." est.")
+        end
     end
-    v.empty:SetShown(#rows==0);A.UpdateText(v.empty,(not model or dePending) and "Preparing saved opportunities..."
+    v.empty:SetShown(#rows==0);A.UpdateText(v.empty,changes and (changes.message or "Comparing the last two complete market scans...")
+        or (not model or dePending) and "Preparing saved opportunities..."
         or not market and "Use Update market once to collect prices."
         or "No opportunities pass the current filters.\nReview Disenchant or Professions using your saved prices.")
     v.tasks[1].note:SetText("Refresh listings / check undercuts")
-    v.tasks[2].note:SetText(queue.." entries to review")
+    v.tasks[2].note:SetText("Open Selling to price and post items")
     v.tasks[3].note:SetText(model and model.restock.." profitable recipes below target" or "Checking restock targets...")
     A.RefreshHomeTimers()
     A.UpdateText(v.footer,A.HomeScanText())
@@ -162,68 +282,9 @@ function A.RefreshHome()
 end
 function A.RefreshHomeTimers()
     local v=A.suite and A.suite.home; if not v then return end
+    if v.mageCard then refreshMageCard(v.mageCard) end
     local cooldowns=A.Profession:CooldownRows()
     for i,b in ipairs(v.cooldowns) do local cd=cooldowns[i];A.UpdateText(b.text,cd and (A.ItemLabel(cd,cd.name).." | "..cd.status) or i==1 and "Open professions to observe cooldowns" or "");b:SetShown(cd~=nil or i==1) end
-end
-function A.BuildSavedQueueUI(f)
-    local p=f.panels.SellQueue;local v={offset=0,filter="All",rows={}};f.savedQueue=v
-    label(p,"Your saved selling queue",24,-70,750,28,gold)
-    label(p,"Select an entry to review its posting.",24,-105,1020,24,muted)
-    v.refresh=button(p,"Refresh bags",24,-140,150,function()if M:Ready()then M:ReadBags();A.RefreshSuite()end end)
-    v.filterButton=button(p,"All entries",190,-140,230,function()
-        A.ChoiceMenu(p,v.filterButton,{{text="All entries",value="All"},{text="Ready",value="Ready"},{text="Needs price",value="Needs price"},
-            {text="Below minimum",value="Below minimum"},{text="Already posted",value="Already posted"}},v.filter,function(value)
-            v.filter=value;v.offset=0;v.selected=nil;v.filterButton:SetText(value=="All" and "All entries" or value);A.RefreshSuite()
-        end,"ForeverQueueFilter")
-    end);A.MarkDropdown(v.filterButton)
-    label(p,"Item / variant",36,-184,440,22,muted);label(p,"Quantity",480,-184,100,22,muted);label(p,"Unit price",590,-184,170,22,muted);label(p,"Status",790,-184,250,22,muted)
-    function v:EnsureRows(count)
-    for i=#self.rows+1,count do
-        local r=surface(p,24,-211-(i-1)*38,1032,35);A.ReadableRow(r,i);r.icon=A.CreateItemIcon(r,24)
-        r.name=label(r,"",38,-7,400);r.quantity=label(r,"",456,-7,100);r.price=label(r,"",566,-7,190);r.status=label(r,"",766,-7,250)
-        r:SetScript("OnClick",function(self)v.selected=self.data;A.RefreshSuite()end);v.rows[i]=r
-    end
-    end
-    v:EnsureRows(8)
-    v.baseRows,v.rowStep=8,38
-    v.footer=CreateFrame("Frame",nil,p);v.footer:SetSize(1080,660);v.footer:SetPoint("TOPLEFT",0,0)
-    local p=v.footer
-    button(p,"<",24,-527,36,function()v.offset=math.max(0,v.offset-v.visibleRows);A.RefreshSuite()end)
-    button(p,">",66,-527,36,function()v.offset=v.offset+v.visibleRows;A.RefreshSuite()end)
-    v.count=label(p,"",120,-533,925,22,muted);v.detail=label(p,"",24,-565,1032,38,muted)
-    v.select=button(p,"Select for posting",24,-612,200,function()if v.selected then A.SelectQueuedSale(v.selected.entry.id)end end)
-    v.remove=button(p,"Remove entry",240,-612,170,function()if v.selected then A.RemoveQueuedSale(v.selected.entry.id);v.selected=nil;A.RefreshSuite()end end)
-    v.retry=button(p,"I checked: retry entry",428,-612,240,function()
-        if not M.pending and v.selected and v.selected.entry.sentAt then v.selected.entry.sentAt=nil;A.RefreshSuite()end
-    end)
-    v.clear=button(p,"Clear posted entries",790,-612,266,function()
-        if M.pending then return end
-        local q=A.SellingQueue();for i=#q,1,-1 do if q[i].postedAt then A.RemoveQueuedSale(q[i].id)end end
-        v.selected=nil;A.RefreshSuite()
-    end)
-end
-function A.RefreshSavedQueue()
-    local v=A.suite.savedQueue;A.LayoutGrowingList(v,A.suite);local data,s=A.SellingQueueRows(v.filter)
-    local busy=M.pending or M:Busy() or A.Scanner:Busy()
-    v.offset=math.max(0,math.min(v.offset,math.max(0,#data-v.visibleRows)))
-    local selected
-    if v.selected then for _,r in ipairs(data)do if v.selected.entry==r.entry then selected=r;break end end end
-    for i,b in ipairs(v.rows) do
-        local r=i<=v.visibleRows and data[v.offset+i] or nil;b.data=r;b:SetShown(r~=nil)
-        if r then
-                A.SelectReadableRow(b,selected==r)
-            A.SetItemIcon(b.icon,r);A.UpdateText(b.name,A.ItemLabel(r));b.quantity:SetText(tostring(r.quantity));b.price:SetText(A.MoneyText(r.price));b.status:SetText(r.status)
-            b.status:SetTextColor(unpack(r.status=="Ready" and green or gold))
-        end
-    end
-    v.selected=selected
-    v.count:SetText(s.total.." remaining | "..s.ready.." ready | "..s.posted.." posted | "..#data.." matching entries")
-    v.detail:SetText(selected and selected.entry.sentAt and "A posting was sent, but its result is unconfirmed. Check your auctions and mail before marking this entry for retry."
-        or selected and selected.status=="Ready" and "Ready to review using saved settings. Live quantity, price limits and deposit are rechecked before posting."
-        or selected and (selected.status..". Select for posting to refresh competitors or set a price; unavailable items remain saved.")
-        or "Add items from Selling with + Queue item or Queue bags. Queues are saved per character.")
-    v.select:SetEnabled(not busy and A.ahOpen and selected and selected.bagRow and not selected.entry.postedAt and not selected.entry.sentAt)
-    v.refresh:SetEnabled(not busy and A.ahOpen);v.remove:SetEnabled(not busy and selected~=nil);v.retry:SetEnabled(not busy and selected and selected.entry.sentAt~=nil);v.clear:SetEnabled(not busy and s.posted>0)
 end
 function A.BuildProfilesUI(f)
     local p=f.panels.Profiles;local v={};f.profilesUI=v
@@ -257,7 +318,7 @@ function A.BuildProfilesUI(f)
         if -y<top then scroll:SetVerticalScroll(-y)elseif -y+h>top+190 then scroll:SetVerticalScroll(-y+h-190)end
     end)
     scroll:SetScrollChild(edit);v.code=edit
-    v.status=label(p,"Named profiles are shared on this WoW account. Import does not include history, ledger, queues or learned recipes.",24,-484,1032,116,muted)
+    v.status=label(p,"Named profiles are shared on this WoW account. Import does not include history, ledger or learned recipes.",24,-484,1032,116,muted)
     button(p,"Preview import",24,-444,200,function()
         local data,why=A.DecodeProfile(v.code:GetText())
         if data then local _;_,why=A.StageProfile(data,v.name:GetText()~="" and v.name:GetText() or "Imported profile")else A.profilePreview=nil end
@@ -297,7 +358,6 @@ function A.SyncQualityUI()
 end
 function A.RefreshDashboardPage(tab)
     if tab=="Home" then A.RefreshHome()
-    elseif tab=="SellQueue" then A.RefreshSavedQueue()
     elseif tab=="Profiles" then
         local v=A.suite.profilesUI;local busy=M.pending or M:Busy() or A.Scanner:Busy()
         v.apply:SetEnabled(not busy and A.profilePreview~=nil);v.undo:SetEnabled(not busy and A.db.profileUndo and A.db.profileUndo.scope==M.scope)

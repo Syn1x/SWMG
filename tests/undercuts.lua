@@ -38,6 +38,19 @@ local function commodity(amount,quantity,offers,fn)
     noTrade()
 end
 
+test('single cancellation waits for a valid fee and allows the next click',function()
+    reset();local old=AH.GetCancelCost
+    withOwned({owned(11,101,1,100)},function()
+        M:LoadOwned(false);finish()
+        AH.GetCancelCost=function()return nil end
+        M:PrepareCancel(M.owned[1],true);eq(M.pending,nil);check(M.status:find('fee unavailable',1,true));noTrade()
+        AH.GetCancelCost=function()return 0 end
+        M:PrepareCancel(M.owned[1],true);check(M.pending);eq(M.pending.cost,0)
+        M:ClearTrade()
+    end)
+    AH.GetCancelCost=old
+end)
+
 test('Auctions keeps active column sorting and shows newly sold rows first by payout time',function()
     reset()
     local oldest=owned(92,101,8,200,1);oldest.timeLeftSeconds=100
@@ -58,6 +71,25 @@ test('Auctions keeps active column sorting and shows newly sold rows first by pa
         eq(M.owned[1].auctionID,92);eq(#T.calls(),requests)
     end)
     noTrade()
+end)
+test('Auctions shows buyers on individual sold portions and never promotes an active bidder to buyer',function()
+    reset();T.setupItem(101,2,4,10)
+    local active=owned(15,101,3,100);active.bidder='StillBidding'
+    local first,second,anonymous=owned(15,101,1,100,1),owned(15,101,1,100,1),owned(16,101,1,100,1)
+    first.bidder,second.bidder,anonymous.bidder='Ivy-Realm','Fern',''
+    withOwned({first,active,second,anonymous},function()
+        M:LoadOwned(false);finish();A.OpenSuite('My Auctions');A.RefreshSuite()
+        local seen={}
+        for _,frame in ipairs(A.suite.rows) do
+            local row=frame.data
+            if row and row.sold then
+                seen[row.buyer or 'anonymous']=true
+                if row.buyer then check(frame.cells[5]:GetText():find('Sold to '..row.buyer,1,true)) end
+                check(A.UndercutDetails(row):find('Buyer: '..(row.buyer or 'Unavailable'),1,true))
+            elseif row then eq(row.buyer,nil);check(not A.UndercutDetails(row):find('Buyer:',1,true)) end
+        end
+        check(seen['Ivy-Realm'] and seen.Fern and seen.anonymous);noTrade()
+    end)
 end)
 
 test('untimed sold portions retain observation order across partial updates, reloads and server reordering',function()
@@ -173,7 +205,7 @@ test('a full sale during a check skips the sold listing and preserves the other 
         check(M.status:find('1 undercut',1,true))
         eq(queriesFor(101),1);eq(queriesFor(102),1)
         T.advance(121);M:LoadOwned(false,true);finish();eq(M.owned[1].checked,checked)
-        eq(M:ItemsAhead(M.owned[1]),nil);eq(A.QueueUndercuts(),0)
+        eq(M:ItemsAhead(M.owned[1]),1)
     end)
     noTrade()
 end)
@@ -189,7 +221,7 @@ test('selling one whole listing rechecks its surviving sibling once and updates 
         source[1].status=1
         T.scan.listings(101,{T.itemOffer(12,1000,1,true),T.itemOffer(99,2000,2)},false,true)
         notifySale();finish();M:RefreshDirtyOwned();finish()
-        eq(M.owned[1].check,'Sold');eq(M.owned[2].check,'Tied lowest');eq(M:ItemsAhead(M.owned[2]),0)
+        eq(M.owned[1].check,'Sold');eq(M.owned[2].check,'Tied lowest');eq(M:ItemsAhead(M.owned[2]),2)
         eq(M.owned[3].check,'No rivals');eq(queriesFor(101),2);eq(queriesFor(102),1)
     end)
     noTrade()
@@ -210,14 +242,13 @@ end)
 test('commodity owned unit quote is not divided again and matching competitor is tied',function()
     commodity(1200,6,{{unitPrice=1200,quantity=20,numOwnerItems=6,containsOwnerItem=true}},function(row)
         eq(row.price,1200);eq(row.total,1200);eq(row.competitor,1200);eq(row.check,'Tied lowest');check(not row.undercut)
-        check(M.status:find('0 undercut',1,true));check(M.status:find('1 tied lowest',1,true));eq(A.QueueUndercuts(),0)
+        check(M.status:find('0 undercut',1,true));check(M.status:find('1 tied lowest',1,true))
     end)
 end)
 test('commodity undercut is detected from own unit bucket and reported with exact difference',function()
     commodity(1100,25,{{unitPrice=999,quantity=5,numOwnerItems=0},{unitPrice=1100,quantity=25,numOwnerItems=25,containsOwnerItem=true}},function(row)
         eq(row.price,1100);eq(row.competitor,999);eq(row.check,'Undercut');check(row.undercut)
         check(M.status:find('1 undercut',1,true));check(T.plain(A.UndercutDetails(row)):find('Undercut by 1s 01c',1,true))
-        eq(A.QueueUndercuts(),1)
     end)
 end)
 test('commodity owned stack convention also resolves correctly and own-only stock has no rivals',function()
@@ -240,7 +271,7 @@ end)
 test('ambiguous commodity price buckets stay unresolved instead of claiming lowest',function()
     commodity(1200,6,{{unitPrice=200,quantity=6,numOwnerItems=6,containsOwnerItem=true},{unitPrice=1200,quantity=6,numOwnerItems=6,containsOwnerItem=true}},function(row)
         eq(row.price,nil);eq(row.check,'Price unclear');check(not row.undercut)
-        check(M.status:find('1 unresolved',1,true));eq(A.QueueUndercuts(),0)
+        check(M.status:find('1 unresolved',1,true))
     end)
 end)
 test('exact own commodity auction ID resolves otherwise ambiguous buckets',function()
@@ -259,13 +290,13 @@ test('failed and changed owned auctions never receive a successful undercut resu
         M:LoadOwned(false);finish();T.scan.listings(101,{T.itemOffer(13,800,2)},false,true)
         M:CheckUndercuts();native.quantity=1;finish();eq(M.owned[1].check,'Auction changed');check(not M.owned[1].undercut)
         native.quantity=2;M:CheckUndercuts();T.tick();T.tick(46)
-        eq(M.owned[1].check,'Query failed');check(M.status:find('1 unresolved',1,true));eq(A.QueueUndercuts(),0)
+        eq(M.owned[1].check,'Query failed');check(M.status:find('1 unresolved',1,true))
     end);noTrade()
 end)
 test('stopping a new undercut check clears old flags and pending labels without new queries',function()
     commodity(1100,25,{{unitPrice=999,quantity=5,numOwnerItems=0},{unitPrice=1100,quantity=25,numOwnerItems=25}},function(row)
         check(row.undercut);M:CheckUndercuts();eq(row.check,'Checking');check(not row.undercut);check(not row.checked)
-        local calls=#T.calls();M:Stop('Stopped');eq(row.check,'Not checked');eq(A.QueueUndercuts(),0);eq(#T.calls(),calls)
+        local calls=#T.calls();M:Stop('Stopped');eq(row.check,'Not checked');eq(#T.calls(),calls)
     end)
 end)
 test('sold and bid-only auctions do not produce rival queries or misleading results',function()
@@ -274,16 +305,6 @@ test('sold and bid-only auctions do not produce rival queries or misleading resu
         M:LoadOwned(true);finish();eq(M.owned[1].check,'Sold');eq(M.owned[2].check,'Bid only');eq(M.owned[3].check,'Bid only')
         eq(M.status,'No active buyout auctions to check.');eq(#T.calls(),1)
     end);noTrade()
-end)
-test('commodity repost review uses the verified unit price and still requires cancellation confirmation',function()
-    commodity(1100,25,{{unitPrice=999,quantity=5,numOwnerItems=0},{unitPrice=1100,quantity=25,numOwnerItems=25}},function(row,native)
-        eq(A.QueueUndercuts(),1);local entry=A.RepostQueue()[1]
-        check(A.ReviewRepostCancel(entry.id));finish();check(M.pending and M.pending.kind=='cancel');eq(M.pending.row.total,native.buyoutAmount)
-        eq(M.pending.state,'review');noTrade();M:ClearTrade()
-        -- A later ambiguous response must never silently clear an undercut or cancel it.
-        T.scan.listings(10940,{{unitPrice=44,quantity=25,numOwnerItems=25},{unitPrice=1100,quantity=25,numOwnerItems=25}},true,true)
-        A.ReviewRepostCancel(entry.id);finish();check(not M.pending);eq(entry.stage,'Review cancellation');check(M.status:find('could not be verified',1,true))
-    end)
 end)
 test('auction result colors and selected details remain visible beside market charts',function()
     commodity(1100,25,{{unitPrice=999,quantity=5,numOwnerItems=0},{unitPrice=1100,quantity=25,numOwnerItems=25}},function(row)
@@ -301,40 +322,39 @@ local function offer(id,price,quantity,own)
     return {auctionID=id,unitPrice=price,quantity=quantity,numOwnerItems=own and quantity or 0,
         containsOwnerItem=own,owners={own and 'player' or 'rival'},totalNumberOfOwners=1}
 end
-test('items ahead counts quantities in server order and excludes own and account stock',function()
+test('items ahead counts all cheaper and tied units and excludes own and account stock',function()
     local alt=offer(92,1200,8);alt.containsAccountItem=true;alt.owners={'alt'}
     commodity(1200,6,{offer(93,1000,10),offer(90,1200,7,true),alt,offer(89,1200,20),offer(11,1200,6,true),offer(94,1200,50)},function(row)
-        eq(row.itemsAhead,30);eq(row.aheadCheaper,10);eq(row.aheadTied,20);eq(M:ItemsAhead(row),30)
+        eq(row.itemsAhead,80);eq(row.aheadCheaper,10);eq(row.aheadTied,70);eq(M:ItemsAhead(row),80)
         A.OpenSuite('My Auctions');A.SelectItemRow(row);local f=A.suite
-        eq(f.headers[6]:GetText(),'Items ahead');eq(T.plain(f.rows[1].cells[6]:GetText()),'30')
-        check(T.plain(f.itemPane.summary:GetText()):find('Items ahead: 30',1,true))
+        eq(f.headers[6]:GetText(),'Items ahead');eq(T.plain(f.rows[1].cells[6]:GetText()),'~80')
+        check(T.plain(f.itemPane.summary:GetText()):find('Items ahead: ~80',1,true))
     end)
 end)
-test('a tied listing preceding every competitor is at the front regardless of auction IDs',function()
+test('all tied competitors count even when the AH returns the owned auction first',function()
     commodity(1200,6,{offer(11,1200,6,true),offer(999,1200,30)},function(row)
-        eq(row.check,'Tied lowest');eq(row.itemsAhead,0);eq(row.aheadCheaper,0);eq(row.aheadTied,0)
-        check(A.ItemsAheadText(row):find('|cff71d9a10',1,true))
+        eq(row.check,'Tied lowest');eq(row.itemsAhead,30);eq(row.aheadCheaper,0);eq(row.aheadTied,30)
+        eq(T.plain(A.ItemsAheadText(row)),'~30')
     end)
 end)
-test('several own auctions at one price have separate positions from a single search',function()
+test('several own auctions at one price share the rival count from a single search',function()
     reset();T.setupItem(10940,1,7,1)
     T.scan.listings(10940,{offer(11,1200,6,true),offer(93,1200,30),offer(12,1200,4,true)},true,true)
     withOwned({owned(11,10940,6,1200),owned(12,10940,4,1200)},function()
-        M:LoadOwned(true);finish();eq(M.owned[1].itemsAhead,0);eq(M.owned[2].itemsAhead,30)
+        M:LoadOwned(true);finish();eq(M.owned[1].itemsAhead,30);eq(M.owned[2].itemsAhead,30)
         local searches=0;for _,c in ipairs(T.calls())do if c.name=='search' then searches=searches+1 end end;eq(searches,1)
-        A.OpenSuite('My Auctions');A.suite.headerButtons[6].scripts.OnClick();eq(A.suite.data[1].auctionID,11)
-        A.suite.headerButtons[6].scripts.OnClick();eq(A.suite.data[1].auctionID,12)
     end);noTrade()
 end)
-test('combined missing and inconsistent auction identities cannot imply a front position',function()
+test('mixed anonymous duplicate and reordered listings use price level quantities',function()
     local mixed=offer(11,1200,20,true);mixed.numOwnerItems=6
     local multi=offer(90,1200,20);multi.totalNumberOfOwners=3
     local missing=offer(nil,1200,20)
     local invalid=offer(90,1200,20);invalid.numOwnerItems=21
-    for _,rows in ipairs({{mixed},{offer(11,1200,6,true),multi},{missing,offer(11,1200,6,true)},
-        {invalid,offer(11,1200,6,true)},{offer(12,1200,6,true)},{offer(11,1200,5,true)},
-        {offer(11,1200,6,true),offer(11,1200,6,true)},{offer(90,1300,20),offer(11,1200,6,true)}})do
-        commodity(1200,6,rows,function(row)eq(row.itemsAhead,nil);eq(T.plain(A.ItemsAheadText(row)),'Unknown')end)
+    for _,case in ipairs({{14,mixed},{20,offer(11,1200,6,true),multi},{20,missing,offer(11,1200,6,true)},
+        {20,invalid,offer(11,1200,6,true)},{0,offer(12,1200,6,true)},{0,offer(11,1200,5,true)},
+        {0,offer(11,1200,6,true),offer(11,1200,6,true)},{0,offer(90,1300,20),offer(11,1200,6,true)}})do
+        local expected=table.remove(case,1)
+        commodity(1200,6,case,function(row)eq(row.itemsAhead,expected);eq(T.plain(A.ItemsAheadText(row)),'~'..expected)end)
     end
 end)
 test('combined cheaper stock contributes known quantities without claiming same-price ordering',function()
@@ -342,6 +362,37 @@ test('combined cheaper stock contributes known quantities without claiming same-
     commodity(1200,6,{lower,offer(11,1200,6,true)},function(row)
         eq(row.itemsAhead,20);eq(row.aheadCheaper,20);eq(row.aheadTied,0)
     end)
+end)
+test('first check of grouped item auctions subtracts every active own unit across price levels',function()
+    reset();T.setupItem(101,2,4,10)
+    local function bucket(price,qty)
+        return {buyoutAmount=price,quantity=qty,totalNumberOfOwners=3,containsOwnerItem=true}
+    end
+    T.scan.listings(101,{bucket(900,7),bucket(1000,12),bucket(1500,90)},false,true)
+    withOwned({owned(11,101,1,900),owned(12,101,1,1000),owned(13,101,1,1000),owned(14,101,1,1000,1)},function()
+        M:LoadOwned(false);finish()
+        local row=M.owned[2];eq(T.plain(A.ItemsAheadText(row)),'Check first')
+        M:CheckUndercuts({row});finish()
+        eq(row.check,'Undercut');eq(row.competitor,900);eq(row.aheadCheaper,6);eq(row.aheadTied,10)
+        eq(row.itemsAhead,16);eq(queriesFor(101),1)
+    end);noTrade()
+end)
+test('anonymous commodity levels give an estimate without promoting inferred unit prices to verified ties',function()
+    commodity(7200,6,{{unitPrice=1200,quantity=26},{unitPrice=1400,quantity=9}},function(row)
+        eq(row.check,'Price unclear');eq(row.price,nil);eq(row.itemsAhead,20);eq(row.aheadTied,20)
+        check(not A.PrepareCancelTied(true))
+    end)
+end)
+test('a recorded posting price resolves a later first check of anonymous commodity levels',function()
+    reset();T.setupItem(10940,1,7,1)
+    local key=T.key(10940)
+    table.insert(A.FeatureState().posts,{auctionID=11,key=key,price=1200,at=time(),status='Active',remaining=6})
+    T.scan.listings(10940,{{unitPrice=1200,quantity=25},{unitPrice=1000,quantity=6}},true,true)
+    withOwned({owned(11,10940,6,7200)},function()
+        M:LoadOwned(true);finish()
+        local row=M.owned[1];eq(row.check,'Undercut');eq(row.price,1200);eq(row.aheadCheaper,6);eq(row.aheadTied,19)
+        eq(row.itemsAhead,25)
+    end);noTrade()
 end)
 test('items ahead waits for complete search pagination and preserves requested server sorts',function()
     reset();T.setupItem(10940,1,7,1)
@@ -367,12 +418,14 @@ test('item searches request buyout order without changing ordinary shopping quer
     end)end)
     AH.SendSearchQuery=send;check(ok,why);noTrade()
 end)
-test('old failed stopped and changed auctions cannot retain usable queue positions',function()
+test('old estimates remain visible and a failed stopped or changed check has a distinct status',function()
     commodity(1200,6,{offer(90,1200,20),offer(11,1200,6,true)},function(row,native)
-        eq(M:ItemsAhead(row),20);T.advance(121);eq(M:ItemsAhead(row),nil);eq(T.plain(A.ItemsAheadText(row)),'Unknown')
+        eq(M:ItemsAhead(row),20);T.advance(121);eq(M:ItemsAhead(row),20);eq(T.plain(A.ItemsAheadText(row)),'~20')
+        check(A.ItemsAheadText(row):find(A.ValueText('~20','muted',true),1,true))
         M:CheckUndercuts();eq(row.itemsAhead,nil);M:Stop();eq(row.itemsAhead,nil)
         M:CheckUndercuts();native.quantity=5;finish();eq(row.check,'Auction changed');eq(row.itemsAhead,nil)
         native.quantity=6;M:CheckUndercuts();T.tick();T.tick(46);eq(row.check,'Query failed');eq(row.itemsAhead,nil)
+        eq(T.plain(A.ItemsAheadText(row)),'Recheck')
     end)
 end)
 test('items ahead column resizes with rows and does not leak into other tables',function()
@@ -407,7 +460,7 @@ test('undercut checks prefer the active remainder over sold portions with the sa
             M:LoadOwned(true);finish()
             local result=M.owned[first and 2 or 1];local sale=M.owned[first and 1 or 2]
             eq(result.check,'Undercut');eq(result.price,1200);eq(result.itemsAhead,10)
-            eq(sale.check,'Sold');eq(sale.itemsAhead,nil);eq(A.QueueUndercuts(),1)
+            eq(sale.check,'Sold');eq(sale.itemsAhead,nil)
             local searches=0;for _,c in ipairs(T.calls())do if c.name=='search' then searches=searches+1 end end;eq(searches,1)
         end);noTrade()
     end

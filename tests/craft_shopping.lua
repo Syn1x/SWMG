@@ -48,6 +48,23 @@ local function calls(name)local n=0;for _,c in ipairs(T.calls())do if c.name==na
 local function noPurchases()eq(calls('confirmPurchase'),0);eq(calls('buyItem'),0)end
 local function approveOrder()click(A.suite.craftMaterials.buy.scripts.OnClick)end
 local function buyNext()click(A.suite.craftMaterials.buy.scripts.OnClick)end
+test('grouped individual materials quote a full batch and buy only the freshly confirmed number of lots',function()
+    local r=reset();r.reagents={{id=201,quantity=2}}
+    F.info(201,{quality=1,isCommodity=false,isEquipment=false})
+    local function scroll(id,price,n)
+        return {auctionID=id,buyoutAmount=price,quantity=n,itemLink='item:201',totalNumberOfOwners=1}
+    end
+    F.listings(201,{scroll(61,100,2),scroll(62,150,4),scroll(63,5000,20)},false,true)
+    local plan=checkPrices(r,3);local e=plan.entries[1]
+    eq(e.cost,800);eq(plan.crafts,3);noPurchases()
+    approveOrder();eq(M.pending.total,100);eq(M.pending.row.auctionID,61)
+    T.event('AUCTION_HOUSE_PURCHASE_COMPLETED',61)
+    F.listings(201,{scroll(61,100,2),scroll(64,100,1),scroll(62,150,4)},false,true)
+    settle();eq(plan.spent,100);eq(plan.prepared.row.auctionID,64);eq(calls('buyItem'),1)
+    buyNext();eq(M.pending.row.auctionID,64);eq(M.pending.total,100)
+    F.listings(201,{scroll(63,5000,20)},false,true);T.event('AUCTION_HOUSE_PURCHASE_COMPLETED',64);settle()
+    eq(plan.spent,200);check(not plan.prepared);eq(calls('buyItem'),2)
+end)
 local function confirmCommodity()
     local p=M.pending;check(p and p.state=='quote');local q=p.craftOrder.entry.quote
     T.event('COMMODITY_PRICE_UPDATED',q.highest,q.cost);eq(p.state,'waiting');check(not A.suite.review:IsShown());check(not A.suite.reviewShade:IsShown())
@@ -155,12 +172,12 @@ test('material panel reuses local previews and keeps full price history accessib
 end)
 
 
-test('material scroll supports more than six ingredients and output targets drive the crafting queue',function()
+test('material scroll supports more than six ingredients and rounds output targets to whole crafts',function()
     local r=reset();r.reagents={};for i=201,208 do T.setupItem(i,1,7,1);r.reagents[#r.reagents+1]={id=i,quantity=1}end
     r.minimumOutput=4;r.output=5;A.Profession:Changed();A.suite.craftCount:SetText('10');A.RefreshSuite()
     local v=A.suite.craftMaterials;eq(v.plan.crafts,3);eq(#v.plan.entries,8)
     v.scripts.OnMouseWheel(v,-20);eq(v.offset,2);eq(v.rows[6].data.key.itemID,208)
-    A.suite.craftQueueAdd.scripts.OnClick();eq(A.Profession:State().craftQueue[1].count,3);noPurchases()
+    check(not A.suite.craftQueueAdd);noPurchases()
 end)
 
 
@@ -289,13 +306,52 @@ test('whole-stack crafting buys the checked lot directly and preserves extras an
     local r=reset();r.reagents={{id=201,quantity=1}};A.Profession:Changed();T.setupItem(201,1,4,1)
     local lots={{auctionID=21,buyoutAmount=200,quantity=2,itemLink='item:201'},
         {auctionID=22,buyoutAmount=400,quantity=3,itemLink='item:201'}}
-    F.listings(201,lots,false,true);local plan=checkPrices(r,3);eq(plan.entries[1].quote.extra,2)
+    F.listings(201,lots,false,true);local plan=checkPrices(r,4);eq(plan.entries[1].quote.extra,1)
     approveOrder();eq(M.pending.total,200);eq(calls('buyItem'),1)
     T.event('AUCTION_HOUSE_PURCHASE_COMPLETED',22);eq(plan.spent,0);check(M.pending)
     T.event('AUCTION_HOUSE_PURCHASE_COMPLETED',21);eq(plan.spent,200)
     F.listings(201,{lots[2]},false,true);settle();eq(calls('buyItem'),1);buyNext()
     eq(M.pending.total,400);T.event('AUCTION_HOUSE_PURCHASE_COMPLETED',22);eq(plan.spent,600)
     eq(plan.entries[1].incoming,5);check(not plan.auto);check(not A.suite.review:IsShown())
+end)
+
+test('buying two materials selects the cheaper total even when a bulk stack has a lower unit price',function()
+    local r=reset();r.reagents={{id=201,quantity=1}};T.setupItem(201,1,4,1)
+    F.listings(201,{{auctionID=21,buyoutAmount=100,quantity=100,itemLink='item:201'},
+        {auctionID=22,buyoutAmount=4,quantity=2,itemLink='item:201'}},false,true)
+    local p=checkPrices(r,2);eq(p.entries[1].cost,4);eq(p.entries[1].quote.extra,0)
+    approveOrder();eq(M.pending.row.auctionID,22);eq(M.pending.total,4)
+    T.event('AUCTION_HOUSE_PURCHASE_COMPLETED',22);eq(p.spent,4);eq(p.entries[1].incoming,2)
+end)
+
+test('large mixed-stack checks keep comparing across frames and can be stopped without buying',function()
+    local r=reset();r.reagents={{id=201,quantity=1}};T.setupItem(201,1,4,1)
+    local lots={}
+    for i=1,80 do
+        local n=i<=40 and 3 or 7
+        lots[i]={auctionID=200+i,quantity=n,buyoutAmount=n*(i<=40 and 1 or 2),itemLink='item:201'}
+    end
+    F.listings(201,lots,false,true);A.SetCraftMaterialLimit(r,201,'2s');A.suite.craftCount:SetText('119')
+    local function start()
+        check(A.CheckCraftMaterials(r,119))
+        for _=1,100 do
+            T.tick(.1);local j=M.job
+            if j and j.waiting then T.event('ITEM_SEARCH_RESULTS_UPDATED',j.key) end
+            if M.materialPricing then return end
+        end
+        error('Large mixed stack search did not yield: '..tostring(M.status))
+    end
+    start();check(M:Busy());M:Stop('Stop');check(not M.materialPricing and not M:Busy());noPurchases()
+    start();local slices=0
+    for _=1,500 do
+        T.tick(.1);local j=M.job
+        if j and j.waiting then T.event('ITEM_SEARCH_RESULTS_UPDATED',j.key) end
+        if M.materialPricing then slices=slices+1;A.ResumeMaterialPricing() end
+        if A.craftMaterialOrder.prepared then break end
+    end
+    check(slices>1);local plan=A.craftMaterialOrder;check(plan.prepared)
+    eq(plan.entries[1].cost,120);eq(plan.entries[1].quote.quantity,120);noPurchases()
+    M:Stop('Stop')
 end)
 
 test('changed whole auctions and vanished listings are rejected on the direct crafting click',function()

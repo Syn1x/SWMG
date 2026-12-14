@@ -78,7 +78,9 @@ Source SHA256: 16356e1e13d385207413e0f098e0c6eda85779cf5690b96f8399887f35586004
 Reputation values were converted from client hundredths to base points.
 All 150 writs' required character levels were individually checked against
 the public item tooltip at https://nether.wowhead.com/forever/tooltip/item/ID.
-The daily quest model was cross-checked against:
+The December 8 hotfix supersedes the snapshot's base reputation, Expert and
+Artisan level requirements, and daily availability. Coin amounts are maxima.
+https://worldofwarcraft.blizzard.com/en-us/news/24315281/wow-forever-hotfixes-december-8-2026
 https://www.wowhead.com/forever/guide/professions/craftsmans-writs-overview-recipes-rewards
 
 Only factual fields are bundled. No website implementation, guide prose,
@@ -125,3 +127,25 @@ Source snapshot SHA256: a96c9ca115fd406f71b09ecd019a9668f73973b24a12c1c6bf92a8ce
 Modified for SWMG on 2026-11-18: isolated from global LibStub, disabled the
 command-line entry point, and exported into the addon namespace. Compression
 algorithms are unmodified. No TSM or other installed addon is required.
+
+
+FARM MINIMAP REFERENCE COORDINATES
+
+FarmPinData.lua contains a factual extract of map IDs, creature and chest IDs,
+names, and outdoor coordinates from the QuestieDB Forever 1.1.6 baked data.
+Source project: https://github.com/Questie/QuestieDB (Questie and contributors).
+Source build commit: 4377c981ac368d1593ec92788218e0a689a6a02b.
+Five supplemental Solid Chest coordinates for Riverglades are rounded zone
+coordinates reported to Forever Scout by its contributors, as shown at
+https://guide.wow4ever.se/en/objects/4149 and https://guide.wow4ever.se/en/objects/2857.
+The source distribution includes its project attribution and terms in LICENSE.md.
+SWMG selects outdoor maps, filters chest and creature records, rounds positions
+and groups coordinates per zone using tools/bundle-farm-pins.py. The game uses
+the bundled catalogue directly. Minimap rendering and local observations are SWMG code.
+
+BUNDLED UI FONT
+
+Barlow Semi Condensed SemiBold
+Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
+SIL Open Font License, Version 1.1. See Fonts/OFL.txt.
+Unmodified font from https://github.com/google/fonts/tree/main/ofl/barlowsemicondensed

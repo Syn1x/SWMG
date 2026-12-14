@@ -96,7 +96,9 @@ test('vendor live listings check only the selected item and exclude own or losin
     A.OpenVendorBargain(selected);T.tick();T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(101))
     eq(A.suite.tab,'Shopping');eq(#M.rows,1);eq(M.rows[1].auctionID,1);check(M.rows[1].vendorBargain)
     eq(count('search'),n+1);check(not M.pending);eq(count('buyItem'),0);eq(count('startPurchase'),0)
-    A.SelectItemRow(M.rows[1]);check(A.suite.itemPane.summary:GetText():find('Profit / stack',1,true))
+    A.SelectItemRow(M.rows[1]);local card=A.suite.itemPane.shoppingCard
+    check(card:IsShown());eq(card.outcome.title:GetText(),'Profit / stack');eq(card.outcome.value:GetText(),A.Money(10))
+    eq(card.stock.value:GetText(),'3')
 end)
 
 test('vendor item purchases preserve fractional stack profit and require explicit confirmation',function()

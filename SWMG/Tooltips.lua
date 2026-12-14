@@ -49,15 +49,21 @@ local stackReaders = {
         return GetAuctionItemLink(view, index), select(3, GetAuctionItemInfo(view, index))
     end,
 }
-local function stackQuantity(key, getter, args)
-    if type(getter) ~= "string" or type(args) ~= "table" or not stackReaders[getter] then return end
+local function tooltipSource(getter, args)
+    if type(getter) ~= "string" or type(args) ~= "table" then return end
+    if getter=="GetHyperlink" or getter=="GetItemByID" then
+        if not issecretvalue or not issecretvalue(args[1]) then return args[1] end
+        return
+    end
+    if not stackReaders[getter] then return end
     local ok, link, count = pcall(stackReaders[getter], unpack(args))
     if not ok or (issecretvalue and issecretvalue(link)) or type(link) ~= "string" then return end
-    local sourceKey = A.KeyForLink(link, true)
-    if sourceKey and A.Key(sourceKey) == A.Key(key) then return A.TooltipQuantity(count) end
+    return link,A.TooltipQuantity(count)
 end
 function A.AppendValueTooltip(tooltip, row)
     if not A.db or not A.Option("tooltips") or not tooltip or not row or not row.key then return end
+    -- A nested result preview belongs to the same pattern tooltip.
+    if tooltip.faRecipeOutput==row.key.itemID and tooltip.faValueSignature then return end
     local signature = A.Key(row.key)
     local repeated = tooltip.faValueSignature == signature
     local quantity = A.TooltipQuantity(row.quantity)
@@ -67,7 +73,8 @@ function A.AppendValueTooltip(tooltip, row)
     row.item = row.item or A.ReadItem(row.link, row.key.itemID)
     -- AH history is already keyed independently of client item metadata.
     -- DE details can arrive later; cold metadata must not hide saved prices.
-    if not row.item then
+    local output=A.Profession:RecipeItemOutput(row.key.itemID)
+    if not row.item and not output then
         local history=A.LastAuctionPrice(row.key)
         if not history.unit and not history.starting then return end
     end
@@ -76,6 +83,7 @@ function A.AppendValueTooltip(tooltip, row)
     if repeated and not metadataArrived and not addStack then return end
     if not repeated then
         tooltip.faValueSignature, tooltip.faValueQuantity = signature, nil
+        tooltip.faRecipeOutput=output
         tooltip.faProfessionAdded = nil
         tooltip:AddLine(" ")
         tooltip:AddLine("Shadow Wizard Money Gang", .30, .85, 1)
@@ -105,13 +113,27 @@ function A.InstallTooltips()
         local ok, link = pcall(function() local _, itemLink = tooltip:GetItem(); return itemLink end)
         if not ok then link = nil end
         if issecretvalue and issecretvalue(link) then link = nil end
-        local id = A.ItemID(link)
-        if not id and data and (not issecretvalue or not issecretvalue(data.id)) then id = data.id end
+        local source,count=tooltipSource(getter,args)
+        local sourceID=A.ItemID(source)
+        local dataID
+        if data and (not issecretvalue or not issecretvalue(data.id)) then dataID=data.id end
+        local id=A.ItemID(link) or dataID
+        -- GetItem may refer to the crafted preview. Only override it when
+        -- the originating recipe explicitly maps to that exact product.
+        if sourceID and (not id or A.Profession:RecipeItemOutput(sourceID)==id) then
+            id,link=sourceID,type(source)=="string" and source or nil
+        elseif dataID and A.Profession:RecipeItemOutput(dataID)==id then
+            id,link=dataID,nil
+        end
         if type(id) == "number" then
             local key, ambiguous = A.KeyForLink(link or id, true)
             if key then
+                if count then
+                    local sourceKey=A.KeyForLink(source,true)
+                    if not sourceKey or A.Key(sourceKey)~=A.Key(key) then count=nil end
+                end
                 A.AppendValueTooltip(tooltip, {key = key, link = link, ambiguous = ambiguous,
-                    quantity = stackQuantity(key, getter, args)})
+                    quantity = count})
             end
         end
         tooltip.faValueBusy = nil
@@ -123,7 +145,7 @@ function A.InstallTooltips()
         local tooltip = _G[name]
         if tooltip and tooltip.HookScript then
             pcall(tooltip.HookScript, tooltip, "OnTooltipCleared", function(self)
-                self.faValueSignature, self.faValueQuantity = nil, nil
+                self.faValueSignature, self.faValueQuantity, self.faRecipeOutput = nil, nil, nil
                 self.faProfessionAdded = nil
             end)
             if not modern then

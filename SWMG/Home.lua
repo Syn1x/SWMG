@@ -1,7 +1,7 @@
 local _, A = ...
 local function signature()
     local s=A.db.settings
-    return table.concat({A.AnalyticsRevision(),A.ledgerRevision or 0,A.Profession.revision or 0,A.itemDataRevision or 0,
+    return table.concat({A.AnalyticsRevision(),tostring(A.Option("craftSafePrices")),A.ledgerRevision or 0,A.Profession.revision or 0,A.itemDataRevision or 0,
         A.qualityRevision or 0,s.cut,s.haircut,s.minProfit,s.minROI,s.maxBuyout,A.FeatureState().filters.craftMinimum or 0},":")
 end
 local function top(rows, row)
@@ -11,11 +11,15 @@ end
 function A.HomeData()
     A.CurrentPricesPending()
     local state, sig = A.FeatureState(), signature()
-    if A.homeCache and A.homeCache.state==state and A.homeCache.signature==sig then return A.homeCache end
-    if not A.homeJob or A.homeJob.state~=state or A.homeJob.signature~=sig then
-        local now=time();local d=date("*t",now)
+    local now=time()
+    local day=date("%Y-%m-%d",now)
+    if A.homeCache and A.homeCache.state==state and A.homeCache.signature==sig and A.homeCache.day==day then return A.homeCache end
+    if not A.homeJob or A.homeJob.state~=state or A.homeJob.signature~=sig or A.homeJob.model.day~=day then
+        local d=date("*t",now)
         local midnight=now-(d.hour*3600+d.min*60+d.sec)
         local model={state=state,signature=sig,today=0,todayValued=0,valued=0,netSales=0,unknown=0,sales=0,crafts=0,learned=0,restock=0,opportunities={},buckets={},from=midnight-6*86400}
+        model.day=day
+        if A.MageTrades.IsMage() then model.mageTrend=A.MageTrades.NewTrend(now) end
         -- Local calendar midnights handle 23/25-hour days. Older clients can
         -- fall back to timestamp arithmetic if time(table) is unavailable.
         for i=7,1,-1 do
@@ -35,14 +39,16 @@ end
 function A.HomeWork(budget)
     local job=A.homeJob;if not job then return end
     if A.FeatureState()~=job.state or signature()~=job.signature then A.homeJob=nil;return end
-    if A.CurrentPricesPending() or A.loadJob then return end
+    local pricesPending=A.CurrentPricesPending() or A.loadJob
     local m=job.model
+    if pricesPending and (not m.mageTrend or job.phase=="recipes") then return end
     while budget() do
         A.backgroundWorked=true
         if job.phase=="ledger" then
             local e=job.state.ledger[job.index]
             if e then
                 job.index=job.index+1
+                if m.mageTrend and e.mageService then A.MageTrades.AddToTrend(m.mageTrend,e) end
                 if e.at>=m.from and e.at<=time() then
                     local index=7;while index>1 and e.at<m.buckets[index].at do index=index-1 end
                     local b=m.buckets[index]
@@ -55,7 +61,15 @@ function A.HomeWork(budget)
                     if b==m.buckets[7] and e.kind=="Sale" then m.sales=m.sales+1 end
                     if e.kind=="Sale" then m.netSales=m.netSales+(e.proceeds or 0) end
                 end
-            else m.today,m.unknown,m.todayValued=m.buckets[7].profit,m.buckets[7].unknown,m.buckets[7].valued;job.phase="recipes" end
+            else
+                m.today,m.unknown,m.todayValued=m.buckets[7].profit,m.buckets[7].unknown,m.buckets[7].valued
+                job.phase=m.mageTrend and "mage" or "recipes"
+            end
+        elseif job.phase=="mage" then
+            if not A.MageTrades.FinishTrend(m.mageTrend,budget) then return end
+            job.phase="recipes"
+            A.uiRevision=(A.uiRevision or 0)+1
+            if pricesPending then return end
         elseif job.phase=="recipes" then
             local id,r=next(job.state.recipes,job.cursor);job.cursor=id
             if not id then job.phase="done"
@@ -67,7 +81,7 @@ function A.HomeWork(budget)
                     top(m.opportunities,{name=row.name,key=row.key,link=row.link,cost=row.cost,profit=row.profit,kind="Crafting",row=row})
                     local rule=job.state.craftRestock and job.state.craftRestock[tostring(r.id)]
                     if rule and row.profit/row.quantity>=rule.minimum and not row.stale and not row.incomplete then
-                        local stock=A.Profession:Stock(r.key,A.Option("includeAlts"),true)
+                        local stock=A.Profession:Stock(r.key,A.Option("includeAlts"))
                         if stock.total<rule.target then m.restock=m.restock+1 end
                     end
                 end

@@ -32,18 +32,12 @@ local function viewKey(query)
 end
 local function revision(query)
     return table.concat({M.scope or "",tostring(A.Crates),A.PriceRevision(),
-        A.inventoryRevision or 0,A.craftMaterialRevision or 0,A.qualityRevision or 0,math.floor(time()/60),P.Call(UnitLevel,"player") or 0,viewKey(query)},"/")
-end
-local function part(id,name,quantity,job)
-    local q=A.MarketEstimate(A.BasicKey(id));local have=job.owned and (job.stock[id] or 0) or 0
-    local need=math.max(0,quantity-have);local cost=need==0 and 0 or nil
-    if need>0 and not q.ambiguous and q.price and A.QualityPrice(q.key,q.at,q.complete) and (q.quantity==nil or q.quantity>=need) then cost=math.ceil(q.price*need)end
-    return {id=id,name=name,quantity=quantity,have=math.min(quantity,have),need=need,cost=cost,key=q.key or A.BasicKey(id),at=q.at}
+        A.inventoryRevision or 0,A.craftMaterialRevision or 0,A.qualityRevision or 0,P.Call(UnitLevel,"player") or 0,viewKey(query)},"/")
 end
 function P:CrateQuote(c,job)
     local row={crate=c,writ=c,name=c.name,key=A.BasicKey(c.id),quality=c.quality,rep=c.favor,eligible=job.level and job.level>=c.minLevel or false,fills={}}
-    row.cratePart=part(c.id,"Waylaid Crate: "..c.name,1,job)
-    for _,f in ipairs(c.fills)do row.fills[#row.fills+1]=part(f.id,f.name,f.quantity,job)end
+    row.cratePart=self:TurnInItemCost(c.id,"Waylaid Crate: "..c.name,1,job)
+    for _,f in ipairs(c.fills)do row.fills[#row.fills+1]=self:TurnInItemCost(f.id,f.name,f.quantity,job)end
     table.sort(row.fills,function(a,b)if a.cost~=b.cost then return (a.cost or math.huge)<(b.cost or math.huge)end;return a.id<b.id end)
     row.fill=row.fills[1];row.fillCost=row.fill and row.fill.cost;row.crateCost=row.cratePart.cost
     row.total=row.crateCost and row.fillCost and row.crateCost+row.fillCost
@@ -62,7 +56,7 @@ end
 function P:CrateRows(query)
     query=(query or ""):lower():match("^%s*(.-)%s*$")
     local rev=revision(query);local cache=self.crateCache
-    if cache and cache.state==self:State() and cache.revision==rev then return cache.rows,cache.summary,false end
+    if cache and cache.state==self:State() and cache.revision==rev and (not cache.refreshAt or time()<cache.refreshAt) then return cache.rows,cache.summary,false end
     if not self.crateJob or self.crateJob.revision~=rev then
         local o=self:CrateSettings();local stock={};local inv=A.db.inventory and A.db.inventory[M.scope]
         local bags=inv and inv.bags
@@ -73,8 +67,10 @@ function P:CrateRows(query)
                 local id=tonumber(k:match("^(%d+):"));if id then stock[id]=math.max(0,(stock[id] or 0)-n)end
             end end
         end
-        self.crateJob={revision=rev,viewKey=viewKey(query),query=query,sort=o.sort,owned=o.owned,stock=stock,tier=o.tier,forged=self:ForgedCrateMode(),
-            level=P.Call(UnitLevel,"player"),state=self:State(),scope=M.scope,index=1,rows={},summary={missing=0,priced=0,unknownReward=0}}
+        self.crateJob={refreshAt=o.owned and bags and bags.at and bags.at>=time()-A.HISTORY_SECONDS and bags.at+A.HISTORY_SECONDS+1 or nil,
+            revision=rev,viewKey=viewKey(query),query=query,sort=o.sort,owned=o.owned,stock=stock,tier=o.tier,forged=self:ForgedCrateMode(),
+            level=P.Call(UnitLevel,"player"),state=self:State(),scope=M.scope,index=1,rows={},materialSeen={},
+            summary={refreshMaterials={},missing=0,priced=0,unknownReward=0}}
     end
     local usable=cache and cache.state==self:State() and cache.viewKey==viewKey(query)
     return usable and cache.rows or {},usable and cache.summary or self.crateJob.summary,true
@@ -82,7 +78,7 @@ end
 function A.CrateWork(budget)
     local job=P.crateJob;if not job or not A.CratesVisible()then return end
     if job.state~=P:State() or job.scope~=M.scope or job.revision~=revision(job.query)then P.crateJob=nil;return end
-    local market=A.SavedMarketIndex();if market and not market.ready or A.CurrentPricesPending()then return end
+    if A.CurrentPricesPending() then return end
     local slice=A.WorkBudget(8,1)
     while slice() and budget()do
         local c=A.Crates[job.index];job.index=job.index+1
@@ -104,21 +100,27 @@ function A.CrateWork(budget)
                 if job.forged and a.crateCost~=b.crateCost then return (a.crateCost or math.huge)<(b.crateCost or math.huge)end
                 return a.crate.id<b.crate.id
             end)
-            P.crateCache={state=job.state,scope=M.scope,revision=job.revision,viewKey=job.viewKey,rows=job.rows,summary=job.summary};P.crateJob=nil;return
+            P.crateCache={refreshAt=job.refreshAt,state=job.state,scope=M.scope,revision=job.revision,viewKey=job.viewKey,rows=job.rows,summary=job.summary};P.crateJob=nil;return
         end
         -- Favor is valued from every level-eligible, fully priced crate, independent
         -- of the display filters and bag credit. Owned Favor is not valued as free.
-        local base
+        local base,favorCandidate
         if job.forged then
-            base=P:CrateQuote(c,{level=job.level,owned=false,stock={}})
-            if base.eligible and c.favor and base.perRep and (not job.favorSource or base.perRep<job.favorSource.perFavor
+            base=A.WithPriceExpiry(job,P.CrateQuote,P,c,{level=job.level,owned=false,stock={}})
+            favorCandidate=base.eligible and c.favor
+            if favorCandidate and base.perRep and (not job.favorSource or base.perRep<job.favorSource.perFavor
                 or base.perRep==job.favorSource.perFavor and c.id<job.favorSource.crate.id)then
                 job.favorSource={crate=c,fill=base.fill,total=base.total,perFavor=base.perRep}
             end
         end
         local text=c.name:lower();if not job.forged then for _,f in ipairs(c.fills)do text=text.." "..f.name:lower()end end
-        if (not job.tier or c.tier==job.tier) and (job.query=="" or text:find(job.query,1,true) or tostring(c.id)==job.query)then
-            local row=base and not job.owned and base or P:CrateQuote(c,job);job.rows[#job.rows+1]=row
+        local visible=(not job.tier or c.tier==job.tier) and (job.query=="" or text:find(job.query,1,true) or tostring(c.id)==job.query)
+        if visible or favorCandidate then
+            P:AddRefreshItem(job,c.id)
+            if not job.forged or favorCandidate then P:AddRefreshMaterials(job,c.fills) end
+        end
+        if visible then
+            local row=base and not job.owned and base or A.WithPriceExpiry(job,P.CrateQuote,P,c,job);job.rows[#job.rows+1]=row
             local key=row.total~=nil and "priced" or "missing";job.summary[key]=job.summary[key]+1
             if not c.favor then job.summary.unknownReward=job.summary.unknownReward+1 end
         end
@@ -139,11 +141,15 @@ function A.ForgedCrateTier(result)
         local quantity=result.commodity and r.available or r.quantity
         local price=r.price
         if type(price)=="number" and price>0 and price<=1e12 and (r.available or 0)>0 and P.Whole(quantity,1,100000000)
-            and (result.commodity or not r.own and r.auctionID and not seen[r.auctionID] and P.Whole(r.total,1,1e14) and price==r.total/quantity)then
+            and (result.commodity or not r.own and r.auctionID and not seen[r.auctionID] and not A.PurchasedAuctionHidden(r)
+                and P.Whole(r.total,1,1e14) and price==r.total/quantity)then
             if not result.commodity then seen[r.auctionID]=true end
             if not tier.price or price<tier.price then tier.price=price;tier.quantity=0;tier.cost=0;tier.result.rows={} end
             if price==tier.price then
-                tier.quantity=tier.quantity+quantity;tier.cost=tier.cost+(result.commodity and price*quantity or r.total)
+                local supply=r.listedQuantity and A.ListingSupply(r) or quantity
+                tier.quantity=tier.quantity+supply
+                local cost=(result.commodity or r.listedQuantity) and price*supply or r.total
+                tier.cost=tier.cost+cost
                 tier.result.rows[#tier.result.rows+1]=r
             end
         end
@@ -215,7 +221,7 @@ function P:CrateDetail(row)
     if not row then return "Compare one crate plus one accepted filling bundle using saved prices.\nLowest cost per base Merchant's Favor appears first. Unknown rewards are not ranked as free.\n\nSelect a crate to check and buy its items."end
     local c=row.crate;local lines={self:WritPurchaseText(row),"",A.ValueText(c.favor and (c.favor.." base Merchant's Favor / set") or "Favor reward unknown","positive",c.favor~=nil),
         "Saved total / set: "..A.MoneyText(row.total,"cost"),"Cost / favor: "..A.MoneyText(row.perRep and math.ceil(row.perRep),"cost"),"","Per set, choose ONE filling bundle:"}
-    for _,f in ipairs(row.fills)do lines[#lines+1]=f.quantity.." x "..f.name.." - "..A.MoneyText(f.cost,"cost")end
+    for _,f in ipairs(row.fills)do lines[#lines+1]=f.quantity.." x "..f.name.." - "..(f.reason or A.MoneyText(f.cost,"cost"))end
     lines[#lines+1]="";lines[#lines+1]="Turn in: "..(UnitFactionGroup("player")=="Horde" and "Durotar Supply and Logistics, west of the Crossroads, The Barrens." or "Azeroth Commerce Authority, Three Corners, Redridge Mountains.")
     lines[#lines+1]="Requires level "..c.minLevel..". No profession required to fill."
     lines[#lines+1]="Base repeatable Favor; excludes the one-time Shipping Label and random Performance Bonus. Cost is before turn-in coin rewards."

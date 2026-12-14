@@ -35,10 +35,12 @@ test('Alchemy 225 discovers only profitable unlearned recipe items within skill 
     for id=11,18 do entries[#entries+1]=raw(id)end
     known(11);entries[3].req=226;entries[4].ri=nil;entries[5].req=nil;entries[6].side='H';entries[7].r={{201,20}};entries[8].r={{202,1}}
     A.BuiltinRecipes={Alchemy=entries,Tailoring={raw(19)}}
-    local v=view('Alchemy',225);eq(#v.data,1);eq(v.data[1].recipe.id,12);eq(v.data[1].profit,750);eq(v.data[1].learnItemID,3012)
+    local v=view('Alchemy',225);eq(#v.data,3)
+    v.craftOptions.scripts.OnClick();T.choose('Profitable only');finish()
+    eq(#v.data,1);eq(v.data[1].recipe.id,12);eq(v.data[1].profit,750);eq(v.data[1].learnItemID,3012)
     local reasons=v.craftStats.reasons
     for _,key in ipairs({'known','learnSkill','source','learnSkillUnknown','faction','profit','prices','profession'})do check((reasons[key] or 0)>0,key)end
-    eq(next(s.craftQueue),nil);eq(#T.calls(),0)
+    eq(s.craftQueue,nil);eq(#T.calls(),0)
 end)
 test('recipe discovery shows purchase cost and correct whole-craft payback without folding it into repeat profit',function()
     reset();A.BuiltinRecipes={Alchemy={raw(12)}};M:Remember(T.key(3012),'Recipe',5000,1)
@@ -62,7 +64,7 @@ test('learned canonical legacy spell IDs and client-known recipes are excluded w
     A.db.features[alt]={interface=16001,characterName='Alt',recipes={['12']={id=12,itemID=101,key=T.key(101),name='Alt potion',profession='Alchemy',ownerVerified=true,output=1,reagents={{id=201,quantity=2}}}}}
     IsPlayerSpell=function(id)return id==13 end
     local v=view('Alchemy',225);eq(#v.data,1);eq(v.data[1].recipe.id,12);check(v.data[1].craftAccess.alts.Alt);check(not v.data[1].craftAccess.currentRecipe)
-    A.SelectItemRow(v.data[1]);check(not v.craftQueueAdd:IsShown());eq(next(s.craftQueue),nil);eq(#T.calls(),0);IsPlayerSpell=nil
+    A.SelectItemRow(v.data[1]);check(not v.craftQueueAdd);eq(s.craftQueue,nil);eq(#T.calls(),0);IsPlayerSpell=nil
 end)
 test('profession skill is editable remembered per profession and Use my skill reads only that profession',function()
     reset();A.BuiltinRecipes={Alchemy={raw(11,200),raw(12,250)},Tailoring={raw(13,100)}}
@@ -91,12 +93,47 @@ test('learning view does not inherit restrictive ordinary craft limits and resto
     v.craftMode.scripts.OnClick();T.choose('All margins');finish();check(not A.RecipeDiscovery());eq(#v.data,0)
     check(not v.learnControls:IsShown());check(not v.itemPane.learnDetails:IsShown());check(v.craftMaterials:IsShown());check(v.craftImport:IsShown());check(not v.craftPriceAll:IsShown());eq(#T.calls(),0)
 end)
-test('recipe AH action searches the recipe item not its output and never submits a purchase',function()
-    reset();A.BuiltinRecipes={Alchemy={raw(12)}};local v=view('Alchemy',225);A.SelectItemRow(v.data[1])
-    T.scan.listings(3012,{{auctionID=99,quantity=1,buyoutAmount=5000,itemLink='item:3012'}},false,true)
-    v.learnControls.shop.scripts.OnClick();eq(v.tab,'Shopping');check(M.job and M.job.key.itemID==3012);check(not M.pending)
-    T.tick();T.event('ITEM_SEARCH_RESULTS_UPDATED',T.key(3012));eq(#M.rows,1);eq(M.view,'offers');eq(v.selected,nil)
+test('Check recipe on AH and Refresh list both use the saved level-56 Stoneshield scroll key',function()
+    reset();local recipe=raw(12);recipe.ri,recipe.rn=13490,'Recipe: Greater Stoneshield Potion'
+    T.setupItem(13490,2,9,56);A.BuiltinRecipes={Alchemy={recipe}}
+    local key=T.key(13490);key.itemLevel=56
+    T.archivePrice(20898,{key=key,checked=false,browsePrice=20898,quantity=52})
+    local v=view('Alchemy',225);A.SelectItemRow(v.data[1])
+    F.listings(13490,{T.itemOffer(99,21000,1)},false,true)
+    v.learnControls.shop.scripts.OnClick();eq(v.tab,'Shopping');eq(A.Key(M.job.key),A.Key(key));check(not M.pending)
+    T.tick();T.event('ITEM_SEARCH_RESULTS_UPDATED',key);eq(#M.rows,1);eq(M.view,'offers');eq(v.selected,nil)
+    eq(M.rows[1].auctionID,99);eq(calls('browse'),0);check(v.refreshList.enabled)
+    v.refreshList.scripts.OnClick();eq(A.Key(M.job.key),A.Key(key))
+    F.listings(13490,{T.itemOffer(101,20500,1)},false,true);T.tick();T.event('ITEM_SEARCH_RESULTS_UPDATED',key)
+    eq(M.rows[1].auctionID,101);eq(M.rows[1].price,20500);check(v.refreshList.enabled)
     eq(v.buyQty:GetText(),'1');eq(calls('buyItem'),0);eq(calls('startPurchase'),0);check(not M.pending)
+end)
+test('an uncatalogued recipe can refresh after a stopped or empty check and finds only its own live scroll',function()
+    reset();A.BuiltinRecipes={Alchemy={raw(12)}};local v=view('Alchemy',225);A.SelectItemRow(v.data[1])
+    local key=T.key(3012);key.itemLevel=56
+    F.item(3012).name='Recipe: Potion 12';v.learnControls.shop.scripts.OnClick()
+    eq(v.tab,'Shopping');eq(T.calls()[1].name,'browse');eq(T.calls()[1].args[1].searchString,'Recipe: Potion 12')
+    check(M:CanBackToShopping());M:Stop('Stopped by you');check(v.refreshList.enabled)
+    check(v.empty:GetText():find('Use Refresh list',1,true));check(A.RefreshCurrentList())
+    local other={itemKey=T.key(101),minPrice=20,totalQuantity=5}
+    F.browse({other},true);T.event('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
+    eq(#M.rows,0);check(not M.result.savedOnly);check(v.refreshList.enabled);eq(calls('search'),0)
+    check(A.RefreshCurrentList())
+    F.browse({other,{itemKey=key,minPrice=5000,totalQuantity=1}},true);T.event('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
+    eq(A.Key(M.job.key),A.Key(key));check(M:CanBackToShopping())
+    F.listings(3012,{T.itemOffer(99,5000,1)},false,true);T.tick();T.event('ITEM_SEARCH_RESULTS_UPDATED',key)
+    eq(M.rows[1].auctionID,99);eq(A.Key(M.result.key),A.Key(key));check(not M.result.findItemKey)
+    eq(calls('search'),1);eq(calls('buyItem'),0);eq(calls('startPurchase'),0);check(M:BackToShopping());eq(v.tab,'Crafting')
+end)
+test('ambiguous live recipe variants and leaving during discovery cannot open a different listing',function()
+    reset();A.BuiltinRecipes={Alchemy={raw(12)}};local v=view('Alchemy',225);A.SelectItemRow(v.data[1])
+    v.learnControls.shop.scripts.OnClick()
+    local a,b=T.key(3012),T.key(3012);a.itemLevel,b.itemLevel=20,21
+    F.browse({{itemKey=a,minPrice=100,totalQuantity=1},{itemKey=b,minPrice=200,totalQuantity=1}},true)
+    T.event('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED');check(v.empty:GetText():find('Multiple variants',1,true))
+    check(v.refreshList.enabled);check(A.RefreshCurrentList());A.OpenSuite('Selling')
+    F.browse({{itemKey=a,minPrice=100,totalQuantity=1}},true);T.event('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
+    eq(v.tab,'Selling');check(not M:Busy());eq(calls('search'),0);eq(calls('buyItem'),0)
 end)
 test('bound recipe items and closed AH cannot trigger recipe searches',function()
     reset();A.BuiltinRecipes={Alchemy={raw(12)}};local v=view('Alchemy',225);F.item(3012).bindType=1;A.SelectItemRow(v.data[1])
@@ -107,7 +144,7 @@ test('new learned recipes and price changes refresh discovery while settled tab 
     reset();A.BuiltinRecipes={Alchemy={raw(11),raw(12,225,102)}};local v=view('Alchemy',225);eq(v.data[1].recipe.id,12)
     local cache=A.craftCache;for _=1,20 do A.RefreshSuite()end;eq(A.craftCache,cache)
     known(12);refresh();eq(#v.data,1);eq(v.data[1].recipe.id,11)
-    M:Remember(T.key(101),'Potion',100,100);refresh();eq(#v.data,0);eq(#T.calls(),0)
+    M:Remember(T.key(101),'Potion',100,100);refresh();eq(#v.data,1);eq(v.data[1].profit,-105);eq(#T.calls(),0)
 end)
 test('discovery preferences and ownership stay character scoped',function()
     reset();A.BuiltinRecipes={Alchemy={raw(11,100),raw(12,225)}};local v=view('Alchemy',225);eq(#v.data,2)
@@ -163,15 +200,48 @@ test('Arcanite discovery prices both ingredients and applies the sale fee withou
     eq(#T.calls(),0)
 end)
 
-test('All skills retains learned faction source price and profit exclusions',function()
+test('All skills retains learned faction and source exclusions and supports the optional profit filter',function()
     reset();local entries={raw(11,300),raw(12,300),raw(13,300),raw(14,300),raw(15,300),raw(16,300),raw(17,300)}
     known(11);entries[2].side='H';entries[3].ri=nil;entries[4].req=nil;entries[5].r={{201,20}};entries[6].r={{202,1}}
     A.BuiltinRecipes={Alchemy=entries};local v=view('Alchemy',225);eq(#v.data,0)
-    check(P:SetDiscoveryAllSkills(true));finish();eq(#v.data,1);eq(v.data[1].recipe.id,17)
+    check(P:SetDiscoveryAllSkills(true));finish();eq(#v.data,3)
+    v.craftOptions.scripts.OnClick();T.choose('Profitable only');finish();eq(#v.data,1);eq(v.data[1].recipe.id,17)
     for _,key in ipairs({'known','faction','source','learnSkillUnknown','profit','prices'})do check(v.craftStats.reasons[key]>0,key)end
     eq(#T.calls(),0)
 end)
 
+test('both bundled Alchemy flasks remain discoverable at a loss or with missing prices, including their scroll details',function()
+    reset()
+    local recipes={}
+    for _,packed in ipairs(T.builtinRecipes.Alchemy) do
+        local r=P:DecodeDERecipe(packed)
+        if r.s==17635 or r.s==17637 then
+            recipes[#recipes+1]=packed
+            T.setupItem(r.i,1,7,60);T.setupItem(r.ri,1,9,1)
+            M:Remember(T.key(r.ri),r.rn,10500,1)
+            if r.s==17635 then M:Remember(T.key(r.i),r.n,100,1) end
+            for _,mat in ipairs(r.r) do
+                T.setupItem(mat[1],1,7,1);M:Remember(T.key(mat[1]),mat[3],100,25)
+            end
+        end
+    end
+    A.BuiltinRecipes={Alchemy=recipes}
+    local f=A.FeatureState().filters;f.craftFavoritesOnly=true;f.craftProfitOnly=true
+    local v=view('Alchemy',300);eq(#v.data,2)
+    local titans,supreme=v.data[1],v.data[2]
+    eq(titans.recipe.name,'Flask of the Titans');check(titans.profit<0);eq(titans.learnItemID,13519)
+    eq(supreme.recipe.name,'Flask of Supreme Power');eq(supreme.profit,nil);eq(supreme.learnItemID,13521)
+    A.SelectItemRow(supreme);eq(supreme.learnCost,10500);check(v.learnControls.shop.enabled)
+    check(T.plain(v.itemPane.summary:GetText()):find('Est. profit / craft: Unknown',1,true))
+    A.SelectItemRow(titans);check(v.itemPane.learnDetails:GetText():find('will not recover',1,true))
+    v.craftOptions.scripts.OnClick();T.choose('Profitable only');finish();eq(#v.data,0)
+    v.craftOptions.scripts.OnClick();T.choose('Show all margins');finish();eq(#v.data,2)
+    for _,query in ipairs({'Recipe: Flask of Supreme Power','13521'}) do
+        v.craftQuery:SetText(query);v.craftQuery.scripts.OnEnterPressed(v.craftQuery);finish()
+        eq(#v.data,1);eq(v.data[1].recipe.id,17637)
+    end
+    check(f.craftProfitOnly and f.craftFavoritesOnly);eq(#T.calls(),0)
+end)
 test('All skills can browse without a known rank but still requires a profession',function()
     reset();A.BuiltinRecipes={Alchemy={raw(11,275)}};local v=view('Alchemy');eq(#v.data,0)
     check(P:SetDiscoveryAllSkills(true));finish();eq(#v.data,1);check(v.data[1].learnAboveSkill)

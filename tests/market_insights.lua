@@ -97,7 +97,10 @@ end)
 test('market view stays in item details and crafting can return to ingredient buying without a query',function()
     reset();scan(100,0);T.setupItem(101,1,7,1);A.OpenSuite('Shopping')
     A.SelectItemRow({key=T.key(101),name='Sample',price=100});local pane=A.suite.itemPane
-    check(pane.insights:IsShown());check(pane.insights.range.faMenuAlignRight);check(not pane.plot:IsShown());finish();A.RefreshSuite();check(pane.insights.stock:GetText():find('100 units',1,true))
+    check(pane.shoppingCard:IsShown());check(pane.shoppingCard.range.faMenuAlignRight)
+    pane.marketToggle.scripts.OnClick();check(not pane.shoppingCard:IsShown());check(pane.insights:IsShown())
+    check(not pane.plot:IsShown());finish(nil,A.ViewChoice("marketDays",7));A.RefreshSuite();check(pane.insights.stock:GetText():find('100 units',1,true))
+    pane.marketToggle.scripts.OnClick();check(pane.shoppingCard:IsShown());check(not pane.insights:IsShown())
     local r={id=1,key=T.key(101),itemID=101,link='item:101',name='Sample',profession='Alchemy',ownerVerified=true,output=1,minimumOutput=1,reagents={{id=201,quantity=1}}}
     T.setupItem(201,1,7,1);M:Remember(T.key(201),'Ingredient',50,100);A.options.conservative=false
     A.FeatureState().recipes['1']=r;A.Profession:Changed();A.OpenSuite('Crafting')
@@ -119,12 +122,13 @@ test('hidden insight jobs do no work and selecting another item cancels stale re
 end)
 test('summary-only saved scans draw starting prices without inventing unit prices or normalizing by market stock',function()
     reset();scan(496,300,{price=8500,method='summary',checked=false});scan(3,0,{price=6979,method='summary',checked=false})
-    local r=finish();eq(r.priceBasis,'starting');eq(#r.pricePoints,2);eq(r.pricePoints[1].price,8500);eq(r.pricePoints[2].price,6979)
+    local r=finish();eq(r.priceBasis,'starting');eq(#r.pricePoints,1);eq(r.pricePoints[1].price,(8500+6979)/2);eq(r.lastAsk.price,6979)
     eq(r.lastPrice,nil);eq(r.samples,2);eq(r.latest.quantity,3);eq(#A.PriceHistory(T.key(101),nil,'unit'),0)
     local detached=A.suiteDetached
     T.setupItem(101,1,7,1);A.SetSuiteDetached(true);A.ahOpen=false;A.OpenSuite('Shopping')
     A.SelectItemRow({key=T.key(101),name='Elixir of Greater Defense',price=6979,starting=true});A.RefreshSuite()
-    local v=A.suite.itemPane.insights;eq(v.priceTitle:GetText(),'Saved starting prices');eq(v.price.empty:GetText(),'');check(v.price.dot:IsShown())
+    finish(nil,A.ViewChoice("marketDays",7));A.RefreshSuite()
+    local v=A.suite.itemPane.shoppingCard;eq(v.trendTitle:GetText(),'Starting ask change');eq(v.chart.empty:GetText(),'');check(v.chart.dot:IsShown())
     A.SaveViewChoice('historyBasis',nil);A.ShowPriceHistory({key=T.key(101),name='Elixir of Greater Defense'})
     eq(A.suite.itemView.basis,'starting');eq(#A.suite.itemView.points,2);eq(#T.calls(),0)
     A.ahOpen=true;check(A.SetSuiteDetached(detached==true))
@@ -133,13 +137,13 @@ test('price chart selects the newest observed basis and never joins starting ask
     reset();scan(5,300,{price=500});scan(20,100,{method='summary',checked=false,price=1200})
     local r=finish();eq(r.priceBasis,'starting');eq(#r.pricePoints,1);eq(r.pricePoints[1].price,1200);eq(r.lastPrice,500)
     M:Remember(T.key(101),'Checked stack',.5,20)
-    r=finish();eq(r.priceBasis,'unit');eq(#r.pricePoints,2);eq(r.pricePoints[1].price,500);eq(r.pricePoints[2].price,.5)
+    r=finish();eq(r.priceBasis,'unit');eq(#r.pricePoints,1);eq(r.pricePoints[1].price,250.25);eq(r.pricePoints[1].samples,2)
     eq(r.lastPrice,.5);eq(r.samples,2);eq(r.latest.quantity,20);eq(#T.calls(),0)
 end)
 test('list refresh prices invalidate the item chart immediately without adding full-market stock observations',function()
     reset();scan(50,100,{price=1000,method='summary',checked=false});local original=finish()
     M:Remember(T.key(101),'Refreshed item',800,30,false,{basis='starting',source='List refresh',commodity=false})
-    local r=finish();check(r~=original);eq(r.priceBasis,'starting');eq(r.pricePoints[#r.pricePoints].price,800)
+    local r=finish();check(r~=original);eq(r.priceBasis,'starting');eq(r.pricePoints[#r.pricePoints].price,900);eq(r.lastAsk.price,800)
     eq(r.samples,1);eq(r.latest.quantity,50);eq(finish(),r)
     T.advance(1);M:Remember(T.key(101),'Refreshed item',600,25,false,{basis='unit',source='List refresh',commodity=true})
     r=finish();eq(r.priceBasis,'unit');eq(#r.pricePoints,1);eq(r.lastPrice,600);eq(r.latest.quantity,50);eq(#T.calls(),0)
@@ -147,8 +151,8 @@ end)
 test('live-only saved prices plot offline while empty searches remain gaps instead of zero-price bargains',function()
     reset();M:Remember(T.key(101),'Item',200,10);T.advance(1);M:Remember(T.key(101),'Item',nil,0)
     T.advance(1);M:Remember(T.key(101),'Item',300,20)
-    local r=finish();eq(r.samples,0);eq(r.latest,nil);eq(r.priceBasis,'unit');eq(#r.pricePoints,3)
-    eq(r.pricePoints[2].price,nil);check(r.pricePoints[1].priceSegment~=r.pricePoints[3].priceSegment)
+    local r=finish();eq(r.samples,0);eq(r.latest,nil);eq(r.priceBasis,'unit');eq(#r.pricePoints,1)
+    eq(r.pricePoints[1].price,250);check(r.pricePoints[1].gap);eq(r.pricePoints[1].samples,2)
     eq(r.lastPrice,300);eq(#T.calls(),0)
 end)
 test('saved price chart respects variant range and incompatible realm histories',function()
@@ -166,7 +170,7 @@ test('large live price histories yield and cache bounded chart data without repe
     while A.HistoryPending()do A.HistoryWork(A.WorkBudget(500,100))end
     A.MarketInsights(T.key(101));A.MarketInsightsWork(A.WorkBudget(5,100),true)
     check(A.insightJob);check(A.insightJob.cursor<=6)
-    local r=finish();eq(r.priceBasis,'starting');eq(r.pricePoints[#r.pricePoints].price,2000);check(#r.pricePoints<=240)
+    local r=finish();eq(r.priceBasis,'starting');eq(#r.pricePoints,1);eq(r.pricePoints[1].price,1000.5);eq(r.pricePoints[1].samples,2000);eq(r.lastAsk.price,2000)
     eq(r.samples,0);eq(#M.history[A.Key(T.key(101))].points,2000);eq(finish(),r);check(not A.insightJob);eq(#T.calls(),0)
 end)
 reset()
@@ -181,5 +185,191 @@ test("price and stock charts share a single archive row read per observation", f
     local ok, result = pcall(finish)
     A.ArchiveRow = reader
     check(ok); eq(reads,2); eq(result.samples,2); eq(result.change,10); eq(result.lastPrice,200)
+end)
+
+test("selected item compares dated observations and reuses the provider result across repaints",function()
+    reset()
+    local row={key=T.key(101),name="Cloth"}
+    T.setupItem(101,1,7,12)
+    M:Remember(row.key,row.name,140,9)
+    T.advance(30)
+    local calls,age=0,10
+    BootyBayBrokerAPI={VERSION=1,GetItemPrice=function(ref)
+        eq(ref,101);calls=calls+1;return 160,"delivered",age
+    end}
+    local r=A.SelectedItemPrices(row)
+    eq(r.first,r.bbb);eq(r.second,r.swmg);eq(r.bbb.at,time()-10);eq(r.swmg.price,140)
+    eq(r.swmg.quantity,9);check(r.facts:find("Item level 12",1,true))
+    eq(A.SelectedItemPrices(row),r);eq(calls,1)
+    M:Remember(row.key,row.name,125,7)
+    r=A.SelectedItemPrices(row);eq(r.first,r.swmg);eq(r.first.price,125)
+    age=16;T.advance(16)
+    r=A.SelectedItemPrices(row);eq(r.first,r.swmg);eq(r.swmg.at,r.bbb.at)
+    age=nil;T.advance(16)
+    r=A.SelectedItemPrices(row);eq(r.first,r.swmg);eq(r.bbb.at,nil)
+    eq(#T.calls(),0);BootyBayBrokerAPI=nil
+end)
+
+test("selected item keeps a sold out observation and distinguishes unchecked stack prices from unit values",function()
+    reset()
+    local row={key=T.key(101),name="Gear"}
+    BootyBayBrokerAPI={VERSION=1,GetItemPrice=function()return 100,"scan",600 end}
+    M:Remember(row.key,row.name,1000,5,false,{basis="starting",source="List refresh",commodity=false})
+    local r=A.SelectedItemPrices(row)
+    check(r.swmg.catalogue);eq(r.first,r.bbb);eq(r.second.price,1000)
+    T.advance(2);M:Remember(row.key,row.name,nil,0)
+    r=A.SelectedItemPrices(row);eq(r.first,r.swmg);check(r.first.empty);eq(r.first.price,nil)
+    eq(r.second.price,100);eq(#T.calls(),0);BootyBayBrokerAPI=nil
+end)
+
+test("item information passes an exact suffix and tolerates missing or unavailable providers",function()
+    reset()
+    local variant=T.key(101);variant.itemSuffix=-13
+    local wrong="|cff00ff00|Hitem:101::::::7|h[Other variant]|h|r"
+    local right="|cff00ff00|Hitem:101::::::-13|h[This variant]|h|r"
+    local row={key=variant,link=wrong};local last,calls=nil,0
+    BootyBayBrokerAPI={VERSION=1,GetItemPrice=function(ref) last=ref;calls=calls+1;return 150,"scan",nil end}
+    local r=A.SelectedItemPrices(row);eq(last,"item:101::::::-13");eq(r.first.price,150)
+    row.link=right;r=A.SelectedItemPrices(row);eq(last,right)
+    local pet=T.key(101);pet.battlePetSpeciesID=44
+    eq(A.SelectedItemPrices({key=pet}).bbb,nil);eq(calls,2);eq(A.BrokerItemURL({key=pet}),nil)
+    M:Remember(variant,"This variant",75,5)
+    for _,getter in ipairs({function() error("Provider unavailable") end,function() return nil end,function() return 0,"scan",1 end})do
+        BootyBayBrokerAPI.GetItemPrice=getter;r=A.SelectedItemPrices(row)
+        eq(r.bbb,nil);eq(r.first.price,75)
+    end
+    BootyBayBrokerAPI=nil;r=A.SelectedItemPrices(row);eq(r.bbb,nil);eq(r.first.price,75);eq(#T.calls(),0)
+end)
+
+test("offline item details expose source history and a copyable report even without BBB prices",function()
+    reset()
+    local row={key=T.key(4306),name="Silk Cloth"}
+    local detached=A.suiteDetached
+    A.SetSuiteDetached(true);A.ahOpen=false;A.OpenSuite("Shopping")
+    M:Remember(row.key,row.name,189,20)
+    A.SelectItemRow(row);A.RefreshSuite()
+    local pane=A.suite.itemPane;local card=pane.shoppingCard
+    check(card:IsShown());eq(card.price:GetText(),A.Money(189));check(card.head:GetText():find("SWMG",1,true))
+    card.brokerLink.scripts.OnClick();check(card.urlField:GetText():find("/4306/silk-cloth",1,true))
+    pane.history.scripts.OnClick()
+    local v=A.suite.itemView
+    check(v:IsShown());check(v.caption:GetText():find("SWMG unit ask",1,true))
+    check(v.facts:GetText():find("Last seen stock 20",1,true));check(not v.brokerMarket:IsShown())
+    v.brokerLink.scripts.OnClick(v.brokerLink)
+    check(v.urlField:GetText():find("https://bootybaybroker.com/forever/item/4306/silk-cloth",1,true));check(v.urlField:IsShown())
+    local cmd
+    BootyBayBrokerAPI={VERSION=1,GetItemPrice=function()return nil end}
+    SlashCmdList.ACECONSOLE_BBB=function(input)cmd=input end;SLASH_ACECONSOLE_BBB1="/bbb"
+    A.RefreshItemPriceCaption(v);check(v.brokerMarket:IsShown());v.brokerMarket.scripts.OnClick(v.brokerMarket)
+    eq(cmd,"market Silk Cloth");eq(#T.calls(),0)
+    SlashCmdList.ACECONSOLE_BBB=nil;SLASH_ACECONSOLE_BBB1=nil;BootyBayBrokerAPI=nil
+    A.HideItemHistory();A.ahOpen=true;A.SetSuiteDetached(detached==true)
+end)
+
+test("full scan prices show up on the first Shopping item click before an offer is selected",function()
+    reset();T.setupItem(101,1,7,10)
+    local row={key=T.key(101),name="Test Vest"}
+    scan(8,120,{price=220});finish()
+    for _=1,500 do local index=A.SavedMarketIndex();if not index or index.ready then break end;A.BackgroundTick() end
+    BootyBayBrokerAPI={VERSION=1,GetItemPrice=function()return 290,"scan",900 end}
+    local r=A.SelectedItemPrices(row);eq(r.first,r.swmg);eq(r.first.price,220);eq(r.swmg.quantity,8)
+    A.OpenSuite("Shopping");M:OpenListings(row);A.RefreshSuite()
+    local pane=A.suite.itemPane
+    eq(A.suite.selected,nil);check(pane.shoppingCard:IsShown());eq(pane.shoppingCard.row.key.itemID,101)
+    local card=pane.shoppingCard
+    eq(card.price:GetText(),A.Money(220));eq(card.comparison.title:GetText(),"BBB value")
+    check(card.comparison.value:IsShown());eq(card.comparison.value:GetText(),A.Money(290))
+    eq(card.week.title:GetText(),"7-day median");eq(card.month.title:GetText(),"30-day median")
+    BootyBayBrokerAPI.GetItemPrice=function()return 320,"delivered",1 end
+    A.RefreshSuite();eq(card.price:GetText(),A.Money(320));eq(card.comparison.title:GetText(),"SWMG scan")
+    eq(card.comparison.value:GetText(),A.Money(220))
+    BootyBayBrokerAPI=nil;A.RefreshSuite();check(not card.comparison.title:IsShown());check(not card.comparison.value:IsShown())
+    pane.history.scripts.OnClick()
+    eq(A.suite.itemView.item.key.itemID,101)
+    BootyBayBrokerAPI=nil
+    A.HideItemHistory()
+end)
+test("Shopping price overview plots comparable changes and clears stale fields when the item changes",function()
+    reset();A.OpenSuite("Shopping");A.SaveViewChoice("marketDays",7)
+    local row={key=T.key(101),name="Cloth"}
+    scan(50,86400,{price=100});scan(40,300,{price=80});T.setupItem(101,1,7,10)
+    A.SelectItemRow(row);finish(row.key,7);A.RefreshSuite()
+    local pane=A.suite.itemPane;local card=pane.shoppingCard
+    check(card:IsShown());eq(T.plain(card.change:GetText()),"-20.0%");check(card.chart.dot:IsShown())
+    check(card.chart.low:GetText()~="" and card.chart.high:GetText()~="");check(card.chart.lines[1]:IsShown())
+    eq(card.afterFee.value:GetText(),A.Money(76));eq(card.stock.title:GetText(),"Listed units");eq(card.stock.value:GetText(),"40")
+    eq(card.salesPerDay.value:GetText(),"0");eq(card.week.value:GetText(),A.Money(A.PriceStats(row.key).median7))
+    eq(card.month.value:GetText(),A.Money(A.PriceStats(row.key).median30));eq(card.price.faTextRole,"title")
+    local savedRealm=GetRealmName;GetRealmName=function()return "" end
+    A.RefreshSuite();check(not card.age:GetText():find("|",1,true));GetRealmName=savedRealm
+    card.range.scripts.OnClick();T.choose("30 days");eq(card.range:GetText(),"30 days")
+    M:Remember(row.key,row.name,nil,0);finish(row.key,30);A.RefreshSuite()
+    eq(card.price:GetText(),"No listings");eq(card.change:GetText(),"--")
+    pane.marketToggle.scripts.OnClick();check(pane.insights:IsShown())
+    A.SelectItemRow({key=T.key(102),name="Another item"});A.RefreshSuite()
+    check(card:IsShown());check(not pane.insights:IsShown());eq(card.price:GetText(),"--");eq(card.change:GetText(),"--")
+    check(not card.chart.dot:IsShown());eq(#T.calls(),0)
+end)
+test("Companion history uses completed UTC days for the selected base item only",function()
+    reset()
+    local original=LibStub
+    local calls=0
+    local day=math.floor(time()/86400)-1
+    local addon={PriceMarketByDay=function(self,id)
+        calls=calls+1;eq(id,101)
+        return {[1]=17,[8]=60,[10]=0,[11]=math.huge,[13]=80,[14]=100},day
+    end}
+    LibStub={GetLibrary=function(_,name) if name=="AceAddon-3.0" then
+        return {GetAddon=function(_,id) if id=="BootyBayBroker" then return addon end end}
+    end end}
+    local key=T.key(101)
+    eq(A.BrokerDailyHistory(key,7),nil);eq(calls,0)
+    A.SaveViewChoice("brokerHistory",true)
+    local series=A.BrokerDailyHistory(key,7)
+    eq(#series.points,3);eq(series.first,(day-6)*86400);eq(series.last,day*86400)
+    eq(series.low,60);eq(series.high,100)
+    eq(A.BrokerDailyHistory(key,7),series);eq(calls,1)
+    T.advance(16);eq(A.BrokerDailyHistory(key,7),series);eq(calls,2)
+    local variant=T.key(101);variant.itemSuffix=3
+    eq(A.BrokerDailyHistory(variant,7),nil);eq(calls,2)
+    eq(#A.BrokerDailyHistory(key,30).points,4)
+    addon.PriceMarketByDay=function()return {50,60,70},day+2 end
+    eq(A.BrokerDailyHistory(key,30),nil)
+    addon.PriceMarketByDay=function()error("unavailable")end
+    eq(A.BrokerDailyHistory(key,30),nil)
+    LibStub=nil;eq(A.BrokerDailyHistory(key,30),nil)
+    A.SaveViewChoice("brokerHistory",false);LibStub=original
+end)
+test("Shopping and expanded charts show Companion values without recording them as auction observations",function()
+    reset();local original=LibStub
+    local day=math.floor(time()/86400)-1
+    local addon={PriceMarketByDay=function(self,id)
+        if id==101 then return {[10]=50,[13]=80,[14]=100},day end
+    end}
+    LibStub={GetLibrary=function(_,name) if name=="AceAddon-3.0" then return {GetAddon=function()return addon end} end end}
+    A.OpenSuite("Settings");local f=A.suite
+    f.brokerHistory.scripts.OnClick();eq(A.ViewChoice("brokerHistory"),true)
+    A.OpenSuite("Shopping")
+    local row={key=T.key(101),name="Cloth"}
+    A.SelectItemRow(row);finish(row.key,7);A.RefreshSuite()
+    local card=f.itemPane.shoppingCard
+    eq(card.chart.empty:GetText(),"");eq(card.week.title:GetText(),"7-day median")
+    eq(T.plain(card.change:GetText()),"+100.0%");eq(#card.chart.brokerDots,3);eq(#card.chart.brokerLines,1)
+    check(card.chart.brokerDots[3]:IsShown());check(not card.chart.dot:IsShown())
+    A.ShowPriceHistory(row)
+    local v=f.itemView
+    eq(v.empty:GetText(),"");check(v.legend:GetText():find("BBB daily",1,true));eq(#v.points,0)
+    check(v.plot.brokerDots[3]:IsShown());eq(v.plot.brokerDots[3].pointData.price,100)
+    A.HideItemHistory();M:Remember(row.key,row.name,200,10)
+    finish(row.key,7);A.RefreshSuite();check(card.chart.dot:IsShown());eq(card.price:GetText(),A.Money(200))
+    check(card.chart.brokerDots[1]:IsShown());eq(#A.PriceHistory(row.key,nil,"unit",true),1)
+    addon.PriceMarketByDay=function()return nil end
+    A.RefreshSuite();check(not card.chart.brokerDots[1]:IsShown());check(card.chart.dot:IsShown())
+    addon.PriceMarketByDay=function()return {[10]=50,[13]=80,[14]=100},day end
+    A.RefreshSuite();check(card.chart.brokerDots[1]:IsShown())
+    A.OpenSuite("Settings");f.brokerHistory.scripts.OnClick();eq(A.ViewChoice("brokerHistory"),false)
+    A.OpenSuite("Shopping");A.SelectItemRow(row);finish(row.key,7);A.RefreshSuite()
+    check(not card.chart.brokerDots[1]:IsShown());check(card.chart.dot:IsShown())
+    LibStub=original
 end)
 reset()

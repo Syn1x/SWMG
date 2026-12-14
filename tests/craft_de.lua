@@ -125,7 +125,7 @@ end)
 test('craft DE keeps former professions for planning without granting crafting access',function()
     reset();recipe(1)
     GetProfessions=function()return 1 end;GetProfessionInfo=function()return 'Alchemy',nil,10,nil,nil,nil,171 end
-    local v=view();eq(#v.data,1);check(not P:OwnDECraft(v.data[1]));check(not P:QueueDECraft(v.data[1].recipe,1))
+    local v=view();eq(#v.data,1);check(not P:OwnDECraft(v.data[1]))
     v.craftDEMode='This character';A.RefreshProfessions();finish();eq(#v.data,0);v.craftDEMode=nil
     GetProfessions,GetProfessionInfo=nil,nil
 end)
@@ -152,7 +152,7 @@ test('craft DE rounds ingredient costs up and includes break-even estimates with
     A.db.settings.cut=0;A.db.settings.haircut=0;price(10940,1);price(201,.9)
     local q=P:CraftDEQuote(r);eq(q.cost,2);eq(q.deNet,2);eq(q.deProfit,0)
     local v=view();eq(#v.data,1);v.rows[1].scripts.OnClick(v.rows[1])
-    check(not P:ActionReady(v,4));check(not P:QueueDECraft(r,1));eq(P.craftDECache.summary.priced,1)
+    check(not v.actions[4]:IsShown());eq(P.craftDECache.summary.priced,1)
     A.ItemYields[101]=old
 end)
 test('craft DE obeys price age and observed-yield safeguards without requiring an output quote',function()
@@ -209,24 +209,15 @@ test('craft DE empty live material results remove profits and interrupted checks
     P:RefreshCraftDEPrices(r);M:Stop('Stopped');A.RefreshProfessions()
     check(P.status:find('stopped',1,true));check(not P.craftDECheck)
 end)
-test('craft DE tab exposes cost net and profit and queues only explicit whole craft counts',function()
+test('craft DE tab exposes cost net and profit and the material breakdown',function()
     reset();local r=recipe(1);local v=view();local before=#T.calls()
     v.rows[1].scripts.OnClick(v.rows[1]);eq(plain(v.rows[1].amount:GetText()),A.PlainMoney(200))
     eq(plain(v.rows[1].status:GetText()),A.PlainMoney(2052));eq(plain(v.rows[1].profit:GetText()),A.PlainMoney(1852));check(v.rows[1].profit:IsShown())
     check(v.detail:GetText():find('Profit / craft:',1,true))
     v.options.scripts.OnClick();T.choose('Full breakdown');check(v.detail:GetText():find('80.0% per DE',1,true))
     v.options.scripts.OnClick();T.choose('Compact details')
-    v.fields[1]:SetText('3');v.actions[4].scripts.OnClick()
-    eq(#P:State().craftQueue,1);eq(P:State().craftQueue[1].count,3);eq(#T.calls(),before)
-    price(201,5000);check(not P:QueueDECraft(r,1));eq(P:State().craftQueue[1].count,3)
+    check(not v.actions[4]:IsShown());eq(#T.calls(),before)
     P:SelectPage('Recipes');check(not v.rows[1].profit:IsShown())
-end)
-test('craft DE queue revalidates the latest recipe after a reimport',function()
-    reset();local old=recipe(1);view()
-    local current=recipe(1,1,{{id=201,quantity=100}})
-    check(not P:QueueDECraft(old,1));eq(#P:State().craftQueue,0)
-    current.reagents={{id=201,quantity=1}}
-    check(P:QueueDECraft(old,2));eq(P:State().craftQueue[1].count,2)
 end)
 test('craft DE keeps the top 25 across profits and losses and searches before applying the cap',function()
     reset();for i=40,1,-1 do recipe(i,1,{{id=201,quantity=i}})end
@@ -246,7 +237,7 @@ test('craft DE displays the smallest losses in red when every priced recipe lose
     check(not v.empty:IsShown());v.rows[1].scripts.OnClick(v.rows[1])
     eq(v.rows[1].profit:GetText(),A.ProfitText(A.Money(-1048),-1048))
     check(T.plain(v.detail:GetText()):find('Loss / craft: '..A.PlainMoney(1048),1,true))
-    check(not P:ActionReady(v,4));v.actions[4].scripts.OnClick();eq(#P:State().craftQueue,0)
+    check(not v.actions[4]:IsShown())
     local cached=P.craftDECache;for _=1,20 do A.RefreshProfessions();A.BackgroundTick()end
     eq(P.craftDECache,cached);eq(#T.calls(),0)
 end)

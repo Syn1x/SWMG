@@ -1,9 +1,11 @@
 local _, A = ...
 local M=A.Market
 function A.MarketGroup(scope)
+    scope=A.db and A.db.marketAliases and A.db.marketAliases[scope] or scope
     if type(scope)~="string" or scope:find("?",1,true) then return end
     local region,realm,faction,guid=scope:match("^([^/]+)/([^/]+)/([^/]+)/([^/]+)$")
     if not region or not guid then return end
+    realm=realm:gsub("@build%-%d+$","")
     return region.."/"..realm.."/"..faction
 end
 function A.SameMarketScope(scope)

@@ -19,7 +19,7 @@ local function test(name, callback)
 end
 local now, clock, ready, combat = 0, 1700000000, true, false
 GetTime = function() return now end
-_G.time = function() return clock + math.floor(now) end
+_G.time = function(day) return day and os.time(day) or clock + math.floor(now) end
 GetBuildInfo = function() return '1.60.1', '70755', '2026-11-03', 16001 end
 InCombatLockdown = function() return combat end
 local function noop() end
@@ -61,6 +61,7 @@ function methods:SetMinMaxValues(minimum,maximum)
     self.minimum,self.maximum=minimum,maximum
     if self.value then self:SetValue(math.max(minimum,math.min(maximum,self.value)))end
 end
+function methods:SetThickness(value) self.thickness = value end
 function methods:SetStartPoint(...) self.startPoint = {...} end
 function methods:SetEndPoint(...) self.endPoint = {...} end
 local function widget()
@@ -170,6 +171,7 @@ local function armor(id, level, quality)
 end
 local function reset()
     A.persistenceBlocked=nil
+    A.sniperActivity=nil
     A.deValuationDirty=nil
     A.Profession.knownRecipeSync=nil
     A.Market.cancelReceiptGuard=nil
@@ -182,7 +184,6 @@ local function reset()
     A.saleAlertReceipts = nil
     A.craftMaterialLimits,A.craftMaterialLimitRevision=nil,0
     A.Profession.writCache,A.Profession.writJob,A.writQuestRevision=nil,nil,0
-    A.Profession.writReset=nil
     A.Profession.crateCache,A.Profession.crateJob,A.Profession.crateOrder,A.Profession.cratePurchaseRecipe=nil,nil,nil,nil
     A.Profession.firstAidCache,A.Profession.firstAidJob=nil,nil
     if A.Profession then A.CancelRecipeImportSync(true); A.Profession.learnedRecipeJob = nil end
@@ -208,6 +209,8 @@ local function reset()
     A.storageCleanupNeeded,A.storagePoolState,A.db.archivePool=nil,nil,nil
     A.pendingDealAlerts, A.dealJob, A.materialQuoteCache = nil, nil, nil
     A.loadJob, A.homeJob, A.homeCache, A.homeDETop, A.deTop, A.profilePreview = nil, nil, nil, nil, nil, nil
+    A.homeScanPair,A.homeScanChanges,A.homeScanJob,A.deCompactJob=nil,nil,nil,nil
+    if A.suite and A.suite.home then A.suite.home.showOpportunities=nil end
     A.scanViewJob,A.scanViewCache,A.loadedScanCache=nil,nil,nil
     A.listRefreshStatus=nil
     A.accountJob,A.accountCache,A.sharedArchive,A.transferPreview,A.repostCurrent,A.repostID=nil,nil,nil,nil,nil,nil
@@ -481,7 +484,7 @@ test('new scan does not reuse old prices', function()
     reset(); A.prices[10940] = {price = 9999}; A.Scanner:Start(); check(not A.prices[10940])
 end)
 test('UI builds, filters update, materials and slash commands work', function()
-    reset(); SlashCmdList.FOREVERDISENCHANT(''); check(A.window:IsShown()); eq(#A.window.rows, A.DEPageSize())
+    reset(); SlashCmdList.FOREVERDISENCHANT(''); eq(A.suite.tab,'Home'); check(A.suite.panels.Home:IsShown()); A.OpenSuite('Disenchant'); check(A.window:IsShown()); eq(#A.window.rows, A.DEPageSize())
     A.window.profitInputs[1]:SetText('0'); A.window.profitInputs[2]:SetText('75'); A.window.profitInputs[3]:SetText('0')
     A.ApplySettings(); eq(A.db.settings.minProfit, 7500)
     A.window.inputs[2]:SetText('150'); A.ApplySettings(); eq(A.db.settings.haircut, 99)
@@ -690,7 +693,7 @@ test('auction-house buttons open all main tabs without slash-command registratio
     for _, tab in ipairs({'Home', 'Shopping', 'Selling', 'My Auctions', 'Disenchant', 'Materials', 'Deals', 'Crafting', 'Ledger', 'Settings', 'History'}) do
         A.suite.tabs[tab].scripts.OnClick(); eq(A.suite.tab, tab=='Crafting' and 'Disenchant' or tab); check(A.suite:IsShown()); A.RefreshSuite()
     end
-    eq(A.suite.tab, 'History'); SlashCmdList.FOREVERDISENCHANT(''); eq(A.suite.tab, 'Disenchant')
+    eq(A.suite.tab, 'History'); SlashCmdList.FOREVERDISENCHANT(''); eq(A.suite.tab, 'Home')
 end)
 test('native AH tab embeds all panels and native Buy restores the normal view', function()
     reset(); A.OpenSuite('Scan')
@@ -729,7 +732,7 @@ test('suite controls keep their own theme before and after an AH skin loads', fu
         local button=A.CreateActionButton(parent);local field=A.CreateTextField(parent)
         eq(button.template,nil);eq(field.template,'InputBoxScriptTemplate')
         local label=button:GetFontString()
-        eq(label.fontPath,'Fonts\\ARIALN.TTF');eq(label.fontSize,12)
+        eq(label.fontPath,'Interface\\AddOns\\SWMG\\Fonts\\BarlowSemiCondensed-SemiBold.ttf');eq(label.fontSize,13)
         eq(field.fontPath,label.fontPath);eq(field.fontSize,13)
         local shade
         label.SetTextColor=function(_,r)shade=r end
@@ -754,7 +757,7 @@ test('suite controls keep their own theme before and after an AH skin loads', fu
     eq(styled,1);eq(selected,1);controls()
     A.OpenSuite('My Auctions')
     eq(f.refreshList:GetFontString().fontPath,first:GetFontString().fontPath)
-    eq(first:GetFontString().fontPath,'Fonts\\ARIALN.TTF')
+    eq(first:GetFontString().fontPath,'Interface\\AddOns\\SWMG\\Fonts\\BarlowSemiCondensed-SemiBold.ttf')
     EllesmereUI,A.skin,A.skinRegistered=previous,previousSkin,previousRegistered
 end)
 test('item names retry uncached data and replace stored numeric placeholders', function()
@@ -913,11 +916,12 @@ test('explicit targeted scans retain every catalogue row but query only DE gear 
     startCompleteBrowse({setupItem(10940, 1, 7, 1), setupItem(101, 2, 4, 10), herb})
     eq(#A.Scanner.run.queue, 2)
     commodityRows[10940] = {{unitPrice = 1000, quantity = 100, auctionID = 1}}
-    itemRows[101] = {itemOffer(2, 1000, 1)}; searchFull = true
+    itemRows[101] = {itemOffer(2, 1000, 1)};itemRows[101][1].minBid=55; searchFull = true
     tick(); event('COMMODITY_SEARCH_RESULTS_UPDATED', 10940); tick()
     tick(); event('ITEM_SEARCH_RESULTS_UPDATED', key(101)); tick()
     check(A.snapshot.complete); eq(A.snapshot.method, 'targeted'); eq(#A.marketSnapshot, 3)
     local herbSaved = A.FilterSnapshot('2447')[1]
+    local gear=A.FilterSnapshot('101')[1];eq(gear.listingBid,55);eq(gear.listingBuyout,1000)
     eq(herbSaved.browsePrice, 70); check(not herbSaved.checked); check(not herbSaved.price)
     check(A.db.scans[M.scope])
     A.OpenSuite('Settings'); A.suite.scanMode.scripts.OnClick(A.suite.scanMode)
@@ -931,10 +935,12 @@ test('bulk snapshot uses one request, zero-based rows and correct stack profit',
     startBulkBrowse({setupItem(10940, 1, 7, 1), setupItem(10938, 1, 7, 1), setupItem(101, 2, 4, 10)})
     bulkRows = {bulkRow(10940, 100, 100000), bulkRow(10938, 100, 400000),
         bulkRow(101, 2, 2000), bulkRow(101, 1, 1, 'Tester'), bulkRow(101, 1, 0)}
+    bulkRows[3][8],bulkRows[3][11]=100,150
     tick(); eq(lastCall.name, 'bulk'); eq(A.Scanner.run.waiting, 'bulk_wait')
     event('REPLICATE_ITEM_LIST_UPDATE'); tick()
     check(not A.Scanner:Busy()); check(A.snapshot.complete); eq(A.snapshot.method, 'bulk')
     eq(bulkReadIndices[1], 0); eq(bulkReadIndices[5], 4)
+    local gear=A.FilterSnapshot('101')[1];eq(gear.listingBid,150);eq(gear.listingBuyout,1)
     eq(#calls, 2, 'one browse request plus one bulk request, no per-item searches')
     eq(A.prices[10940].price, 1000); eq(A.prices[10938].price, 4000)
     eq(#A.rows, 1); eq(A.rows[1].profit, 2104); check(A.rows[1].snapshotOnly)
@@ -1139,7 +1145,17 @@ test('bounded chart sampling retains extremes, gaps and endpoints without changi
     check(found[1] and found[10000] and found[123] and found[4567] and found[6000]); eq(#points, 10000)
 end)
 
-test('item chart draws exact prices, filters ranges and partial scans, and pages every observation', function()
+test('item price chart groups time intervals and weights daily summaries without inventing hourly prices',function()
+    local inputs={{at=3600,price=300},{at=3640,price=500,complete=false},{at=3650},{at=7199,price=400},
+        {at=7200},{at=10800,price=750},{at=10900,price=200,samples=12,daily=true}}
+    local h=A.ChartPrices(inputs,3600)
+    eq(#h,3);eq(h[1].at,3600);eq(h[1].price,400);eq(h[1].samples,3);eq(h[1].complete,false);check(h[1].gap)
+    eq(h[2].price,nil);check(h[2].gap);eq(h[3].price,750)
+    local d=A.ChartPrices(inputs,86400)
+    eq(#d,1);eq(d[1].samples,16);eq(d[1].price,(1200+750+2400)/16);eq(inputs[2].price,500)
+end)
+
+test('item chart draws time averages, filters ranges and partial scans, and pages every observation', function()
     reset(); M.history = {}; A.OpenSuite('Scan')
     archivePrice(500, {at = time() - 2 * 86400})
     for i = 1, 7 do archivePrice(1000 + i, {at = time() - 100 + i, complete = i ~= 7}) end
@@ -1155,6 +1171,13 @@ test('item chart draws exact prices, filters ranges and partial scans, and pages
     end end
     v.next.scripts.OnClick(); eq(v.observations[5].data.price, 500); check(not v.next.enabled)
     v.range.scripts.OnClick(); chooseMenu('24 hours'); eq(#v.points, 7)
+    eq(v.dots[1].data.price,1004);eq(v.dots[1].data.samples,7);check(not v.dots[2]:IsShown())
+    check(v.legend:GetText():find('Hourly averages',1,true));eq(v.observations[1].data.price,1007)
+    local tips,add={},GameTooltip.AddLine
+    GameTooltip.AddLine=function(_,text)tips[#tips+1]=text end
+    v.dots[1].scripts.OnEnter(v.dots[1]);v.observations[1].scripts.OnEnter(v.observations[1])
+    GameTooltip.AddLine=add
+    local tooltip=table.concat(tips," ");check(tooltip:find("7 priced observations",1,true));check(tooltip:find("Unit ask:",1,true))
     v.partialButton.scripts.OnClick(); chooseMenu('Complete scans only'); eq(#v.points, 6)
     v.range.scripts.OnClick(); chooseMenu('90 days'); eq(#v.points, 7)
     v.partialButton.scripts.OnClick(); chooseMenu('Include partial scans'); eq(#v.points, 8)
@@ -1222,6 +1245,11 @@ assert(loadfile('tests/windowing.lua'))(featureHarness)
 assert(loadfile('tests/performance.lua'))(featureHarness)
 assert(loadfile('tests/dashboard.lua'))(featureHarness)
 assert(loadfile('tests/accounts.lua'))(featureHarness)
+assert(loadfile('tests/mage_trades.lua'))(featureHarness)
+assert(loadfile('tests/mage_requests.lua'))(featureHarness)
+assert(loadfile('tests/gold_session.lua'))(featureHarness)
+assert(loadfile('tests/loot_rolls.lua'))(featureHarness)
+assert(loadfile('tests/farm_pins.lua'))(featureHarness)
 assert(loadfile('tests/scan_recovery.lua'))(featureHarness)
 assert(loadfile('tests/summary_scan.lua'))(featureHarness)
 assert(loadfile('tests/market_first.lua'))(featureHarness)
@@ -1278,6 +1306,7 @@ assert(loadfile('tests/auto_recipe_import.lua'))(featureHarness)
 assert(loadfile('tests/recipe_learning.lua'))(featureHarness)
 assert(loadfile('tests/full_audit.lua'))(featureHarness)
 assert(loadfile('tests/native_trades.lua'))(featureHarness)
+assert(loadfile('tests/sniper.lua'))(featureHarness)
 assert(loadfile('tests/profit_receipts.lua'))(featureHarness)
 assert(loadfile('tests/sale_alerts.lua'))(featureHarness)
 assert(loadfile('tests/list_refresh.lua'))(featureHarness)
@@ -1293,5 +1322,6 @@ assert(loadfile('tests/navigation_cleanup.lua'))(featureHarness)
 assert(loadfile('tests/sale_history.lua'))(featureHarness)
 assert(loadfile('tests/profession_choices.lua'))(featureHarness)
 assert(loadfile('tests/recent_prices.lua'))(featureHarness)
+assert(loadfile('tests/character_scope.lua'))(featureHarness)
 assert(loadfile('tests/persistence.lua'))(featureHarness)
 print(string.format('\n%d tests passed under %s. Live WoW validation is still required.', passed, _VERSION))

@@ -64,6 +64,30 @@ test('account reports yield and invalidate on corrections time and character sel
     record('Cancellation',-10,-10);check(not A.AccountReport(30,'all'));drain();eq(A.AccountReport(30,'all').totals.profit,19990)
     T.advance(91*86400);eq(report(90).totals.profit,0);eq(#report(90).transactions,0)
 end)
+test('accounting keeps unchanged ledgers visible across minutes and retains the last result while rebuilding', function()
+    reset();local key=T.key(101)
+    for i=1,1000 do A.AddLedger({kind='Purchase',at=time()-20,quantity=1,cash=-1,key=key,name='Cloth'}) end
+    local r=report(30,primary);local rows=A.AccountingLedgerRows();eq(#rows,1000)
+    T.advance(61);eq(A.AccountReport(30,primary),r);check(not A.accountJob)
+    record('Sale',10,20)
+    eq(A.AccountingLedgerRows(),rows);check(A.accountJob)
+    check(not A.AccountReport(30,'market',true));drain()
+    r=report(30,primary);eq(#r.transactions,1001)
+    local oldest=time()-30*86400+2
+    A.AddLedger({kind='Purchase',at=oldest,quantity=1,cash=-25,key=key,name='Cloth'})
+    r=report(30,primary);eq(#r.transactions,1002);T.advance(2);eq(A.AccountReport(30,primary),r)
+    T.advance(1);eq(A.AccountReport(30,primary,true),r);check(A.accountJob)
+    drain();eq(#A.AccountReport(30,primary).transactions,1001)
+end)
+test('an incoming receipt during a transfer preview cannot leave the new cost behind on the sender',function()
+    reset();switch(alt,'Alt');switch(primary,'Main')
+    check(A.PreviewTransfer(primary,alt,T.key(101),2,0))
+    A.RecordTrade({kind='commodity',key=T.key(101),name='Vest',quantity=2,total=90})
+    check(not A.ConfirmTransfer());eq(#A.db.features[alt].ledger,0)
+    check(A.PreviewTransfer(primary,alt,T.key(101),2,0));check(A.ConfirmTransfer())
+    switch(alt,'Alt');eq(A.CostLots(T.key(101),2,false),90)
+end)
+
 test('completed transfers carry FIFO cost and balance combined cash without creating profit',function()
     reset();A.RecordTrade({kind='commodity',key=T.key(101),name='Vest',quantity=3,total=300})
     local lot=A.features.ledger[1];switch(alt,'Alt');switch(primary,'Main')
@@ -111,23 +135,9 @@ local function withOwned(row,fn)
     local ok,err=pcall(fn);C_AuctionHouse.GetNumOwnedAuctions,C_AuctionHouse.GetOwnedAuctionInfo,C_AuctionHouse.CanCancelAuction=count,info,cancel;assert(ok,err)
 end
 local function withSearch(result,fn)
-    local old=M.Search;M.Search=function(_,key,callback)if result then result.key=key;result.rows=result.rows or {}end;callback(result)end;local ok,err=pcall(fn);M.Search=old;assert(ok,err)
+    local old=M.Search;M.Search=function(_,key,callback)if result then result.key=key;result.rows=result.rows or {}end;callback(result)end
+    local ok,err=pcall(fn);M.Search=old;assert(ok,err)
 end
-test('repost queue deduplicates checked undercuts and stays character scoped',function()
-    reset();M.owned={auction()};eq(A.QueueUndercuts(),1);eq(A.QueueUndercuts(),0);eq(#A.RepostQueue(),1)
-    switch(alt,'Alt');eq(#A.RepostQueue(),0);switch(primary,'Main');eq(#A.RepostQueue(),1)
-    A.features.protected[A.Key(T.key(101))]=true;M.owned[1].auctionID=16;eq(A.QueueUndercuts(),0)
-end)
-test('repost cancellations recheck competitors and exact owned auction without automatically sending',function()
-    reset();local r=auction();M.owned={r};A.QueueUndercuts();local e=A.RepostQueue()[1];local live=native(r)
-    withOwned(live,function()
-        withSearch({competitor=1100},function()check(A.ReviewRepostCancel(e.id));eq(e.stage,'No longer undercut');check(not M.pending)end)
-        live.quantity=2;withSearch({competitor=900},function()A.ReviewRepostCancel(e.id);eq(e.stage,'Auction changed');check(not M.pending)end)
-        live.quantity=1;withSearch({competitor=900},function()A.ReviewRepostCancel(e.id);check(M.pending,M.status);eq(M.pending.repostID,e.id);eq(e.stage,'Review cancellation')end)
-        eq(#T.calls(),0);M:Confirm();eq(e.stage,'Cancel sent');check(e.sentAt)
-        M:TradeEvent('AUCTION_CANCELED',99);eq(e.stage,'Cancel sent');M:TradeEvent('AUCTION_CANCELED',15);eq(e.stage,'Collect return');check(not e.sentAt)
-    end)
-end)
 test('cancellation confirmation refuses quantity price and variant changes after review',function()
     reset();local r=auction();local live=native(r)
     withOwned(live,function()
@@ -142,40 +152,21 @@ test('commodity undercuts use the native owned auction when market buckets have 
     local result=T.marketSearch(10940,true,{{unitPrice=90,quantity=5,numOwnerItems=0},{unitPrice=100,quantity=10,numOwnerItems=10}})
     check(not result.byID[row.auctionID]);M.owned={row};row.undercut=nil
     withOwned(native(row),function()withSearch(result,function()M:CheckUndercuts();T.tick();T.tick()end)end)
-    eq(row.price,100);eq(row.competitor,90);check(row.undercut);eq(A.QueueUndercuts(),1)
+    eq(row.price,100);eq(row.competitor,90);check(row.undercut)
 end)
-test('returned items require collection or explicit matching bag selection before reposting',function()
-    reset();local r=auction();M.owned={r};A.QueueUndercuts();local e=A.RepostQueue()[1];e.stage='Collect return'
-    check(not A.UseRepostBags(e.id));eq(e.stage,'Collect return');T.bag({itemID=101,hyperlink='item:101',stackCount=1})
-    check(A.UseRepostBags(e.id));eq(e.stage,'Ready to repost');eq(e.collected,1)
-    local foreign={itemID=101,itemLevel=0,itemSuffix=44,battlePetSpeciesID=0};local k=A.KeyForLink
-    A.KeyForLink=function()return foreign end;A.RepostReturnCollected('item:101',1);eq(e.collected,1);A.KeyForLink=k
-    withSearch({competitor=1200},function()check(A.SelectRepost(e.id))end)
-    local row=A.suite.selected;local ok=A.ValidateRepostPost(row,2);check(not ok)
-    M:PreparePost(row,1,1200,2);eq(M.pending.repostID,e.id)
-    for _,call in ipairs(T.calls())do check(call.name~='postItem'and call.name~='postCommodity')end
-    M:Confirm();eq(e.stage,'Post sent');M:TradeEvent('AUCTION_HOUSE_AUCTION_CREATED',888);eq(e.stage,'Complete');eq(e.remaining,0)
-end)
-test('unknown sent reposts stay blocked until explicitly reconciled and partial posts preserve remaining count',function()
-    reset();M.owned={auction()};A.QueueUndercuts();local e=A.RepostQueue()[1];e.remaining,e.collected,e.stage=3,3,'Ready to repost'
-    A.RepostSent({kind='post',repostID=e.id,quantity=1});check(not A.SelectRepost(e.id));eq(e.stage,'Post sent')
-    check(A.ReconcileRepost(e.id,true));eq(e.remaining,2);eq(e.collected,2);eq(e.stage,'Ready to repost');check(not A.ReconcileRepost(e.id,true))
-    A.RepostSent({kind='cancel',repostID=e.id});check(A.ReconcileRepost(e.id,false));eq(e.stage,'Review cancellation')
-end)
-test('ambiguous return links and transfer fields cannot choose a different variant silently',function()
-    reset();M.owned={auction()};A.QueueUndercuts();local e=A.RepostQueue()[1];e.stage='Collect return'
+test('ambiguous transfer fields cannot choose a different variant silently',function()
+    reset()
     local old=A.KeyForLink;A.KeyForLink=function()return T.key(101),true end
     local ok,err=pcall(function()
-        A.RepostReturnCollected('item:101',1);eq(e.collected,0)
         A.OpenSuite('AccountTransfers');local v=A.suite.accountTransfers;v.item:SetText('101');v.quantity:SetText('1');v.money:SetText('0')
         v.preview.scripts.OnClick();check(not A.transferPreview);check(v.status:GetText():find('ambiguous',1,true))
     end)
     A.KeyForLink=old;assert(ok,err)
 end)
-test('account and repost pages render without auction requests and hide the normal item table',function()
+test('account pages render without auction requests and hide the normal item table',function()
     reset();record('Sale',100,150);switch(alt,'Alt');record('Sale',200,250);switch(primary,'Main')
     A.SaveViewChoice('accountingScope','all');local initial=#T.calls()
-    for _,tab in ipairs({'Accounts','AccountTransfers','AccountExport','Repost'})do A.OpenSuite(tab);drain();A.RefreshSuite();eq(A.suite.tab,tab);check(not A.suite.tablePanel:IsShown())end
+    for _,tab in ipairs({'Accounts','AccountTransfers','AccountExport'})do A.OpenSuite(tab);drain();A.RefreshSuite();eq(A.suite.tab,tab);check(not A.suite.tablePanel:IsShown())end
     A.OpenSuite('Accounts');drain();A.RefreshSuite();eq(A.suite.accountsUI.report.totals.profit,300)
     A.suite.accountsUI.export.scripts.OnClick();eq(A.suite.tab,'AccountExport');check(A.suite.accountExport.code:GetText():find('character,market',1,true))
     A.OpenAccountChart('all',7);drain();A.RefreshSuite();eq(A.suite.profitLoss.result.profit,300);eq(#T.calls(),initial)
@@ -250,7 +241,8 @@ test('player gold starts with observations, bounds same-slot saves, and never co
         local before=A.walletRevision;A.RecordWallet();eq(A.walletRevision,before)
         switch(alt,'Alt');T.advance(1);amount=1000;A.RecordWallet()
         r=report(7,'all');local wallet=A.WalletChart(r,time());eq(wallet.balance,1315);eq(wallet.tracked,2)
-        eq(wallet.points[1].at,time())
+        eq(#wallet.points,1);eq(wallet.points[1].samples,1);eq(wallet.points[1].amount,1315)
+        eq(date('%Y-%m-%d',wallet.points[1].at),date('%Y-%m-%d',time()))
         local oldRealm='1/OldRealm/Alliance/Player-123-AB'
         local newRealm='1/NewRealm/Alliance/Player-123-AB'
         switch(oldRealm,'Changed');amount=600;A.RecordWallet()
@@ -260,4 +252,40 @@ test('player gold starts with observations, bounds same-slot saves, and never co
         eq(A.WalletChart(report(90,newRealm),time()).balance,nil)
     end)
     GetMoney=oldMoney;switch(primary,'Main');assert(ok,err)
+end)
+
+test('player gold draws one arithmetic mean per observed calendar day and keeps the latest balance',function()
+    local midnight=time({year=2025,month=1,day=31,hour=0,min=0,sec=0})
+    local now=midnight+2*86400+60
+    local history={
+        {at=midnight-90*86400,gold=99999},
+        {at=midnight,gold=0},{at=midnight+45,gold=900},{at=midnight+86399,gold=0},
+        {at=midnight+2*86400,gold=100},{at=now,gold=201},{at=now+1,gold=9000},
+    }
+    local r={days=7,characters={{scope='Main',state={walletHistory=history}}}}
+    local chart=A.WalletChart(r,now)
+    eq(#chart.points,2);eq(chart.points[1].at,midnight);eq(chart.points[1].amount,300)
+    eq(chart.points[1].samples,3);eq(date('%Y-%m-%d',chart.points[2].at),'2025-02-02')
+    eq(chart.points[2].amount,151);eq(chart.points[2].samples,2)
+    eq(chart.low,151);eq(chart.high,300);eq(chart.balance,201)
+    eq(#history,7);eq(history[3].gold,900)
+    r.days=1
+    chart=A.WalletChart(r,midnight+4*86400)
+    eq(#chart.points,0);eq(chart.balance,9000);eq(chart.high,nil)
+end)
+
+test('daily gold averages combine alts once per timestamp and exclude observations outside a partial day',function()
+    local day=time({year=2025,month=6,day=15,hour=0,min=0,sec=0})
+    local since=day+3600
+    local function wallet(id,observations)
+        return {identity=id,state={walletHistory=observations}}
+    end
+    local r={days=1,characters={
+        wallet('Main',{{at=since-5,gold=100},{at=since,gold=140},{at=since+3,gold=150}}),
+        wallet('Main',{{at=since,gold=140}}),
+        wallet('Alt',{{at=since-1,gold=1000},{at=since+3,gold=1050}}),
+    }}
+    local chart=A.WalletChart(r,since+86400)
+    eq(chart.characters,2);eq(chart.tracked,2);eq(#chart.points,1);eq(chart.points[1].samples,2)
+    eq(chart.points[1].amount,(1140+1200)/2);eq(chart.balance,1200)
 end)

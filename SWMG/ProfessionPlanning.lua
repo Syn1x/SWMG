@@ -2,8 +2,8 @@ local _, A = ...
 local P = A.Profession
 local function clone(t) local r = {}; for k, v in pairs(t or {}) do r[k] = v end; return r end
 local function count(snapshot, key) return snapshot and snapshot.at >= time() - A.HISTORY_SECONDS and (snapshot.counts[A.Key(key)] or 0) or 0 end
-function P:Stock(key, alts, includeQueue)
-    local result = {bags = 0, bank = 0, mail = 0, auctions = 0, queued = 0, total = 0, alts = 0}
+function P:Stock(key, alts)
+    local result = {bags = 0, bank = 0, mail = 0, auctions = 0, total = 0, alts = 0}
     for scope, s in pairs(A.db.inventory or {}) do
         if self:SameMarket(scope, s) and (scope == A.Market.scope or alts) then
             for _, place in ipairs({"bags", "bank", "mail", "auctions"}) do
@@ -14,37 +14,40 @@ function P:Stock(key, alts, includeQueue)
             end
         end
     end
-    if includeQueue then
-        for scope, s in pairs(A.db.features or {}) do
-            if self:SameMarket(scope, s) and (scope == A.Market.scope or alts) then
-                for _, e in ipairs(s.craftQueue or {}) do
-                    local r = s.recipes and s.recipes[tostring(e.recipeID)]
-                    if r and r.ownerVerified and r.key and A.Key(r.key) == A.Key(key) then
-                        result.queued = result.queued + e.count * (r.minimumOutput or r.output or 1)
-                    end
-                end
-            end
-        end
-        result.total = result.total + result.queued
-    end
     return result
 end
-function P:SaveStock(place, counts)
-    A.db.inventory = A.db.inventory or {}
-    local s = A.db.inventory[A.Market.scope] or {interface = select(4, GetBuildInfo())}
-    A.db.inventory[A.Market.scope] = s; s[place] = {counts = counts, at = time()}
-    A.inventoryRevision = (A.inventoryRevision or 0) + 1
+-- Writs and crates both price the amount still needed for one turn-in.
+function P:TurnInItemCost(id,name,quantity,job)
+    local have=job.owned and math.min(quantity,job.stock[id] or 0) or 0
+    local key=A.BasicKey(id)
+    local q=A.MarketEstimate(key)
+    local part={id=id,key=q.key or key,name=name,quantity=quantity,have=have,need=quantity-have,
+        at=q.at,starting=q.mayBeBid or q.starting,partial=q.partial,method="AH"}
+    if part.need==0 then
+        part.cost,part.method=0,"Bags"
+    elseif q.pending then
+        part.reason="Looking up saved price"
+    elseif q.price and not q.ambiguous and A.QualityPrice(part.key,q.at,q.complete) then
+        if q.quantity and q.quantity<part.need then part.reason="Not enough scanned stock"
+        else part.cost=math.ceil(q.price*part.need) end
+    end
+    return part
 end
-function P:CaptureMail()
-    if not A.mailOpen or not GetInboxNumItems or not GetInboxItem then return end
+function P:SaveStock(place, counts)
+    A.SaveInventoryCounts(place,counts,time())
+end
+function P:CaptureMail(view)
+    if not A.mailOpen then return end
+    view=view or A.Mailbox:Read()
+    if not view.ready or not view.contentsReady or view.count~=view.total then return end
     local counts = {}
-    for i = 1, GetInboxNumItems() do
-        local _, _, _, _, _, cod = GetInboxHeaderInfo(i)
-        if not cod or cod == 0 then
-            for j = 1, ATTACHMENTS_MAX_RECEIVE or 16 do
-                local _, id, _, n = GetInboxItem(i, j)
-                local link = P.Call(GetInboxItemLink, i, j)
-                if id and n and n > 0 then local key = A.Key(A.KeyForLink(link or id)); counts[key] = (counts[key] or 0) + n end
+    for _,row in ipairs(view.rows) do
+        if row.cod==0 then
+            for _,attachment in ipairs(row.attachments) do
+                local item=A.KeyForLink(attachment.link)
+                if not item then return end
+                local key=A.Key(item)
+                counts[key]=(counts[key] or 0)+attachment.quantity
             end
         end
     end
@@ -73,7 +76,7 @@ function P:Source(key, quantity, path, usage, depth, budget)
     local k, candidates = A.Key(key), {}
     if not P.Whole(quantity, 1, 1e6) or depth > 8 or path[k] or budget.left < 0 then return {key = key, quantity = quantity, method = "Unknown", reason = "Recipe cycle / planning limit / unsupported quantity", leaves = {}, cost = nil}, usage end
     if depth > 0 then
-        local stock = self:Stock(key, A.Option("includeAlts"), false)
+        local stock = self:Stock(key, A.Option("includeAlts"))
         local used = usage["stock:" .. k] or 0
         local own = math.min(quantity, math.max(0, stock.bags + stock.bank + stock.mail - used))
         if own > 0 then
@@ -97,7 +100,7 @@ function P:Source(key, quantity, path, usage, depth, budget)
     if book and stats.sourceAt and book.at and book.at<stats.sourceAt then book,prev=nil,nil end
     local ahCost, estimated, at, highest, ahQuantity, lotEnd
     local stored = self:State().depth[k]
-    if book and not book.commodity then
+    if book and not book.commodity and not book.individualListings then
         -- Equipment auctions are indivisible, even when only one reagent is
         -- needed. Older depth snapshots without lot boundaries are not enough.
         if stored and stored.lots then
@@ -121,7 +124,7 @@ function P:Source(key, quantity, path, usage, depth, budget)
         candidates[#candidates + 1] = {cost = ahCost, method = "Auction", leaves = {leaf}, usage = u, estimated = estimated, at = at}
     end
     local vendor = self:State().vendorQuotes[key.itemID]
-    if vendor and vendor.at >= time() - A.HISTORY_SECONDS and not vendor.extended
+    if vendor and not vendor.restricted and vendor.at >= time() - A.HISTORY_SECONDS and not vendor.extended
         and A.Key(vendor.key or A.BasicKey(key.itemID)) == k then
         local used = usage["vendor:" .. key.itemID] or 0
         local bundles = math.ceil(quantity / vendor.bundle); local units = bundles * vendor.bundle
@@ -160,106 +163,6 @@ function P:Source(key, quantity, path, usage, depth, budget)
     best.key, best.quantity = key, quantity
     return best, best.usage or usage
 end
-function P:AddQueue(id, quantity, front)
-    local r, s = self:KnownRecipe(id), self:State()
-    if not r or r.incomplete or r.disabled or not P.Whole(quantity, 1, 10000) then return false, "Select a complete learned recipe and 1-10000 crafts." end
-    if self.craftRun then return false, "Wait for the current craft to settle." end
-    for i, e in ipairs(s.craftQueue) do
-        if tostring(e.recipeID) == tostring(id) then
-            if e.count + quantity > 10000 then return false, "Recipe queue limit is 10000 crafts." end
-            e.count = e.count + quantity
-            if front and i > 1 then table.remove(s.craftQueue, i); table.insert(s.craftQueue, 1, e) end
-            self:Changed(); return true
-        end
-    end
-    local e = {recipeID = id, count = quantity, at = time()}
-    if front then table.insert(s.craftQueue, 1, e) else s.craftQueue[#s.craftQueue + 1] = e end
-    self:Changed(); return true
-end
-function P:RemoveQueue(entry)
-    if self.craftRun then return false end
-    for i, e in ipairs(self:State().craftQueue) do if e == entry then table.remove(self:State().craftQueue, i); self:Changed(); return true end end
-    return false
-end
-function P:QueueRows()
-    local rows = {}
-    for _, e in ipairs(self:State().craftQueue) do
-        local r = self:KnownRecipe(e.recipeID)
-        rows[#rows + 1] = {name = r and r.name or "Recipe unavailable: " .. tostring(e.recipeID), key = r and r.key or A.BasicKey(0),
-            recipe = r, queue = e, quantity = e.count, status = r and r.profession or "Reimport your profession"}
-    end
-    return rows
-end
-function P:QueuePlan()
-    local signature = A.AnalyticsRevision() .. ":" .. self.revision
-    if self.plan and self.plan.signature == signature and self.plan.state == A.features then return self.plan end
-    local plan = {signature = signature, state = A.features, rows = {}, leaves = {}, dependencies = {}, cost = 0, complete = true, estimated = false}
-    local needs, order, pending, usage = {}, {}, {}, {}
-    for _, e in ipairs(self:State().craftQueue) do
-        local r = self:KnownRecipe(e.recipeID)
-        if r and not r.incomplete then
-            local k = A.Key(r.key); pending[k] = (pending[k] or 0) + e.count * (r.minimumOutput or r.output)
-            for _, mat in ipairs(r.reagents) do
-                local key, ambiguous = A.KeyForLink(mat.id); k = A.Key(key)
-                if not needs[k] then needs[k] = {key = key, quantity = 0, ambiguous = ambiguous}; order[#order + 1] = k end
-                needs[k].quantity = needs[k].quantity + mat.quantity * e.count
-            end
-        else plan.complete = false end
-    end
-    -- Reserve all direct owned inputs before exploring optional intermediates.
-    for _, k in ipairs(order) do
-        local row = needs[k]; local stock = self:Stock(row.key, A.Option("includeAlts"), false)
-        usage["stock:" .. k] = math.min(row.quantity, stock.bags + stock.bank + stock.mail)
-    end
-    local budget = {left = 1024}
-    for _, k in ipairs(order) do
-        local row = needs[k]; local stock = self:Stock(row.key, A.Option("includeAlts"), false)
-        row.owned = math.min(row.quantity, stock.bags + stock.bank + stock.mail)
-        row.queued = math.min(math.max(0, row.quantity - row.owned), pending[k] or 0)
-        row.missing = math.max(0, row.quantity - row.owned - row.queued)
-        row.name = A.ResolveName(row.key); row.stock = stock
-        -- Owned materials carry their replacement value; only missing inputs
-        -- contribute to the cash/material shopping plan below.
-        local valuation = A.MarketEstimate(row.key).price
-        row.ownedValue = valuation and row.owned * valuation
-        if row.owned > 0 and not valuation then plan.complete = false end
-        if row.ownedValue then plan.cost = plan.cost + row.ownedValue end
-        if row.missing > 0 then
-            row.source, usage = self:Source(row.key, row.missing, {}, usage, 0, budget)
-            if row.ambiguous or not row.source.cost then plan.complete = false
-            else plan.cost = plan.cost + row.source.cost end
-            plan.estimated = plan.estimated or row.source.estimated
-            for _, leaf in ipairs(row.source.leaves or {}) do plan.leaves[#plan.leaves + 1] = leaf end
-            for _, dep in ipairs(row.source.dependencies or {}) do plan.dependencies[#plan.dependencies + 1] = dep end
-        end
-        plan.rows[#plan.rows + 1] = row
-    end
-    if not plan.complete then plan.cost = nil end
-    self.plan = plan; return plan
-end
-function P:PrepareDependencies()
-    local dependencies = self:QueuePlan().dependencies
-    if self.craftRun then return 0 end
-    local added = 0
-    -- Reverse prepend preserves dependency-before-parent order.
-    for i = #dependencies, 1, -1 do local d = dependencies[i]; if self:AddQueue(d.recipeID, d.count, true) then added = added + 1 end end
-    self:Changed(); return added
-end
-function P:ShopQueue()
-    local plan, rows, index = self:QueuePlan(), {}, {}
-    for _, leaf in ipairs(plan.leaves) do
-        if leaf.method == "Auction" then
-            local k = A.Key(leaf.key); local row = index[k]
-            if not row then row = {key = leaf.key, name = A.ResolveName(leaf.key), quantity = 0, maximum = 0}; rows[#rows + 1] = row; index[k] = row end
-            row.quantity = row.quantity + leaf.quantity; row.maximum = math.max(row.maximum, math.ceil(leaf.maximum or 0))
-        end
-    end
-    A.db.lists["Profession queue"] = rows; A.Market.listName = "Profession queue"
-    if A.ahOpen then
-        A.OpenSuite("Shopping"); A.suite.listName:SetText("Profession queue"); A.Market.rows, A.Market.view = rows, "saved"; A.RefreshSuite()
-    end
-    return #rows, plan.complete and "Shopping list saved. Refresh live prices before buying." or "Partial shopping list saved; resolve unknown sources in Materials."
-end
 function P:SaveRestock(id, target, minimum, cap)
     local r = self:KnownRecipe(id)
     if not r or not P.Whole(target, 0, 100000) or not P.Whole(minimum, 0, 1e12) or not P.Whole(cap, 1, 10000) then return false end
@@ -271,22 +174,17 @@ function P:RestockRows()
     for _, rule in pairs(self:State().craftRestock) do
         local r = self:KnownRecipe(rule.recipeID)
         if r then
-            local stock = self:Stock(r.key, A.Option("includeAlts"), true)
+            local stock = self:Stock(r.key, A.Option("includeAlts"))
             local output = r.minimumOutput or r.output or 1
             local n = math.min(rule.cap, math.ceil(math.max(0, rule.target - stock.total) / output))
             local quote = n > 0 and self:Returns(r, n) or self:Returns(r, 1)
             local profitable = quote.profit and quote.profit / quote.quantity >= rule.minimum
             rows[#rows + 1] = {key = r.key, recipe = r, name = r.name, rule = rule, stock = stock, quantity = n,
                 profit = quote.profit, ready = n > 0 and profitable and not quote.stale and not quote.incomplete,
-                status = n == 0 and "Stock target met" or not profitable and "Below minimum / unknown profit" or quote.stale and "Refresh stale prices" or "Ready to queue"}
+                status = n == 0 and "Stock target met" or not profitable and "Below minimum / unknown profit" or quote.stale and "Refresh stale prices" or "Ready to craft"}
         end
     end
     table.sort(rows, function(a, b) return a.name < b.name end); return rows
-end
-function P:QueueRestock()
-    local n = 0
-    for _, row in ipairs(self:RestockRows()) do if row.ready and self:AddQueue(row.recipe.id, row.quantity) then n = n + 1 end end
-    return n
 end
 function P:SaveGroup(name, rule, key)
     if not name or name == "" or #name > 40 or not rule or not P.Whole(rule.minimum, 0, 1e12)
@@ -310,7 +208,7 @@ end
 function P:ValidateGroup(row, quantity, price)
     local g = self:GroupFor(row.key); if not g then return true end
     if price < g.minimum or price > g.maximum then return false, "Price is outside the group's minimum / maximum." end
-    local stock = self:Stock(row.key, false, false)
+    local stock = self:Stock(row.key, false)
     -- Keep stock uses live bags; stale bank/mail snapshots cannot authorize a sale.
     local bags = A.BagSnapshot(false, true).counts[A.Key(row.key)] or 0
     if bags - quantity < g.keep then return false, "This would use the group's keep-in-bags stock." end

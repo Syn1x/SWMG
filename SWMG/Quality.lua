@@ -28,6 +28,7 @@ function A.QualityPrice(key, at, complete)
     if q.fullScan and complete ~= true then return false, "Complete market scan required" end
     if q.minDays > 0 then
         local stats = A.PriceStats(key)
+        if stats.pending then A.RequestItemHistory(key,false) end
         if stats.pending or (stats.scanDays or 0) < q.minDays then return false, "Not enough observed history days" end
     end
     return true
@@ -44,7 +45,7 @@ function A.QualityDE(row,snapshot,prices)
     local q = A.QualitySettings()
     if q.minSamples > 0 and A.LearningStats(row.item).count < q.minSamples then return false, "Not enough observed DE results" end
     for _, output in ipairs(row.breakdown or {}) do
-        local key, ambiguous = A.KeyForLink(output.id, true)
+        local key, ambiguous = A.SavedMarketKey(A.BasicKey(output.id))
         if ambiguous then return false, "Material variant unclear" end
         local quote = (snapshot.preview or snapshot.gearOnly) and prices[output.id]
         local materialAt = snapshot.completedAt or snapshot.startedAt

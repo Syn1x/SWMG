@@ -8,8 +8,8 @@ local function reset()
     done,active,level={},{},32;UnitLevel=function()return level end
     C_QuestLog={IsQuestFlaggedCompleted=function(id)return done[id]==true end,IsOnQuest=function(id)return active[id]==true end}
     A.Writs={
-        {id=501,quest=901,itemID=101,name='Bright Potion',quantity=1,rep=75,minLevel=10,profession='Alchemy',tier='Journeyman',npc='Tester',zone='Wetlands',x=50.2,y=37.7},
-        {id=502,quest=902,itemID=102,name='Cloth Vest',quantity=1,rep=125,minLevel=10,profession='Tailoring',tier='Expert'}}
+        {id=501,quest=901,itemID=101,name='Bright Potion',quantity=1,rep=175,minLevel=10,profession='Alchemy',tier='Journeyman',npc='Tester',zone='Wetlands',x=50.2,y=37.7},
+        {id=502,quest=902,itemID=102,name='Cloth Vest',quantity=1,rep=225,minLevel=10,profession='Tailoring',tier='Expert'}}
     for _,id in ipairs({101,102,201,202,501,502})do T.setupItem(id,1,7,1);F.item(id).name='Item name '..id;F.item(id).maxStack=200 end
     M:Remember(T.key(501),'Potion writ',100,20);M:Remember(T.key(502),'Vest writ',1000,20)
     M:Remember(T.key(101),'Bright Potion',1000,500);M:Remember(T.key(102),'Cloth Vest',200,50)
@@ -35,16 +35,51 @@ test('bundled writ catalogue contains all 150 unique quests with verified quanti
     eq(#data,150);local ids,quests,tiers={},{},{}
     for _,w in ipairs(data)do
         check(not ids[w.id] and not quests[w.quest]);ids[w.id],quests[w.quest]=true,true
-        eq(w.minLevel,10);check(w.quantity>=1);check(w.itemID>0 and w.spellID>0)
-        eq(w.rep,({Journeyman=75,Expert=125,Artisan=200})[w.tier]);tiers[w.tier]=(tiers[w.tier]or 0)+1
+        eq(w.minLevel,({Journeyman=10,Expert=20,Artisan=35})[w.tier]);check(w.quantity>=1);check(w.itemID>0 and w.spellID>0)
+        eq(w.rep,({Journeyman=175,Expert=225,Artisan=300})[w.tier]);tiers[w.tier]=(tiers[w.tier]or 0)+1
+        eq(A.WritTiers[w.tier].pouchMax,({Journeyman=10000,Expert=25000,Artisan=60000})[w.tier])
         if w.itemID==8069 then eq(w.quantity,200)end
     end
     eq(tiers.Journeyman,45);eq(tiers.Expert,60);eq(tiers.Artisan,45)
 end)
+test('writ rankings use the cheapest accessible stocked vendor or fall back to the AH',function()
+    local s=reset()
+    local function offer(name,price,stock,restricted)
+        return {id=101,key=T.key(101),at=time(),bundle=1,price=price,available=stock,vendor=name,restricted=restricted}
+    end
+    s.vendorQuotes[101]=offer('Locked',1,-1,true)
+    s.vendorStock={cheap=offer('Available',50,1,false),out=offer('Empty',5,0,false)}
+    view();eq(row(501).buyPart.vendor,'Available');eq(row(501).total,150)
+    s.vendorStock.cheap.restricted=true;P:Changed();A.RefreshProfessions();settle()
+    eq(row(501).buyPart.method,'AH');eq(row(501).total,1100)
+end)
+test('unchanged writ prices survive a minute boundary and expire at the quality cutoff',function()
+    reset();A.SaveQuality({fullScan=false,maxAgeHours=1,minDays=0,minSamples=0});view()
+    local cache=P.writCache;T.advance(61)
+    local rows,_,pending=P:WritRows('');eq(rows,cache.rows);check(not pending);check(cache.refreshAt)
+    T.advance(cache.refreshAt-time()+1);rows,_,pending=P:WritRows('');check(pending)
+end)
 test('writ ranking includes purchase of the writ and supports total cost versus cost per reputation',function()
-    reset();local v=view();eq(#v.data,2);eq(v.data[1].writ.id,501);eq(row(501).total,1100);eq(row(502).total,1200)
-    near(row(501).perRep,1100/75);P:WritSettings().sort='Rep';A.RefreshProfessions();settle();eq(v.data[1].writ.id,502)
+    reset();local v=view();eq(#v.data,2);eq(v.data[1].writ.id,502);eq(row(501).total,1100);eq(row(502).total,1200)
+    near(row(501).perRep,1100/175);eq(P:WritSettings().sort,'Rep');eq(v.modeButton:GetText(),'Lowest cost / rep')
+    P:WritSettings().sort='Total';A.RefreshProfessions();settle();eq(v.data[1].writ.id,501)
     eq(#T.calls(),0)
+end)
+test('maximum pouch sort can reverse the upfront ranking and keeps the purchase total intact',function()
+    reset();M:Remember(T.key(502),'Vest writ',11000,20)
+    local v=view();eq(v.data[1].writ.id,501);near(row(501).bestCasePerRep,(1100-10000)/175)
+    v.modeButton.scripts.OnClick();T.choose('Best case / rep');settle()
+    eq(v.data[1].writ.id,502);eq(T.plain(v.profitHeading:GetText()),'Best case / rep')
+    eq(row(502).total,11200);near(row(502).bestCasePerRep,(11200-25000)/225)
+    v.selected=row(502);A.RefreshProfessions()
+    local prices=v.writBuy.prices;local text=T.plain(prices.limits:GetText())
+    check(text:find('Pouch up to '..A.PlainMoney(25000),1,true))
+    check(text:find('Best case / rep: '..A.PlainMoney(math.ceil(-13800/225)),1,true))
+    check(T.plain(prices.total:GetText()):find(A.PlainMoney(11200),1,true))
+    M:Remember(T.key(502),'Vest writ',24800,20);A.RefreshProfessions();settle();eq(row(502).bestCasePerRep,0)
+    M:Remember(T.key(502),'Vest writ',nil,0);A.RefreshProfessions();settle()
+    eq(row(502).bestCasePerRep,nil);eq(v.data[#v.data].writ.id,502)
+    check(T.plain(prices.limits:GetText()):find('Best case / rep: --',1,true))
 end)
 test('writs compare known crafting recipes with finished-item prices without using unlearned or alt recipes',function()
     local s=reset();local r=recipe();view();eq(row(501).route,'Craft');eq(row(501).total,300)
@@ -84,11 +119,11 @@ test('owned writs reduce cash needed but disabling bag credit restores the full 
     view();eq(row(501).writPart.cost,0);eq(row(501).total,1000)
     P:WritSettings().owned=false;A.RefreshProfessions();settle();eq(row(501).total,nil);eq(#T.calls(),0)
 end)
-test('accepted writ quests do not require a second writ and completed dailies disappear until reset',function()
+test('accepted writ quests do not require a second writ and completed writs stay hidden on this character',function()
     reset();active[901]=true;M:Remember(T.key(501),'Potion writ',nil,0);view();eq(row(501).total,1000)
     done[901]=true;T.event('QUEST_TURNED_IN',901);A.RefreshProfessions();settle();check(not row(501))
     P:WritSettings().available=false;A.RefreshProfessions();settle();check(row(501).done);eq(#A.professionPanel.data,1);eq(A.professionPanel.data[1].writ.id,501)
-    done[901]=false;P:WritSettings().available=true;T.event('DAILY_QUESTS_RESET');A.RefreshProfessions();settle();check(row(501))
+    done[901]=false;P:WritSettings().available=true;T.event('DAILY_QUESTS_RESET');A.RefreshProfessions();settle();check(not row(501))
 end)
 test('writ availability follows character level and keeps all locked entries accessible through Options',function()
     reset();level=9;view();eq(#A.professionPanel.data,0)
@@ -110,21 +145,21 @@ test('warm writ tab switches reuse cost rows without rebuilding the recipe catal
     reset();recipe();local v=view();local rows=v.data;local quote,catalogue=P.WritQuote,P.DECatalogueStep;local work=0
     P.WritQuote=function(...)work=work+1;return quote(...)end
     P.DECatalogueStep=function(...)work=work+1;return catalogue(...)end
-    for _=1,20 do A.OpenProfessions('Materials');A.OpenProfessions('Writs');settle()end
+    for _=1,20 do A.OpenProfessions('Cooldowns');A.OpenProfessions('Writs');settle()end
     eq(v.data,rows);eq(work,0);eq(#T.calls(),0)
     P.WritQuote,P.DECatalogueStep=quote,catalogue
 end)
 test('writ filters use separate dropdowns and preserve other profession page settings',function()
     reset();local v=view();local old=P:CraftDEProfession()
     v.professionFilter.scripts.OnClick();T.choose('Tailoring');settle();eq(#v.data,1);eq(v.data[1].writ.id,502);eq(P:CraftDEProfession(),old)
-    v.modeButton.scripts.OnClick();T.choose('Lowest cost / rep');settle();eq(P:WritSettings().sort,'Rep')
+    v.modeButton.scripts.OnClick();T.choose('Lowest total');settle();eq(P:WritSettings().sort,'Total')
     v.professionFilter.scripts.OnClick();T.choose('All professions');settle()
     v.query:SetText('Wetlands');v.searchButton.scripts.OnClick();settle();eq(#v.data,1);eq(v.data[1].writ.id,501)
     eq(#T.calls(),0)
 end)
 test('writ list and details show costs reputation materials and locations without enabling offline trades',function()
     reset();recipe();local v=view();v.rows[1].scripts.OnClick(v.rows[1]);v.writBuy.details.scripts.OnClick();local detail=T.plain(v.detail:GetText())
-    check(detail:find('75 base reputation',1,true));check(detail:find('Wetlands',1,true));check(detail:find('Herb x 2',1,true))
+    check(detail:find('175 base reputation',1,true));check(detail:find('Wetlands',1,true));check(detail:find('Herb x 2',1,true))
     check(v.profitHeading:IsShown() and v.batchHeading:IsShown());check(not v.batchHelp:IsShown())
     A.ahOpen=false;A.RefreshProfessions();for i=1,3 do check(not v.actions[i].enabled)end;eq(#T.calls(),0)
     A.ahOpen=true;A.OpenProfessions('Craft -> DE');eq(v.profitHeading:GetText(),A.ValueText('Profit / craft','positive',true))
@@ -141,7 +176,7 @@ test('writ work yields pauses offscreen and separates cached results by characte
     reset();local w=A.Writs[1];A.Writs={}
     for i=1,150 do local r={};for k,x in pairs(w)do r[k]=x end;r.id=500+i;r.quest=900+i;A.Writs[i]=r end
     A.OpenProfessions('Writs');local job=P.writJob;A.WritWork(A.WorkBudget(2,100));check(P.writJob);check(job.index<=3)
-    A.OpenProfessions('Materials');local index=job.index;for _=1,10 do A.BackgroundTick()end;eq(job.index,index)
+    A.OpenProfessions('Cooldowns');local index=job.index;for _=1,10 do A.BackgroundTick()end;eq(job.index,index)
     A.OpenProfessions('Writs');settle();eq(#A.professionPanel.data,150)
     local scope=M.scope;M.scope=scope:gsub('[^/]+$','NewCharacter');A.InitFeatures()
     local rows=P:WritRows('');eq(#rows,0);M.scope=scope;A.InitFeatures();eq(#T.calls(),0)
@@ -328,15 +363,22 @@ test('checked writ groups keep their positions while averages update and explici
 end)
 
 test('writ difficulty dropdown filters all three catalogue tiers without auction requests',function()
-    reset();A.Writs=data;local v=view();eq(#v.data,150);check(v.writTier:IsShown())
-    for _,case in ipairs({{'Journeyman',75,45},{'Expert',125,60},{'Artisan',200,45}})do
+    reset();level=35;A.Writs=data;local v=view();eq(#v.data,150);check(v.writTier:IsShown())
+    for _,case in ipairs({{'Journeyman',175,45},{'Expert',225,60},{'Artisan',300,45}})do
         v.writTier.scripts.OnClick();T.choose(case[1]..' - '..case[2]..' rep');settle()
         eq(#v.data,case[3]);eq(P:WritSettings().tier,case[1]);eq(v.writTier:GetText(),case[1]..' - '..case[2]..' rep')
         for _,r in ipairs(v.data)do eq(r.writ.tier,case[1]);eq(r.rep,case[2])end
     end
     v.writTier.scripts.OnClick();T.choose('All difficulties');settle();eq(#v.data,150);eq(P:WritSettings().tier,nil);eq(#T.calls(),0)
 end)
-test('writ difficulty combines with profession search destination and daily availability',function()
+test('real expert and artisan writs unlock at their hotfixed level boundaries',function()
+    reset();level=19;A.Writs=data;local v=view();eq(#v.data,45)
+    for _,case in ipairs({{20,105},{34,105},{35,150}})do
+        level=case[1];T.event('PLAYER_LEVEL_UP',level);A.RefreshProfessions();settle();eq(#v.data,case[2])
+    end
+    eq(#T.calls(),0)
+end)
+test('writ difficulty combines with profession search destination and character availability',function()
     reset();A.Writs[2].npc,A.Writs[2].zone='Tester','Wetlands';local v=view()
     P:WritSettings().tier='Expert';P:WritSettings().profession='Tailoring';P:WritSettings().zone='Wetlands'
     v.queryText='vest';A.RefreshProfessions();settle();eq(#v.data,1);eq(v.data[1].writ.id,502)
@@ -344,19 +386,19 @@ test('writ difficulty combines with profession search destination and daily avai
     P:WritSettings().available=false;A.RefreshProfessions();settle();eq(#v.data,1);check(v.data[1].done)
     P:WritSettings().tier='Journeyman';A.RefreshProfessions();settle();eq(#v.data,0);eq(#T.calls(),0)
 end)
-test('writ cost per rep ranks 75 125 and 200 point turn-ins by full cost not sticker price',function()
-    reset();A.Writs[3]={id=503,quest=903,itemID=103,name='Artisan Item',quantity=2,rep=200,minLevel=10,profession='Alchemy',tier='Artisan'}
+test('writ cost per rep ranks 175 225 and 300 point turn-ins by full cost not sticker price',function()
+    reset();A.Writs[3]={id=503,quest=903,itemID=103,name='Artisan Item',quantity=2,rep=300,minLevel=10,profession='Alchemy',tier='Artisan'}
     M:Remember(T.key(503),'Artisan writ',500,20);M:Remember(T.key(103),'Artisan Item',500,20)
-    local v=view();v.modeButton.scripts.OnClick();T.choose('Lowest cost / rep');settle()
+    local v=view();eq(P:WritSettings().sort,'Rep')
     eq(v.data[1].writ.id,503);eq(v.data[2].writ.id,502);eq(v.data[3].writ.id,501)
-    eq(row(503).total,1500);near(row(503).perRep,7.5);near(row(502).perRep,9.6);near(row(501).perRep,1100/75)
+    eq(row(503).total,1500);near(row(503).perRep,5);near(row(502).perRep,1200/225);near(row(501).perRep,1100/175)
     v.selected=row(503);A.RefreshProfessions();local text=T.plain(v.writBuy.prices.limits:GetText())
-    check(text:find('Artisan - 200 rep (base)',1,true));check(text:find('Buy cost / rep: '..A.PlainMoney(8),1,true))
+    check(text:find('Artisan - 300 rep (base)',1,true));check(text:find('Buy cost / rep: '..A.PlainMoney(5),1,true))
     M:Remember(T.key(103),'Artisan Item',nil,0);A.RefreshProfessions();settle();eq(row(503).perRep,nil)
     check(T.plain(v.writBuy.prices.limits:GetText()):find('Buy cost / rep: --',1,true));eq(#T.calls(),0)
 end)
 test('writ difficulty persists across warm tab changes and stays separate from crate tiers',function()
-    reset();local v=view();v.writTier.scripts.OnClick();T.choose('Expert - 125 rep');settle();local rows=v.data
+    reset();local v=view();v.writTier.scripts.OnClick();T.choose('Expert - 225 rep');settle();local rows=v.data
     local quote=P.WritQuote;local count=0;P.WritQuote=function(...)count=count+1;return quote(...)end
     for _=1,20 do A.OpenProfessions('Crates');check(not v.writTier:IsShown());A.OpenProfessions('Writs');settle()end
     eq(v.data,rows);eq(count,0);eq(P:WritSettings().tier,'Expert');eq(P:CrateSettings().tier,nil)
@@ -366,13 +408,13 @@ test('writ difficulty changes clear held list ordering and recompute destination
     reset();A.Writs[2].npc,A.Writs[2].zone='Tester','Wetlands';local v=view()
     P:WritSettings().sort='DestinationCost';A.RefreshProfessions();settle();eq(P.writCache.summary.groups[1].average,1150)
     P:HoldWritOrder(v);v.selected=v.data[1];v.offset=1
-    v.writTier.scripts.OnClick();T.choose('Expert - 125 rep');settle()
+    v.writTier.scripts.OnClick();T.choose('Expert - 225 rep');settle()
     eq(P.writOrder,nil);eq(v.selected,nil);eq(v.offset,0);eq(#v.data,1)
     eq(P.writCache.summary.groups[1].average,1200);eq(P.writCache.summary.groups[1].count,1);eq(#T.calls(),0)
 end)
 test('writ difficulty controls cannot alter a pending transaction',function()
     reset();local v=view();v.writTier.scripts.OnClick();check(A.actionMenu)
-    M.pending={kind='test'};T.choose('Expert - 125 rep');eq(P:WritSettings().tier,nil)
+    M.pending={kind='test'};T.choose('Expert - 225 rep');eq(P:WritSettings().tier,nil)
     A.RefreshProfessions();check(not v.writTier.enabled);v.writTier.scripts.OnClick();check(not A.actionMenu)
     M.pending=nil;P:WritSettings().tier='invalid';eq(P:WritSettings().tier,nil)
     eq(#T.calls(),0)

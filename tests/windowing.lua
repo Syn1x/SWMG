@@ -3,6 +3,8 @@ local A, M, test, eq, check, near = T.A, T.M, T.test, T.eq, T.check, T.near
 local originalCreate, originalParent, originalAH, originalLib = CreateFrame, UIParent, AuctionHouseFrame, LibStub
 local function geometry(f, width, height)
     f.width, f.height, f.scale = width, height, 1
+    f.SetWordWrap=function(self,value)self.wrap=value end
+    f.SetMaxLines=function(self,value)self.maxLines=value end
     local createFontString=f.CreateFontString
     f.CreateFontString=function(self,...)return geometry(createFontString(self,...))end
     f.SetSize = function(self, w, h)
@@ -157,6 +159,16 @@ test('shared Auctionator tab owns a proxy so native tab selection never hides th
     check(A.SetSuiteDetached(false)); check(f:IsShown()); check(A.suiteHost:IsShown()); eq(f.tab, 'History')
     A.NativeBuy(); check(not f:IsShown()); check(not A.suiteHost:IsShown())
 end)
+test('native item search brings Buy in front of detached Selling and fills the editable search box',function()
+    reset(true);open('Selling');A.SetSuiteDetached(true)
+    local box=T.widget();box.SetFocus=function(self)self.focused=true end
+    AuctionHouseFrame.SearchBar={SearchBox=box}
+    AuctionHouseFrame:SetDisplayMode(AuctionHouseFrameDisplayMode.ItemSell)
+    A.FillAuctionSearch({key=T.key(10940),name='Strange Dust'})
+    eq(AuctionHouseFrame.displayMode,AuctionHouseFrameDisplayMode.Buy)
+    eq(box:GetText(),'Strange Dust');check(box.focused)
+    check(A.auctionFloat:IsShown());eq(A.auctionFloat:GetFrameStrata(),'LOW');eq(A.suite.tab,'Selling')
+end)
 test('shared AH tabs keep their library anchors through opening, skin layout, pop-out and docking', function()
     for _,swmgFirst in ipairs({true,false}) do
         reset(true)
@@ -217,7 +229,28 @@ test('a saved popped-out preference can open offline and later attach an AH tab 
     T.event('AUCTION_HOUSE_SHOW'); check(A.auctionButton); eq(A.suite:GetParent(), A.auctionFloat.body); check(A.auctionFloat:IsShown())
     A.auctionButton.scripts.OnClick(); eq(A.suite.tab, 'Ledger'); eq(#T.calls(), 0)
 end)
-test('opening the AH reopens a closed popped-out suite with its tab size and drafts preserved',function()
+test('the docked launcher opens Home again after leaving SWMG',function()
+    for _,library in ipairs({false,true})do
+        reset(library);T.event('AUCTION_HOUSE_SHOW');local calls=#T.calls()
+        A.auctionButton.scripts.OnClick()
+        local f=A.suite;eq(f.tab,'Home');check(f.panels.Home:IsShown())
+        open('Selling')
+        if library then A.dockProxy:Hide() else A.NativeBuy() end
+        check(not f:IsShown());A.auctionButton.scripts.OnClick()
+        eq(f.tab,'Home');check(f.panels.Home:IsShown());eq(#T.calls(),calls)
+    end
+end)
+
+test('the offline slash command opens Home and explicit materials navigation still works',function()
+    reset();open('Selling');A.SetSuiteDetached(true);T.event('AUCTION_HOUSE_CLOSED')
+    local calls=#T.calls()
+    SlashCmdList.FOREVERDISENCHANT('')
+    eq(A.suite.tab,'Home');check(A.auctionFloat:IsShown() and A.suite.panels.Home:IsShown())
+    SlashCmdList.FOREVERDISENCHANT('materials')
+    eq(A.suite.tab,'Materials');eq(#T.calls(),calls)
+end)
+
+test('opening the AH reopens a closed pop-out on Home and preserves its size and selling draft',function()
     for _,library in ipairs({false,true})do
         reset(library);open('Selling');A.SetSuiteDetached(true)
         local f,host=A.suite,A.auctionFloat
@@ -226,7 +259,7 @@ test('opening the AH reopens a closed popped-out suite with its tab size and dra
         T.event('AUCTION_HOUSE_CLOSED')
         check(not host:IsShown());check(not f:IsShown());local calls=#T.calls()
         T.event('AUCTION_HOUSE_SHOW')
-        check(host:IsShown() and f:IsShown());eq(f:GetParent(),host.body);eq(f.tab,'Selling')
+        check(host:IsShown() and f:IsShown());eq(f:GetParent(),host.body);eq(f.tab,'Home');check(f.panels.Home:IsShown())
         eq(host:GetWidth(),1300);eq(host:GetHeight(),960)
         eq(f.sellQty:GetText(),'7');eq(f.sellPrice:GetCopper(),23456);eq(#T.calls(),calls)
     end
@@ -248,7 +281,7 @@ test('docked preference stays manual and closing a pop-out keeps it closed until
     host.close.scripts.OnClick();A.RefreshSuite();A.RelayoutWindows();T.tick()
     check(not host:IsShown());check(not f:IsShown())
     T.event('AUCTION_HOUSE_CLOSED');T.event('AUCTION_HOUSE_SHOW')
-    check(host:IsShown() and f:IsShown());eq(f.tab,'History')
+    check(host:IsShown() and f:IsShown());eq(f.tab,'Home')
     A.SetSuiteDetached(false);T.event('AUCTION_HOUSE_CLOSED');T.event('AUCTION_HOUSE_SHOW')
     check(not host:IsShown());check(not f:IsShown());check(not A.suiteDetached)
 end)
@@ -463,7 +496,7 @@ end)
 test('switching between compact crafting and auction lists restores each footer at the same height',function()
     local f,host=recipeViewport();host:SetSize(1096,912)
     local count=f.visibleRows;local footer=f.previousPage.point[3];local requests=#T.calls()
-    A.OpenSuite('My Auctions');eq(f.previousPage.point[3],-548-A.CanvasExtraHeight(f))
+    A.OpenSuite('My Auctions');eq(f.previousPage.point[3],-576-A.CanvasExtraHeight(f))
     A.OpenSuite('Crafting');eq(f.visibleRows,count);eq(f.previousPage.point[3],footer)
     check(A.SetSuiteDetached(false));eq(f.visibleRows,13);eq(f.previousPage.point[3],-579)
     check(199+f.visibleRows*28<-f.previousPage.point[3]);eq(#T.calls(),requests)
@@ -509,29 +542,29 @@ local function auctionViewport(count)
     A.auctionFloat:SetSize(1096,716);A.RefreshSuite()
     return A.suite,A.auctionFloat
 end
-test('expanded auction windows show all twelve listings with a compact cancellation footer',function()
-    local f,host=auctionViewport(16);eq(shownRows(f.rows),12)
+test('expanded auction windows use the freed cancellation footer space for listings',function()
+    local f,host=auctionViewport(16);eq(shownRows(f.rows),13)
     local calls=#T.calls();host:SetSize(1096,1000)
     check(f.visibleRows>8);eq(shownRows(f.rows),16);eq(f.rows[16].data.auctionID,16)
     check(f.count:GetText():find('1-16 of 16',1,true));eq(#T.calls(),calls)
 end)
 
 
-test('auction list growth preserves selection moves cancel controls and reuses its row pool on shrink',function()
+test('auction list growth preserves selection and leaves cancellation controls in the top row',function()
     local f,host=auctionViewport()
     f.rows[3].scripts.OnClick(f.rows[3]);local selected=f.selected
     local requests=#T.calls();host:SetSize(1096,1000)
     local extra=f.faCanvasHeight-660;local pool=#f.rows
-    eq(f.selected,selected);eq(f.cancel.point[3],-614-extra)
-    eq(f.previousPage.point[3],-548-extra);eq(f.detail.point[3],-587-extra)
+    eq(f.selected,selected);eq(f.cancel.point[3],-127);eq(f.cancelType.point[3],-127)
+    eq(f.previousPage.point[3],-576-extra);eq(f.detail.point[3],-615-extra)
     check(199+f.visibleRows*28<-f.previousPage.point[3])
     for _=1,30 do f.tablePanel.scripts.OnMouseWheel(f.tablePanel,-1)end
     eq(f.offset,40-f.visibleRows);eq(f.rows[f.visibleRows].data.auctionID,40)
-    host:SetSize(1096,716);eq(f.visibleRows,12);eq(shownRows(f.rows),12);eq(f.selected,selected)
-    eq(f.cancel.point[3],-614);eq(#f.rows,pool)
+    host:SetSize(1096,716);eq(f.visibleRows,13);eq(shownRows(f.rows),13);eq(f.selected,selected)
+    eq(f.cancel.point[3],-127);eq(#f.rows,pool)
     host:SetSize(1096,1000);eq(#f.rows,pool);eq(f.selected,selected)
-    check(A.SetSuiteDetached(false));eq(f.visibleRows,12);eq(shownRows(f.rows),12)
-    eq(f.cancel.point[3],-614);eq(#T.calls(),requests)
+    check(A.SetSuiteDetached(false));eq(f.visibleRows,13);eq(shownRows(f.rows),13)
+    eq(f.cancel.point[3],-127);eq(#T.calls(),requests)
 end)
 
 test('opening Shopping in an expanded window places new purchase controls beneath its extra rows',function()
@@ -579,7 +612,7 @@ test('all shared table pages use added height and leave their actual footer cont
         host:SetSize(1096,1000);check(f.visibleRows>base,page)
         local bottom=199+f.visibleRows*28;check(bottom+5<=-f.previousPage.point[3],page)
         if page=='History' or page=='VendorFlips' or page=='Selling'then check(base>=14,page)end
-        if page=='My Auctions'then check(-f.detail.point[3]+20<-f.cancel.point[3])end
+        if page=='My Auctions'then check(-f.cancel.point[3]+25<-f.tableHeader.point[3])end
         local pool=#f.rows;host:SetSize(1096,716);eq(f.visibleRows,base);eq(#f.rows,pool)
     end
     eq(#T.calls(),calls)
@@ -596,13 +629,13 @@ end)
 
 test('writs crates and every profession list gain rows and extend their scrollbars without scans',function()
     local f,host=recipeViewport();local P=A.Profession;local calls=#T.calls()
-    for _,page in ipairs({'Writs','Crates','Queue','Materials','Restock','Cooldowns','Leveling','Groups','Gathering','Sales','Transfers','Services'})do
+    for _,page in ipairs({'Writs','Crates','Restock','Cooldowns','Leveling','Groups','Gathering','Sales','Services'})do
         A.OpenProfessions(page);local v=A.professionPanel;host:SetSize(1096,716);A.RefreshProfessions()
         local count=v.visibleRows;host:SetSize(1096,1000);check(v.visibleRows>count,page)
         check(173+v.visibleRows*25<=-v.previousPage.point[3],page)
         eq(v.writWheel:GetHeight(),v.visibleRows*25);eq(v.writScroll:GetHeight(),v.visibleRows*25)
         if page=='Writs' or page=='Crates'then
-            eq(v.writCooldown.point[3],-579-A.CanvasExtraHeight(v))
+            eq(v.status.point[3],-616-A.CanvasExtraHeight(v))
             check(185+v.detailScroll:GetHeight()<500)
         end
         local pool=#v.rows;host:SetSize(1096,716);eq(v.visibleRows,count);eq(#v.rows,pool)
@@ -635,22 +668,17 @@ test('DE list fills the hidden breakdown space and grows with materials and batc
     eq(v.rows[v.visibleRows].data,rows[#rows]);eq(#T.calls(),calls)
 end)
 
-test('saved queues repost queues and character reports grow actual rows and preserve selection on shrink',function()
-    local saved,report,repost=A.SellingQueueRows,A.AccountReport,A.RepostQueue
+test('character reports grow actual rows and preserve selection on shrink',function()
+    local report=A.AccountReport
     local ok,why=xpcall(function()
-        local data,characters,entries={},{},{}
+        local characters={}
         for i=1,40 do
-            local key=T.key(90000+i)
-            data[i]={entry={id=i},key=key,name='Queued '..i,quantity=1,price=100,status='Ready'}
             characters[i]={scope='scope'..i,name='Character '..i,market='Market',result={profit=10,cash=20,sales=1,unknown=0}}
-            entries[i]={id=i,auctionID=i,key=key,name='Repost '..i,remaining=1,stage='Collect return'}
         end
-        A.SellingQueueRows=function()return data,{total=40,ready=40,posted=0}end
         A.AccountReport=function()return {characters=characters,transactions={},days=30,totals={profit=10,cash=20,sales=40,unknown=0}}end
-        A.RepostQueue=function()return entries end
         local f,host=auctionViewport();local calls=#T.calls()
-        for _,page in ipairs({'SellQueue','Accounts','Repost'})do
-            A.OpenSuite(page);host:SetSize(1096,716);A.RefreshSuite()
+        do
+            A.OpenSuite("Accounts");host:SetSize(1096,716);A.RefreshSuite()
             local v=A.GrowingPage(f);eq(shownRows(v.rows),v.baseRows)
             host:SetSize(1096,1000);check(v.visibleRows>v.baseRows);eq(shownRows(v.rows),v.visibleRows)
             v.rows[v.visibleRows].scripts.OnClick(v.rows[v.visibleRows]);local selected=v.selected
@@ -661,7 +689,7 @@ test('saved queues repost queues and character reports grow actual rows and pres
         end
         eq(#T.calls(),calls)
     end,debug.traceback)
-    A.SellingQueueRows,A.AccountReport,A.RepostQueue=saved,report,repost
+    A.AccountReport=report
     check(ok,why)
 end)
 
@@ -814,6 +842,172 @@ test('Settings gear opens the existing page locally and More has no Settings ent
     A.options.saleSound=false
     A.SetSuiteDetached(true);A.OpenSuite('Home');f.settingsButton.scripts.OnClick()
     eq(f.tab,'Settings');eq(A.Option('saleSound'),false);eq(#T.calls(),calls)
+end)
+
+test('font box resizes existing and future SWMG text without changing scale, edit values or custom colors',function()
+    reset();open('Settings')
+    local f=A.suite
+    local box,field=f.fontSize,f.optionFields[1]
+    local button=f.refreshList:GetFontString()
+    local scale,text,calls=f:GetScale(),field:GetText(),#T.calls()
+    eq(box:GetText(),'13')
+    eq(field.fontSize,13);eq(button.fontSize,13)
+    check(f.fontDown.point[2]+f.fontDown:GetWidth()<box.point[2])
+    check(box.point[2]+box:GetWidth()<f.fontUp.point[2])
+    check(f.fontUp.point[2]+f.fontUp:GetWidth()<f.farmTransparency.point[2])
+    local colors=0
+    button.SetTextColor=function() colors=colors+1 end
+    box:SetText('18');box.scripts.OnEnterPressed(box)
+    eq(A.db.options.fontSize,18);eq(box:GetText(),'18');eq(f.fontUp.enabled,false)
+    eq(field.fontSize,18);eq(button.fontSize,18);eq(colors,0)
+    eq(field:GetText(),text);eq(f:GetScale(),scale);eq(#T.calls(),calls)
+    local title=A.TextRole(f:CreateFontString(),'title')
+    eq(title.fontSize,18)
+    A.InitFeatures();eq(A.Option('fontSize'),18)
+    A.OpenSuite('Selling');eq(f.sellQty.fontSize,18)
+    A.OpenSuite('Settings');box:SetText('9');box.scripts.OnEditFocusLost(box)
+    eq(field.fontSize,9);eq(title.fontSize,9);eq(f.sellQty.fontSize,9);eq(f.fontDown.enabled,false)
+    box:SetText('13');box.scripts.OnEnterPressed(box)
+    eq(title.fontSize,13);eq(field.fontSize,13);eq(button.fontSize,13)
+end)
+
+test('short and long names keep the chosen size when reused, resized and shown on other pages',function()
+    reset();open('Settings')
+    local f=A.suite
+    local box=f.fontSize
+    for _,size in ipairs({18,15,9,13}) do
+        box:SetText(tostring(size));box.scripts.OnEnterPressed(box)
+        for _,tab in ipairs({'Shopping','Selling','Crafting','My Auctions','SaleHistory'}) do
+            A.OpenSuite(tab)
+            local a,b=f.rows[1].cells[1],f.rows[2].cells[1]
+            a.IsTruncated=function()return true end
+            a:SetText('Elixir of Shadow Power');b:SetText('Elixir of the Mongoose')
+            eq(a.fontSize,size);eq(b.fontSize,size);eq(f.headers[1].fontSize,size)
+            eq(f.rows[1].cells[3].fontSize,size)
+            eq(a.wrap,false);eq(a.maxLines,1);eq(a:GetHeight(),26);eq(f.tableStep,28)
+            check(f.rows[1]:GetHeight()*f.visibleRows+199+A.SuiteTableInset(f)<=A.SuiteTableFooter(f))
+            a:SetText('Mongoose');eq(a.fontSize,size)
+        end
+        A.OpenSuite('Disenchant')
+        local de=A.window
+        eq(de.rows[1].fields[1].fontSize,size)
+        eq(de.rows[1].fields[1].wrap,false);eq(de.rows[1].fields[1].maxLines,1);eq(de.listStep,28)
+        for _,page in ipairs({'Craft -> DE','First Aid','Writs','Crates'}) do
+            A.OpenProfessions(page)
+            local v=A.professionPanel
+            eq(v.rows[1].name.fontSize,size);eq(v.rows[1].amount.fontSize,size)
+            eq(v.writWheel:GetHeight(),v.visibleRows*v.listStep)
+            eq(v.rows[1].name.wrap,false);eq(v.rows[1].name.maxLines,1)
+            eq(v.listStep,page=='First Aid' and 28 or 25)
+        end
+        A.OpenSuite('Settings')
+    end
+end)
+
+test('one-line item names use the available space and release it for wider numbers and font changes',function()
+    reset();open('Settings')
+    local box=A.suite.fontSize
+    box:SetText('18');box.scripts.OnEnterPressed(box)
+    local name,amount=geometry(T.widget(),180,26),geometry(T.widget(),52,26)
+    local text='|cff1eff00Recipe: Greater Shadow Protection Potion|r'
+    A.SingleLineItemCell(name);name:SetText(text)
+    local measured=0
+    amount.GetUnboundedStringWidth=function(self)
+        measured=measured+1
+        return #self:GetText()*A.Option('fontSize')/2
+    end
+    amount:SetText('1')
+    A.FitItemName(name,amount,180);eq(name:GetWidth(),221)
+    A.FitItemName(name,amount,180);eq(measured,1)
+    amount:SetText('10000')
+    A.FitItemName(name,amount,180);eq(name:GetWidth(),185)
+    box:SetText('12');box.scripts.OnEnterPressed(box)
+    A.FitItemName(name,amount,180);eq(name:GetWidth(),200)
+    amount:SetWidth(30)
+    A.FitItemName(name,amount,152);eq(name:GetWidth(),152)
+    eq(name:GetText(),text);eq(name.wrap,false);eq(name.maxLines,1)
+    local n,step=A.ItemListSize(28,152)
+    eq(n,5);eq(step,28)
+end)
+
+test('long labels expose the full text on hover and reuse the row without stale tooltips',function()
+    local row=T.widget()
+    row.name=geometry(T.widget(),120,21)
+    local title='Recipe: Greater Shadow Protection Potion'
+    row.name.IsTruncated=function(self)return self:GetText()==title end
+    A.SingleLineRowName(row);eq(row.name.maxLines,1);eq(row.name.wrap,false)
+    local saved=GameTooltip
+    local tip=T.widget()
+    tip.SetOwner=function(self,owner)self.owner=owner end
+    tip.IsOwned=function(self,owner)return self.owner==owner end
+    GameTooltip=tip
+    row.name:SetText(title);row.scripts.OnEnter(row)
+    eq(tip:GetText(),title);check(tip:IsShown())
+    row.scripts.OnLeave(row);check(not tip:IsShown())
+    row.name:SetText('Mana Potion');row.scripts.OnEnter(row);check(not tip:IsShown())
+    GameTooltip=saved
+end)
+
+test('listing and accounting columns give headers and rows matching room without leaking onto other tabs',function()
+    reset();open('Shopping')
+    local f=A.suite
+    local function verify(tab,view,columns)
+        f.tab,M.view=tab,view
+        A.LayoutSuiteTable(f)
+        eq(f.tableColumns,columns)
+        for i=1,5 do
+            local col=columns[i]
+            eq(f.headerButtons[i]:GetWidth(),col[2])
+            eq(f.rows[1].cells[i]:GetWidth(),col[2]-(i==1 and 26 or 0))
+            check(col[1]+col[2]<=columns[i+1][1])
+        end
+        check(not f.headers[6]:IsShown() and not f.rows[1].cells[6]:IsShown())
+    end
+    verify('Shopping','offers',f.offerColumns);check(f.offerColumns[2][2]>=110)
+    verify('Shopping','catalogue',f.columns)
+    verify('History',nil,f.historyColumns);check(f.historyColumns[4][2]>=160)
+    verify('Performance',nil,f.performanceColumns);check(f.performanceColumns[5][2]>=140)
+    verify('Crafting',nil,f.columns)
+end)
+
+test('font arrows step once, preserve typing across refreshes and handle focus changes and limits',function()
+    reset();open('Settings')
+    local f=A.suite
+    local box=f.fontSize
+    box.HasFocus=function(self) return self.editing end
+    box.ClearFocus=function(self)
+        if self.editing then self.editing=false;self.scripts.OnEditFocusLost(self) end
+    end
+    f.fontUp.scripts.OnClick();eq(box:GetText(),'14');eq(A.Option('fontSize'),14)
+    f.fontDown.scripts.OnClick();eq(box:GetText(),'13');eq(A.Option('fontSize'),13)
+    box.editing=true;box.scripts.OnEditFocusGained(box)
+    box:SetText('1');A.RefreshSettings();eq(box:GetText(),'1');eq(A.Option('fontSize'),13)
+    box:SetText('16');f.fontUp.scripts.OnClick();eq(box:GetText(),'17');eq(A.Option('fontSize'),17)
+    box.editing=true;box:SetText('10');box.scripts.OnEscapePressed(box)
+    eq(A.Option('fontSize'),17);eq(box:GetText(),'17')
+    box:SetText('');box.scripts.OnEnterPressed(box);eq(box:GetText(),'17')
+    box:SetText('99');box.scripts.OnEnterPressed(box);eq(box:GetText(),'18')
+    box:SetText('0');box.scripts.OnEnterPressed(box);eq(box:GetText(),'9')
+    f.fontUp.scripts.OnClick();eq(A.Option('fontSize'),10);check(f.fontDown.enabled)
+end)
+
+test('font size follows profile changes and undo while old profiles preserve the current choice',function()
+    reset();A.db.lists={Default={}};M.listName='Default';open('Settings')
+    local f=A.suite
+    f.fontUp.scripts.OnClick()
+    local profile=A.CaptureProfile()
+    eq(profile.options.fontSize,14)
+    profile.options.fontSize=nil;profile.options.farmTransparency=nil
+    check(A.StageProfile(profile,'Older settings'));check(A.ApplyProfile())
+    eq(A.Option('fontSize'),14)
+    profile.options.fontSize=19;check(not A.ValidateProfile(profile))
+    profile.options.fontSize=12.5;check(not A.ValidateProfile(profile))
+    profile.options.fontSize=12
+    check(A.StageProfile(profile,'Compact'));check(A.ApplyProfile());A.RefreshSettings()
+    eq(f.fontSize:GetText(),'12');eq(f.optionFields[1].fontSize,12)
+    check(A.UndoProfile());A.RefreshSettings()
+    eq(f.fontSize:GetText(),'14');eq(f.optionFields[1].fontSize,14)
+    f.fontDown.scripts.OnClick()
 end)
 
 test('title-bar Settings cannot bypass a pending trade and Help retains the current page context',function()

@@ -71,14 +71,15 @@ function P:DiscoveryEmpty(summary,preparing)
         or "No unlearned Favor recipes match this view.\nChoose All professions or clear the search to show more." end
     if not A.FeatureState().filters.craftProfession then return "Choose a profession, then enter your skill below.\nLearn recipes uses your saved market prices." end
     if self:DiscoverySkill()==0 and not A.FeatureState().filters.craftLearnAllSkills then return "Enter your profession skill below, choose Use my skill, or choose All skills." end
-    if preparing then return "Finding profitable unlearned recipes in saved prices..." end
+    if preparing then return "Finding unlearned recipes..." end
     local reasons=summary and summary.reasons or {};local parts={}
     for _,spec in ipairs({{"known","already learned"},{"learnSkill","above your skill"},{"learnSkillUnknown","unknown skill requirement"},
         {"source","no recipe-item source"},{"faction","other faction"},{"prices","missing prices"},{"priceData","incomplete price data"},{"profit","not profitable"}})do
         if (reasons[spec[1]] or 0)>0 then parts[#parts+1]=reasons[spec[1]].." "..spec[2] end
     end
-    return "No profitable recipe purchases match this view.\n"..table.concat(parts," | ")
-        .."\nChoose All skills to include upcoming recipes. Check the search and saved prices."
+    return "No unlearned recipes match this view.\n"..table.concat(parts," | ")
+        ..(A.FeatureState().filters.craftLearnProfitOnly and "\nChoose Show all margins in Options to include losses and unknown profits." or "")
+        .."\nChoose All skills to include upcoming recipes."
 end
 function P:DiscoveryBookText()
     local profession=A.FeatureState().filters.craftProfession
@@ -90,9 +91,13 @@ function P:OpenLearningRecipe(row)
     if not row or not row.learnItemID or not M:Ready() then return end
     local item=A.ReadItem(nil,row.learnItemID)
     if item and (item.bindType==1 or item.bindType==4) then M:Status("This recipe binds on pickup; check its acquisition source.");return end
-    A.VisitShopping()
+    local base=A.BasicKey(row.learnItemID)
+    local key,ambiguous,cache,pending=A.SavedMarketKey(base)
+    -- An unchanged basic key can also mean the recipe has never been scanned.
+    local known=not ambiguous and not pending and (A.Key(key)~=A.Key(base) or cache and cache.byKey[A.Key(key)])
+    if not A.VisitShopping() then return end
     A.suite.selected,A.suite.offset=nil,0;A.suite.buyQty:SetText("1");A.suite.maximum:SetText("0")
-    M:OpenListings({key=A.BasicKey(row.learnItemID),name=row.learnName})
+    M:OpenListings({key=known and key or base,name=row.learnName,findItemKey=not known})
 end
 local function label(parent,text,x,y,w,h)
     local f=parent:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
@@ -133,7 +138,7 @@ function A.RefreshLearningControls(f,busy)
             A.ChoiceMenu(f,v.range,{{text="Within skill",value=false},{text="All skills",value=true}},
                 A.FeatureState().filters.craftLearnAllSkills==true,function(value)P:SetDiscoveryAllSkills(value)end,"ForeverRecipeSkillMenu")
         end);A.MarkDropdown(v.range)
-        A.HelpTip(v.range,"Recipe skill range","Within skill shows recipes at or below the entered profession skill. All skills also shows upcoming recipes, with their requirements in item details. Both use saved prices and show positive craft margins only.")
+        A.HelpTip(v.range,"Recipe skill range","Within skill shows recipes at or below the entered profession skill. All skills also shows upcoming recipes, with their requirements in item details.")
         v.shop=button(v,"Check recipe on AH",825,-22,220,function()P:OpenLearningRecipe(f.selected)end)
         A.HelpTip(v.shop,"Recipe listings","Checks this recipe item only. Select an available listing in Shopping and review its price before buying. No purchase is sent by this button.")
     end
@@ -146,7 +151,8 @@ function A.RefreshLearningControls(f,busy)
     local row=f.selected;local item=row and row.learnItemID and A.ReadItem(nil,row.learnItemID)
     v.shop:SetEnabled(not busy and A.ahOpen and row~=nil and not (item and (item.bindType==1 or item.bindType==4)))
     f.craftMode:SetText("Learn recipes");f.craftProfession:SetText(profession or "Choose profession");f.craftOptions:SetText("Options")
-    local summary=f.craftStats;local text=f.craftPreparing and "Finding recipes in saved prices..." or ((summary and summary.shown or 0).." profitable recipe purchases")
+    local summary=f.craftStats;local text=f.craftPreparing and "Finding unlearned recipes..." or ((summary and summary.shown or 0)
+        ..(state.filters.craftLearnProfitOnly and " profitable unlearned recipes" or " unlearned recipes"))
     local hidden=summary and summary.reasons and summary.reasons.learnSkill or 0
     if not f.craftPreparing and hidden>0 then text=text.." | "..hidden.." above skill (choose All skills)" end
     f.craftSummary:SetText((M.status or text)..(profession and (" | "..profession.." skill "..skill) or "").."\n"..P:DiscoveryBookText())
@@ -163,10 +169,10 @@ function A.RefreshLearningPane(row,pane)
     pane.history:SetShown(row~=nil);pane.history:SetEnabled(row~=nil and not M.pending)
     if not row then
         pane.title:SetText("Recipes to learn");pane.summary:SetText("Choose a profession and skill. Select a recipe to compare its purchase cost with crafting profit.")
-        pane.learnDetails:SetText("Uses the built-in recipe catalogue and saved market prices.\n\nOnly positive craft margins with a known recipe item and skill requirement are listed. Choose All skills to include upcoming recipes.\n\n"..P:DiscoveryBookText());return true
+        pane.learnDetails:SetText("Choose All skills to include upcoming recipes. Options lets you show only profitable crafts.\n\n"..P:DiscoveryBookText());return true
     end
     pane.title:SetText(A.ItemLabel(row))
-    pane.summary:SetText(A.ProfitText("Est. profit / craft: "..A.Money(row.profit),row.profit)
+    pane.summary:SetText("Est. profit / craft: "..A.MoneyText(row.profit,"profit","Unknown")
         .." | Materials: "..A.MoneyText(row.cost,"cost").."\n"..A.CraftSaleText(row)
         .."\n"..(row.learnAboveSkill and A.WarningText("Requires skill "..row.learnRequiredSkill.." (yours: "..P:DiscoverySkill(row.recipe.profession)..")")
             or "Craft skill: "..P:CraftDESkill(row.craftAccess)).." | "..A.PriceAge(row.priceAt))
@@ -175,6 +181,8 @@ function A.RefreshLearningPane(row,pane)
         (row.learnStarting and "Recipe starting ask: " or "Recipe saved price: ")..A.MoneyText(row.learnCost,"cost","Unknown")
             ..(row.learnAt and (" | "..A.PriceAge(row.learnAt)) or ""),
         row.learnPayback and ("Recover recipe cost: ~"..row.learnPayback.." profitable crafts")
+            or row.profit==nil and "Payback unknown until crafting profit can be estimated."
+            or row.profit<=0 and "At these prices, crafting will not recover the recipe cost."
             or row.learnStarting and "Check the live buyout to estimate recipe payback." or "Recipe payback needs a saved buyout price.",
         "",P:DiscoveryBookText()}
     if next(row.craftAccess.alts) then parts[#parts+1]=P:DECrafterText(row)end

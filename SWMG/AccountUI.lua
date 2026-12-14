@@ -1,7 +1,7 @@
 local _,A=...
 local M=A.Market
-A.AccountPages={Accounts=true,AccountExport=true,AccountTransfers=true,Repost=true}
-for child,parent in pairs({Accounts="Ledger",AccountExport="Ledger",AccountTransfers="Ledger",Repost="My Auctions"})do A.WorkflowParents[child]=parent end
+A.AccountPages={Accounts=true,AccountExport=true,AccountTransfers=true}
+for child,parent in pairs({Accounts="Ledger",AccountExport="Ledger",AccountTransfers="Ledger"})do A.WorkflowParents[child]=parent end
 local gold,muted,green={.93,.76,.39},{.74,.77,.79},{.45,.88,.64}
 local function label(p,t,x,y,w,h,color)
     local f=p:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall");f:SetPoint("TOPLEFT",x,y);f:SetSize(w,h or 22)
@@ -47,12 +47,6 @@ function A.BuildAccountUI(f)
     A.RegisterSuiteBuilder(f,"Ledger",function()
     -- Accounting view selector replaces the separate reports shortcut.
     end)
-    A.RegisterSuiteBuilder(f,"My Auctions",function()
-    button(f.panels["My Auctions"],"Cancel / repost queue",820,-65,235,open("Repost"))
-    end)
-    A.RegisterSuiteBuilder(f,"Selling",function()
-    button(f.sellAdvanced,"Cancel / repost queue",730,-607,190,open("Repost"))
-    end)
     A.RegisterSuiteBuilder(f,"Accounts",function()
     local p=f.panels.Accounts;local v={days=30,selection="all",offset=0,rows={}};f.accountsUI=v
     label(p,"Recorded activity from characters on this WoW account. Unknown costs remain unknown.",24,-106,1032,25,muted)
@@ -74,7 +68,7 @@ function A.BuildAccountUI(f)
     label(p,"Cash change",668,-292,180,22,muted);label(p,"Sales / unknown",865,-292,180,22,muted)
     function v:EnsureRows(count)
     for i=#self.rows+1,count do
-        local r=surface(p,24,-322-(i-1)*38,1032,35);r.name=label(r,"",10,-3,424,34);r.profit=label(r,"",446,-9,180);r.cash=label(r,"",644,-9,180);r.count=label(r,"",841,-9,180)
+        local r=surface(p,24,-322-(i-1)*38,1032,35);r.name=label(r,"",10,0,424,37);r.profit=label(r,"",446,-9,180);r.cash=label(r,"",644,-9,180);r.count=label(r,"",841,-9,180)
         r:SetScript("OnClick",function(s)v.selected=s.data;A.RefreshSuite()end);v.rows[i]=r
     end
     end
@@ -141,11 +135,9 @@ function A.BuildAccountUI(f)
     end)
     t.confirm=button(p,"Confirm ledger transfer",760,-612,290,function()local _,why=A.ConfirmTransfer();t.status:SetText(why);A.RefreshSuite()end)
     end)
-    A.RegisterSuiteBuilder(f,"Repost",function() A.BuildRepostUI(f) end)
 end
 function A.RefreshAccountPage(tab)
     local f=A.suite;local busy=M.pending or M:Busy()or A.Scanner:Busy()
-    if tab=="Repost"then A.RefreshRepostUI();return end
     if tab=="AccountTransfers"then
         local t=f.accountTransfers;t.from=t.from or M.scope
         t.fromButton:SetText(t.from and A.CharacterLabel(t.from)or "Choose source")
@@ -153,7 +145,7 @@ function A.RefreshAccountPage(tab)
         t.preview:SetEnabled(not busy);t.confirm:SetEnabled(not busy and A.transferPreview~=nil);return
     end
     if tab~="Accounts"then return end
-    local v=f.accountsUI;A.LayoutGrowingList(v,f);local report=A.AccountReport(v.days,v.selection);v.report=report
+    local v=f.accountsUI;A.LayoutGrowingList(v,f);local report=A.AccountReport(v.days,v.selection,true);v.report=report
     v.scope:SetText(A.AccountScopeText(v.selection))
     v.range:SetText(A.RangeLabel(v.days))
     local values=report and {signed(report.totals.profit),signed(report.totals.cash),tostring(report.totals.sales),A.WarningText(tostring(report.totals.unknown),report.totals.unknown)}
@@ -167,51 +159,4 @@ function A.RefreshAccountPage(tab)
     v.selected=selected
     v.status:SetText(report and (#rows.." characters | "..#report.transactions.." transactions | "..report.days.." days\nKnown-profit subtotal; transfers balance in combined cash. Records older than 90 days expire.")or "Preparing recorded activity in small background steps...")
     v.chart:SetEnabled(report~=nil);v.character:SetEnabled(report~=nil and selected~=nil);v.export:SetEnabled(report~=nil)
-end
-function A.BuildRepostUI(f)
-    local p=f.panels.Repost;local v={offset=0,rows={}};f.repostUI=v
-    label(p,"Cancel and repost",24,-69,750,28,gold)
-    label(p,"Check undercuts, queue candidates, then cancel each listing. Collect returns at a mailbox and post\neach return at today's price. Fees and forfeited deposits still apply. This queue is saved per character.",24,-108,1032,52,muted)
-    v.check=button(p,"Check undercuts",24,-176,190,function()M:LoadOwned(true)end)
-    v.add=button(p,"Queue checked undercuts",234,-176,280,function()A.QueueUndercuts();A.RefreshSuite()end)
-    label(p,"Item / original auction",34,-224,525,22,muted);label(p,"Remaining",575,-224,130,22,muted);label(p,"Stage",730,-224,310,22,muted)
-    function v:EnsureRows(count)
-    for i=#self.rows+1,count do
-        local r=surface(p,24,-254-(i-1)*38,1032,35);r.icon=A.CreateItemIcon(r,24);r.name=label(r,"",38,-7,500);r.quantity=label(r,"",551,-7,130);r.stage=label(r,"",706,-7,310)
-        r:SetScript("OnClick",function(s)v.selected=s.data;A.RefreshSuite()end);v.rows[i]=r
-    end
-    end
-    v:EnsureRows(7)
-    v.baseRows,v.rowStep=7,38
-    v.footer=CreateFrame("Frame",nil,p);v.footer:SetSize(1080,660);v.footer:SetPoint("TOPLEFT",0,0)
-    local p=v.footer
-    button(p,"<",24,-528,36,function()v.offset=math.max(0,v.offset-v.visibleRows);A.RefreshSuite()end);button(p,">",66,-528,36,function()v.offset=v.offset+v.visibleRows;A.RefreshSuite()end)
-    v.status=label(p,"",120,-530,930,66,muted)
-    v.review=button(p,"Check & cancel",24,-612,200,function()if v.selected then A.ReviewRepostCancel(v.selected.id)end end)
-    v.bags=button(p,"Use available bags",238,-612,190,function()if v.selected then A.UseRepostBags(v.selected.id);A.RefreshSuite()end end)
-    v.post=button(p,"Select for repost",443,-612,180,function()if v.selected then A.SelectRepost(v.selected.id)end end)
-    v.remove=button(p,"Remove entry",873,-612,183,function()if v.selected then A.RemoveRepost(v.selected.id);v.selected=nil;A.RefreshSuite()end end)
-    v.retry=button(p,"I checked: retry",24,-576,200,function()if v.selected then A.ReconcileRepost(v.selected.id,false);A.RefreshSuite()end end)
-    v.done=button(p,"I checked: posted",238,-576,200,function()if v.selected then A.ReconcileRepost(v.selected.id,true);A.RefreshSuite()end end)
-end
-function A.RefreshRepostUI()
-    local v=A.suite.repostUI;A.LayoutGrowingList(v,A.suite);local rows=A.RepostQueue();local busy=M.pending or M:Busy()or A.Scanner:Busy()
-    v.offset=math.max(0,math.min(v.offset,math.max(0,#rows-v.visibleRows)));local selected
-    if v.selected then for _,e in ipairs(rows)do if v.selected.id==e.id then selected=e;break end end end
-    for i,r in ipairs(v.rows)do local e=i<=v.visibleRows and rows[v.offset+i] or nil;r.data=e;r:SetShown(e~=nil);if e then
-        A.SetItemIcon(r.icon,e);r.name:SetText((selected==e and "> "or "")..A.ItemLabel(e).." | #"..e.auctionID)
-        r.quantity:SetText(tostring(e.remaining));r.stage:SetText(e.stage);r.stage:SetTextColor(unpack(e.stage=="Complete"and green or gold))
-    end end
-    v.selected=selected;local stage=selected and selected.stage
-    v.status:SetText(selected and selected.sentAt and "Result unconfirmed. Check your live auctions and mail before marking a retry or a completed posting."
-        or selected and stage=="Collect return"and "Visit a mailbox and use SWMG Returns. If you already collected elsewhere, Use available bags reserves matching items."
-        or M.status or (#rows.." saved entries. Choose an entry to continue; nothing is cancelled or posted automatically."))
-    v.status:SetHeight(selected and selected.sentAt and 40 or 66)
-    v.check:SetEnabled(not busy and A.ahOpen);v.add:SetEnabled(not busy and A.ahOpen)
-    local prepared=M.pending and M.pending.kind=="cancel" and M.pending.state=="review" and selected and M.pending.repostID==selected.id
-    v.review:SetText(prepared and "Cancel auction" or "Check & cancel")
-    v.review:SetEnabled(A.ahOpen and (prepared or not busy and (stage=="Review cancellation"or stage=="No longer undercut"or stage=="Auction changed")) or false)
-    v.bags:SetEnabled(not busy and A.ahOpen and stage=="Collect return");v.post:SetEnabled(not busy and A.ahOpen and stage=="Ready to repost")
-    v.remove:SetEnabled(not busy and selected~=nil);v.retry:SetShown(selected and selected.sentAt~=nil);v.done:SetShown(selected and stage=="Post sent")
-    v.retry:SetEnabled(not busy);v.done:SetEnabled(not busy)
 end

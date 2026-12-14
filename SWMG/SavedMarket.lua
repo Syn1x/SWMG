@@ -46,6 +46,7 @@ function A.SavedMarketWork(budget)
     while cache.index<=cache.count and budget() do
         A.backgroundWorked=true
         local row=A.ArchiveRow(cache.source,"market",cache.index)
+        if cache.count>8 and not cache.source.itemLocator then cache.locator=A.AppendHistoryLocator(cache.locator,row.key) end
         cache.rows[#cache.rows+1]=row;cache.byKey[A.Key(row.key)]=row
         local token=row.key.itemID..":"..(row.key.itemSuffix or 0)
         local old=cache.byItem[token]
@@ -53,7 +54,10 @@ function A.SavedMarketWork(budget)
         elseif old~=false and A.Key(old)~=A.Key(row.key) then cache.byItem[token]=false end
         cache.index=cache.index+1
     end
-    if cache.index>cache.count then cache.ready=true;changed() end
+    if cache.index>cache.count then
+        if not cache.source.itemLocator then A.PublishHistoryLocator(cache.source,cache.locator) end
+        cache.locator=nil;cache.ready=true;changed()
+    end
 end
 function A.SavedMarketRows()
     local cache=A.SavedMarketIndex()
@@ -66,47 +70,77 @@ function A.CurrentPricesPending()
     if cache and not cache.ready and cache.count<=256 then A.SavedMarketWork(A.WorkBudget(256,2)) end
     return cache and not cache.ready or A.LivePricesPending()
 end
-function A.SavedMarketKey(key)
+-- The fourth result tells explicit list refreshes when an item ID is still
+-- resolving. Exact market rows never need an archive-wide variant search.
+function A.SavedMarketKey(key, requestVariant)
     local cache=A.SavedMarketIndex()
     if not key then return nil,true,cache end
     if cache and not cache.ready and cache.count<=256 then A.SavedMarketWork(A.WorkBudget(256,2)) end
-    if not cache then
-        if (key.itemLevel or 0)==0 and (key.itemSuffix or 0)==0 and (key.battlePetSpeciesID or 0)==0 then
-            if A.HistoryPending() then
-                local resolved,ambiguous=A.LiveItemKey(key.itemID,0);return resolved or key,ambiguous,nil
-            end
-            local resolved,ambiguous=A.KeyForLink(key.itemID,true);return resolved,ambiguous,nil
-        end
-        return key,false,nil
+    if (key.itemLevel or 0)~=0 or (key.battlePetSpeciesID or 0)~=0 then return key,false,cache end
+    if cache and not cache.ready then return key,false,cache,true end
+    local id,suffix=key.itemID,key.itemSuffix or 0
+    if cache then
+        local found=cache.byItem[id..":"..suffix]
+        if found~=nil then return found or key,found==false,cache end
+    else
+        local found,ambiguous=A.SnapshotItemKey(key)
+        if found or ambiguous then return found or key,ambiguous,nil end
     end
-    if not cache.ready then return key,false,cache end
-    local found=cache.byItem[key.itemID..":"..(key.itemSuffix or 0)]
-    if (key.itemLevel or 0)==0 and (key.battlePetSpeciesID or 0)==0 then
-        if found==false then return key,true,cache end
-        if found then return found,false,cache end
-        if A.HistoryPending() then
-            local recent,unclear=A.LiveItemKey(key.itemID,key.itemSuffix or 0)
-            if unclear then return key,true,cache end
-            if recent then return recent,false,cache end
-        else
-            local historical,unclear=A.HistoricalItemKey(key.itemID,key.itemSuffix or 0)
-            if unclear then return key,true,cache end
-            if historical then return historical,false,cache end
+    local resolved,ambiguous,pending=A.HistoricalItemKey(id,suffix,false)
+    if pending then
+        if not A.LivePricesPending() then
+            local recent,unclear=A.LiveItemKey(id,suffix)
+            if recent or unclear then return recent or key,unclear,cache end
         end
+        if requestVariant then A.RequestItemHistory(key,true) end
+        return key,false,cache,true
     end
-    return key,false,cache
+    return resolved or key,ambiguous,cache
 end
 
-local function historicalEstimate(result,key,scanOnly)
-    if A.HistoryPending() then result.pending=true;return result end
-    local h
-    if scanOnly then h=A.archiveIndex and A.archiveIndex.rows[A.Key(key)]
-    else h=A.HistorySummary(key) end
+local function lastSavedObservation(key,h,scanOnly,live)
     local p=h and h.last
+    if h and h.lastRecord and h.lastRecord.interface~=select(4,GetBuildInfo()) then p=nil end
+    local material=A.ArchivedMaterialPoint(key)
+    if material and (not p or material.at>p.at) then p=material end
+    if not scanOnly then
+        live=live or A.NewerLivePoint(key,0)
+        if live and (not p or live.at>=p.at) then p=live end
+    end
+    return p
+end
+-- An unchecked catalogue entry can omit the material price. DE may then
+-- use the most recent verified unit reference, preserving its observation date.
+function A.SavedMaterialReference(id)
+    local key,ambiguous=A.HistoricalItemKey(id,0)
+    if ambiguous then return end
+    key=key or A.BasicKey(id)
+    local h=A.HistorySummary(key)
+    local p=lastSavedObservation(key,{last=h.latestUnit},false)
+    if p and p.basis~="starting" and positive(p.price) and p.quantity~=0 and p.at>=time()-A.HISTORY_SECONDS then
+        return {price=p.price,at=p.at,checked=true,savedFallback=true,complete=p.complete==true and p.fullMarket==true}
+    end
+end
+local function historicalEstimate(result,key,scanOnly,requested)
+    local h,ready=A.ReadyItemHistory(key)
+    local base=(requested.itemLevel or 0)==0 and (requested.battlePetSpeciesID or 0)==0
+    if base and ready and A.archiveIndex and not A.archiveIndex.ready then
+        local _,_,unknown=A.HistoricalItemKey(requested.itemID,requested.itemSuffix,false)
+        if unknown then ready=false end
+    end
+    if not ready then
+        A.RequestItemHistory(base and requested or key,base)
+        result.pending=true;return result
+    end
+    local p=lastSavedObservation(key,h,scanOnly)
+    if p and p.quantity==0 then
+        result.price,result.at,result.quantity=nil,p.at,0
+        result.historical,result.checked=true,p.basis~="starting"
+        return result
+    end
     -- The newest explicit empty observation remains empty. Never reach past
     -- it to an older buyout, invent available stock, or renew the timestamp.
-    if not p or not positive(p.price) or p.quantity==0 or p.at<time()-A.HISTORY_SECONDS
-        or h.lastRecord and h.lastRecord.interface~=select(4,GetBuildInfo()) then return result end
+    if not p or not positive(p.price) or p.at<time()-A.HISTORY_SECONDS then return result end
     result.price,result.at,result.quantity=p.price,p.at,nil
     result.historical,result.savedEstimate,result.savedFallback=true,true,true
     result.starting,result.checked=p.basis=="starting",p.basis~="starting"
@@ -163,8 +197,9 @@ local function marketEstimate(key, scanOnly)
     end
     if not cache then
         if ambiguous then result.price=nil;return result end
-        if result.at then return result end
-        return historicalEstimate(result,resolved,scanOnly)
+        if result.at and not scanOnly then return result end
+        if scanOnly then result.price,result.quantity,result.at=nil,nil,nil end
+        return historicalEstimate(result,resolved,scanOnly,key)
     end
     result.price,result.quantity,result.at=nil,nil,nil
     result.savedEstimate=true;result.pending=not cache.ready
@@ -191,7 +226,7 @@ local function marketEstimate(key, scanOnly)
             result.price,result.quantity,result.checked=material.price,material.quantity,true
             return result
         end
-        return historicalEstimate(result,resolved,scanOnly)
+        return historicalEstimate(result,resolved,scanOnly,key)
     end
     if row.quantity==0 then result.quantity=0;return result end
     result.quantity=row.quantity
@@ -240,10 +275,11 @@ end
 
 function A.Market:BrowseSaved(text)
     if self:Busy() or self.pending or A.Scanner:Busy() then return end
-    text=(text or ""):lower():match("^%s*(.-)%s*$")
+    local input=(text or ""):match("^%s*(.-)%s*$")
+    text=input:lower()
     self.shoppingBack,self.savedBrowseDeferred=nil,nil
     self.savedBrowseRevision,self.savedBrowsePriceRevision,self.savedPriceJob=nil,nil,nil
-    self.savedBrowse={query=text,id=tonumber(text) or tonumber(text:match("item:(%d+)")),index=1,phase="market",
+    self.savedBrowse={input=input,query=text,id=tonumber(text) or tonumber(text:match("item:(%d+)")),index=1,phase="market",
         rows={},seen={},names={},nameIDs={},nameIndex=1,waiting=0,scope=self.scope}
     self.rows,self.view,self.selected=self.savedBrowse.rows,"savedCatalogue",nil
     self:Status("Searching saved market and price history locally...")
@@ -251,22 +287,120 @@ end
 local function savedMatch(job,row,name)
     return job.query=="" or job.id==row.key.itemID or not job.id and name and name:lower():find(job.query,1,true)
 end
-local function addSavedResult(job,row,name,historical)
+-- Older detailed checks kept the exact auction totals on each lot. Recover
+-- the lowest once per book without trying to reconstruct it from a unit average.
+function A.SavedListingBuyout(book)
+    if book.listingBuyout~=nil or book.listingUnits~=nil then return book.listingBuyout end
+    local lowest
+    if book.commodity then
+        local level=book.levels[1]
+        lowest=level and level.price
+        local owned=type(book.ownLevels)=="table" and book.ownLevels[1]
+        if owned and positive(owned.price) then lowest=math.min(lowest or owned.price,owned.price) end
+    else
+        for _,lot in ipairs(book.lots or {}) do
+            if positive(lot.total) then lowest=math.min(lowest or lot.total,lot.total) end
+        end
+    end
+    book.listingBuyout=lowest or false
+    return lowest
+end
+
+function A.ShoppingCataloguePrices(row,scan)
+    local bid,buyout,at
+    if scan and scan.listingBuyout~=nil then
+        bid,buyout,at=scan.listingBid,scan.listingBuyout,scan.seen
+    end
+    local book=A.Market:ShoppingDepth(row.key)
+    if book and (not at or book.at>=at) then
+        bid,buyout,at=book.listingBid,A.SavedListingBuyout(book),book.at
+        local seen=row.seen or 0
+        local restoredStock=positive(buyout) and book.at>seen and (row.noneListed or row.historical)
+        if book.at>=seen and (book.listingUnits~=nil or restoredStock) then
+            local market=A.savedMarketIndex
+            local snapshot=market and market.source
+            local since=snapshot and (snapshot.meta.completedAt or snapshot.meta.startedAt) or 0
+            local hasStock=(book.listingUnits or 0)>0 or restoredStock
+            if not row.historical or book.at>since and hasStock then
+                row.historical,row.quantity,row.noneListed=false,book.listingUnits,book.listingUnits==0
+            end
+        end
+    end
+    -- Commodity prices apply to one purchasable unit. With one item in
+    -- stock a checked unit price is also the exact auction total.
+    local commodity=row.commodity or book and book.commodity or scan and scan.commodity
+    if not commodity and not book and row.checked and C_AuctionHouse.GetItemKeyInfo then
+        local info=C_AuctionHouse.GetItemKeyInfo(row.key)
+        commodity=info and info.isCommodity
+    end
+    if row.seen and (not at or row.seen>=at) then
+        if commodity then bid,buyout,at=nil,row.price,row.seen
+        elseif row.checked and row.quantity==1 and positive(row.price) and row.price==math.floor(row.price)
+            and (not at or row.seen>at) then buyout,at=row.price,row.seen end
+    end
+    if row.noneListed or row.historical or not at or at<time()-A.HISTORY_SECONDS then bid,buyout=nil,nil end
+    row.shoppingBid=positive(bid) and bid or nil
+    row.shoppingBuyout=positive(buyout) and buyout or nil
+    row.buyoutAt=row.shoppingBuyout and at or nil
+end
+
+local function watchUnitBuyout(row)
+    if row.historical or row.noneListed then return end
+    if row.checked or row.commodity then return row.price end
+    local point=A.HistorySummary(row.key).latestUnit
+    return point and point.quantity~=0 and point.price or nil
+end
+
+local function addSavedResult(job,row,name,historical,focused)
     local key=A.Key(row.key)
     job.matches=job.matches or {}
     local existing=job.matches[key]
-    if existing then if name then existing.name=name end;return end
-    if not savedMatch(job,row,name)then return end
-    local quote
-    if historical then quote=job.early and A.NewerLivePoint(row.key,0) or A.HistorySummary(row.key).last
-    else quote=A.MarketEstimate(row.key) end
-    if not quote then return end
-    local result={key=A.Market.CopyKey(row.key),name=name,link=row.link,
-        quantity=not historical and quote.quantity or nil,price=quote.price,seen=quote.at,
-        starting=historical and quote.basis=="starting" or not historical and quote.starting==true,
-        checked=historical and quote.basis~="starting" or not historical and quote.checked==true,
-        historical=historical or quote.historical,savedEstimate=true}
-    job.rows[#job.rows+1]=result;job.matches[key]=result
+    if not existing and not savedMatch(job,row,name)then return end
+    local market=job.market
+    if historical and market and market.byKey[key] then row=market.byKey[key];historical=false end
+    local source=market and market.source
+    local quote,empty
+    local observation=historical
+    if historical then
+        local h=focused or A.archiveIndex and A.archiveIndex.rows[key]
+        local live=A.NewerLivePoint(row.key,0)
+        quote=lastSavedObservation(row.key,h,false,live)
+        local recent=source and A.NewerLivePoint(row.key,source.meta.completedAt or source.meta.startedAt,source)
+        if recent then
+            empty=recent.quantity==0
+            if recent.quantity and recent.quantity>0 then historical=false;quote=recent end
+        elseif market and market.ready and source.meta.complete then empty=true
+        else empty=live and live.quantity==0 end
+    else
+        quote=A.MarketEstimate(row.key)
+        empty=quote.quantity==0
+    end
+    local result=existing or {key=A.Market.CopyKey(row.key),savedEstimate=true}
+    result.name,result.link=name or result.name,row.link or result.link
+    result.historical,result.noneListed=historical or quote and quote.historical,empty==true
+    result.quantity=not historical and quote and quote.quantity or nil
+    if quote then
+        result.price,result.seen=quote.price,quote.at
+        result.commodity=quote.commodity==true or row.commodity==true
+        if observation then
+            result.starting=quote.basis=="starting";result.checked=not result.starting
+        else
+            result.starting,result.checked=quote.starting==true,quote.checked==true
+        end
+    end
+    A.ShoppingCataloguePrices(result,market and market.byKey[key] or row)
+    if not existing then
+        job.rows[#job.rows+1]=result;job.matches[key]=result
+        if job.query~="" then A.uiRevision=(A.uiRevision or 0)+1 end
+    end
+end
+-- During the first upgrade, the directory may not exist yet. Pass newly
+-- identified archive matches straight to the open search as they are read.
+function A.DiscoverShoppingHistory(job,token,row,name)
+    local market=job.market
+    if job.rows~=A.Market.rows or job.scope~=A.Market.scope or job.rebuildMatches
+        or job.query=="" or market and market.byKey[token] or not savedMatch(job,row,name) then return end
+    addSavedResult(job,row,name,true)
 end
 local function savedCandidate(job,row,historical)
     local key=A.Key(row.key)
@@ -358,16 +492,43 @@ function A.SavedBrowseWork(budget)
         if job.rebuildMatches then job.matches={};job.rebuildMatches=nil end
         job.unavailable=0
         job.seen,job.names,job.nameIDs,job.nameIndex,job.waiting,job.unresolved={}, {}, {},1,0,0
-        job.resolveIndex,job.historyRevision=nil,A.historyRevision
+        job.resolveIndex,job.finalIndex,job.historyRevision=nil,nil,A.historyRevision
         M.savedBrowse=job
     end
     if not job then return end
     if job.scope~=M.scope or M.view~="savedCatalogue" or M:Busy() or A.Scanner:Busy() then M.savedBrowse=nil;return end
     local cache=A.SavedMarketIndex()
+    job.market=cache
+    -- Search saved labels before the all-market price workers finish. The
+    -- directory contains identities only; stock always comes from this market.
+    if job.query~="" and not job.directoryDone then
+        A.HistoryPending()
+        local directory=job.directory
+        if not directory and A.archiveIndex and not A.archiveIndex.ready then
+            directory=A.SavedHistoryNames()
+            local labels=A.db.itemNames
+            if not directory and labels and labels.interface==select(4,GetBuildInfo()) and labels.locale==(GetLocale and GetLocale() or "enUS") then
+                directory=labels.items
+            end
+        end
+        job.directory=directory
+        while directory and budget() do
+            local token,name=next(directory,job.directoryCursor);job.directoryCursor=token
+            if not token then job.directoryDone=true;break end
+            if type(name)=="table" then name=(name.at or 0)>=time()-A.HISTORY_SECONDS and name.name end
+            if (job.id and token:match("^(%d+):")==tostring(job.id)) or (not job.id and name and name:lower():find(job.query,1,true)) then
+                local key=A.KeyFromHistoryToken(token)
+                if key then addSavedResult(job,{key=key},name or nil,true) end
+            end
+            A.backgroundWorked=true
+        end
+        if directory and not job.directoryDone then return end
+        job.directoryDone=true;job.directory=nil
+    end
     if A.CurrentPricesPending() then return end
     local source=cache and cache.source
     if not job.initialized then job.early=A.HistoryPending() end
-    if job.initialized and (job.source~=source or job.historyRevision~=A.historyRevision)then M:BrowseSaved(job.query);return end
+    if job.initialized and (job.source~=source or job.historyRevision~=A.historyRevision)then M:BrowseSaved(job.input or job.query);return end
     job.source,job.historyRevision,job.initialized=source,A.historyRevision,true
     while job.phase~="names" and budget() do
         A.backgroundWorked=true
@@ -377,7 +538,7 @@ function A.SavedBrowseWork(budget)
             else job.phase,job.index="market",1 end
         elseif job.phase=="market" then
             local row=cache and cache.rows[job.index];job.index=job.index+1
-            if row then savedCandidate(job,row,false)else job.phase=job.early and "live" or "archive" end
+            if row then savedCandidate(job,row,false)else job.phase=job.early and job.query=="" and "live" or "archive" end
         else
             local index=A.archiveIndex
             local candidates=job.phase=="archive" and index.rows or index.liveRows
@@ -390,12 +551,34 @@ function A.SavedBrowseWork(budget)
         end
     end
     if job.phase=="names" and savedNames(job,budget)then
+        if #job.rows==0 and job.query~="" then
+            local name,link=C_Item.GetItemInfo(job.id or job.input)
+            local key=name and A.BaseKeyForLink(link or job.id)
+            if key then addSavedResult(job,{key=key,link=link},name,true) end
+        end
+        job.finalIndex=job.finalIndex or 1
+        while job.finalIndex<=#job.rows and budget() do
+            local row=job.rows[job.finalIndex];job.finalIndex=job.finalIndex+1
+            if row.historical then
+                local focused
+                if not row.price and #job.rows<=4 and (job.id or job.query~="") then
+                    focused=A.FocusHistory(row.key)
+                end
+                addSavedResult(job,row,row.name,true,focused)
+            end
+        end
+        if job.finalIndex<=#job.rows then return end
         M.rows,M.savedBrowse,M.savedBrowseSource,M.savedBrowseRevision=job.rows,nil,source,A.historyRevision
+        if A.sortedTables then A.sortedTables.Shopping=nil end
+        local f=A.suite
+        if f and f.tab=="Shopping" and f.selected and f.selected.key then
+            f.selected=job.matches and job.matches[A.Key(f.selected.key)]
+        end
         M.savedBrowsePriceRevision=A.PriceRevision()
         M.savedBrowseDeferred=job.early and job or nil
         M:Status(#job.rows..(job.early and " saved variants; latest prices ready, older history loading." or " saved variants (latest scan + 90-day history).")
             ..((job.unavailable or 0)>0 and (" "..job.unavailable.." item names unavailable; try an item link or ID.") or "")
-            ..(A.ahOpen and " Click an item for current buyouts." or " Prices are saved observations; live checks need the auction house."))
+            ..(A.ahOpen and " Click a listed item for buyouts or an unlisted item for its history." or " Prices are saved observations; live checks need the auction house."))
     elseif job.phase=="names" then
         M.status=#job.rows.." matches so far. Loading item names ("..(#job.nameIDs-(job.unresolved or 0)).."/"..#job.nameIDs.."); no auction queries."
     end
@@ -434,8 +617,20 @@ function A.SavedBrowsePriceWork(budget)
         end
         local q=A.MarketEstimate(row.key);local updated={}
         for k,v in pairs(row)do updated[k]=v end
-        updated.price,updated.quantity,updated.seen=q.price,q.quantity,q.at
-        updated.starting,updated.checked,updated.historical=q.starting,q.checked,q.historical
+        if not q.pending then
+            if q.price or q.quantity==0 or not row.historical then
+                updated.price,updated.seen=q.price,q.at
+                updated.starting,updated.checked=q.starting,q.checked
+                updated.commodity=q.commodity==true
+            end
+            local market=A.savedMarketIndex
+            local missing=market and market.ready and market.source.meta.complete and not market.byKey[A.Key(row.key)]
+            local live=missing and A.NewerLivePoint(row.key,market.source.meta.completedAt or market.source.meta.startedAt,market.source)
+            updated.noneListed=q.quantity==0 or (missing and not live) or false
+            updated.historical=q.historical or (missing and not live) or nil
+            updated.quantity=not updated.historical and q.quantity or nil
+            A.ShoppingCataloguePrices(updated,market and market.byKey[A.Key(row.key)])
+        end
         updated.savedEstimate=true;job.rows[#job.rows+1]=updated;job.replacements[row]=updated
         job.index=job.index+1
     end
@@ -446,8 +641,11 @@ function A.SavedListRows()
         local row={};for k,v in pairs(entry) do row[k]=v end
         local quote=A.MarketEstimate(row.key)
         row.price,row.seen,row.savedEstimate=quote.price,quote.at,true
+        row.checked,row.starting,row.commodity=quote.checked or (quote.at and not quote.starting),quote.starting,quote.commodity
+        row.historical,row.noneListed=quote.historical,quote.quantity==0
+        row.shoppingBuyout=watchUnitBuyout(row)
         if row.restock then row.quantity=math.max(0,row.quantity-A.InventoryCount(row.key,A.Option("includeAlts"))) end
-        row.deal=row.quantity>0 and row.price and (not row.maximum or row.maximum==0 or row.price<=row.maximum)
+        row.deal=row.quantity>0 and row.shoppingBuyout and (not row.maximum or row.maximum==0 or row.shoppingBuyout<=row.maximum)
         rows[#rows+1]=row
     end
     return rows

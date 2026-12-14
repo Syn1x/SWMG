@@ -1,11 +1,55 @@
 local _, A = ...
 local P = A.Profession
 
+-- Retain one market lookup per item, even when multiple routes need it.
+function P:AddRefreshItem(job,id)
+    if type(id)~="number" or id<=0 or job.materialSeen[id] then return end
+    job.materialSeen[id]=true
+    local ids=job.summary.refreshMaterials
+    ids[#ids+1]=id
+end
+function P:AddRefreshMaterials(job,materials)
+    for _,material in ipairs(materials or {}) do self:AddRefreshItem(job,material.id) end
+end
+
 -- The bundled snapshot is independent of other addons. Packed records are
 -- decoded by bounded page/preload workers. Login checks decode only recipes
 -- positively confirmed as learned by this character.
 function P:DERecipeSource()
     return type(A.BuiltinRecipes) == "table" and A.BuiltinRecipes or nil
+end
+-- A recipe scroll and its output have different AH identities. Index just
+-- their IDs once, without decoding reagents or opening a profession.
+local tooltipSource, outputs, kinds
+local recipeKinds={Pattern=true,Plans=true,Schematic=true,Formula=true,Blueprint=true,Manual=true}
+function P:RecipeItemOutput(id)
+    local source=self:DERecipeSource()
+    if not source or not id then return end
+    if source~=tooltipSource then
+        outputs,kinds={},{}
+        for _,list in pairs(source) do
+            for _,raw in pairs(list) do
+                local product,scroll,kind
+                if type(raw)=="string" then
+                    product,scroll,kind=raw:match("^%d+\t(%d+)\t[^\t]*\t[^\t]*\t[^\t]*\t[^\t]*\t(%d+)\t([^:\t]*)")
+                    product,scroll=tonumber(product),tonumber(scroll)
+                elseif type(raw)=="table" then
+                    product,scroll=raw.i,raw.ri
+                    kind=type(raw.rn)=="string" and raw.rn:match("^([^:]+):")
+                end
+                if P.Whole(scroll,1,10000000) and P.Whole(product,1,10000000) and scroll~=product then
+                    if outputs[scroll]==nil or outputs[scroll]==product then
+                        outputs[scroll]=product
+                        kinds[scroll]=recipeKinds[kind] and kind or "Recipe"
+                    else
+                        outputs[scroll]=false -- conflicting products cannot be priced as one item
+                    end
+                end
+            end
+        end
+        tooltipSource=source
+    end
+    if outputs[id] then return outputs[id],kinds[id] end
 end
 -- Profession navigation must not depend on filtered/profitable rows or wait
 -- for their worker. Only read the small profession indexes here; never decode
@@ -54,10 +98,30 @@ function P:DecodeDERecipe(raw)
     end
     return r
 end
-local crafted, material, recipeItem = 1, 2, 3
-A.AlchemySaleLabels = {[crafted]="Crafted", [material]="Material", [recipeItem]="Recipe"}
+-- These ranks are also the group order in Selling > Alchemy first.
+local potion, elixir, flask, draught, crafted, material, tool, recipeItem = 1, 2, 3, 4, 5, 6, 7, 8
+A.AlchemySaleLabels = { "Potion", "Elixir", "Flask", "Draught", "Crafted", "Material", "Tool", "Recipe" }
+local consumables = {potion=potion, elixir=elixir, flask=flask, draught=draught}
+local consumableSubclasses = {[1]=potion, [2]=elixir, [3]=flask}
+-- Reusable tools can be crafted without appearing in a recipe's consumed reagents.
+local alchemyTools = {
+    [279970]=true, -- Fermenter
+    [279990]=true, -- Alchemy Laboratory
+    [9149]=true,   -- Philosopher's Stone
+    [13503]=true,  -- Alchemist's Stone
+}
+
+local function alchemyOutputRole(name)
+    if type(name) == "string" then
+        for word in name:lower():gmatch("%a+") do
+            if consumables[word] then return consumables[word] end
+        end
+    end
+    return crafted
+end
 
 local function recordSaleRole(items, id, role)
+    if alchemyTools[id] then role = tool end
     if type(id) == "number" and id > 0 and (not items[id] or role < items[id]) then
         items[id] = role
     end
@@ -74,7 +138,7 @@ function P:SellingAlchemyRoles()
         for _, raw in pairs(recipes or {}) do
             local r = self:DecodeDERecipe(raw)
             if r then
-                recordSaleRole(items, r.i, crafted)
+                recordSaleRole(items, r.i, alchemyOutputRole(r.n))
                 recordSaleRole(items, r.ri, recipeItem)
                 for _, reagent in ipairs(r.r or {}) do recordSaleRole(items, reagent[1], material) end
             end
@@ -90,13 +154,24 @@ function P:SellingAlchemyRoles()
         local items = setmetatable({}, {__index=alchemyCatalogue.items})
         for _, r in pairs(learned or {}) do
             if type(r) == "table" and (r.profession == "Alchemy" or r.professionID == 171) then
-                if not r.service then recordSaleRole(items, r.itemID, crafted) end
+                if not r.service then recordSaleRole(items, r.itemID, alchemyOutputRole(r.name)) end
                 for _, reagent in ipairs(r.reagents or {}) do recordSaleRole(items, reagent.id, material) end
             end
         end
         alchemySales = {learned=learned, revision=A.recipeRevision, items=items}
     end
     return alchemySales.items
+end
+
+function P:SellingAlchemyRole(roles, id)
+    local role = roles[id]
+    -- Some consumables have distinctive names, such as Gift of Arthas.
+    -- Consult native metadata only for bagged outputs the catalogue left generic.
+    if role == crafted and C_Item.GetItemInfoInstant then
+        local _, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(id)
+        if classID == 0 then return consumableSubclasses[subclassID] or role end
+    end
+    return role
 end
 
 function P:DECatalogueRevision()
@@ -150,6 +225,19 @@ local function add(index, r, state, kind, raw)
     if known and not current then entry.alts[state.characterName or "Saved alt"] = true end
     if raw then entry.catalogue = raw end
 end
+local function copyReagents(recipe, raw)
+    for _, reagent in ipairs(type(raw.r) == "table" and raw.r or {}) do
+        if type(reagent) == "table" then
+            recipe.reagents[#recipe.reagents+1] = {id=reagent[1], quantity=reagent[2], name=reagent[3]}
+        else recipe.incomplete = true end
+    end
+end
+function P:CatalogueEnchant(raw)
+    if not raw or raw.i or not self.Whole(raw.s,1,10000000) or type(raw.n)~="string" or raw.n=="" then return end
+    local recipe={id=raw.s,name=raw.n,output=1,service=true,reagents={}}
+    copyReagents(recipe,raw)
+    return recipe
+end
 local function normalize(raw, profession, allItems)
     if type(raw) ~= "table" or not P.Whole(raw.s, 1, 10000000) then return end
     local service=allItems and not raw.i and A.FavorRecipes[raw.s] and P.Whole(raw.ri,1,10000000)
@@ -161,11 +249,7 @@ local function normalize(raw, profession, allItems)
     local r = {id=raw.s, spellID=raw.s, itemID=raw.i or raw.ri, key=A.BasicKey(raw.i or raw.ri), name=raw.n,
         profession=profession, output=output, minimumOutput=output == 1 and 1 or nil,
         ownerVerified=false, reagents={}, catalogueSource="Bundled catalogue"}
-    for _, reagent in ipairs(type(raw.r) == "table" and raw.r or {}) do
-        if type(reagent) == "table" then
-            r.reagents[#r.reagents+1] = {id=reagent[1], quantity=reagent[2], name=reagent[3]}
-        else r.incomplete = true end
-    end
+    copyReagents(r,raw)
     r.incomplete = r.incomplete or not complete(r)
     r.service=service or nil
     return r

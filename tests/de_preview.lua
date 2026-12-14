@@ -265,6 +265,28 @@ test('DE retains resolved metadata across runtime reloads with exact variant and
     eq(#A.rows,1);eq(A.rows[1].key.itemSuffix,7);eq(A.StorageIdentity(store),hash)
     A.PruneDEItems(time()+1);A.dePreviewCache=nil;A.BuildDEPreview(true);drain();eq(#A.rows,0)
 end)
+test('DE compaction can resume from a mixed save and leaves all retained market history intact',function()
+    reset()
+    local old=T.archivePrice(700,{at=time()-89*86400})
+    local latest=T.archivePrice(800)
+    local scans=A.db.scanArchive;local history=A.StorageIdentity(scans)
+    local a=A.BasicKey(101);local b=A.BasicKey(101);b.itemSuffix=7
+    local ka,kb=A.Key(a),A.Key(b)
+    local function legacy(name,link)
+        return {item={id=101,name=name,link=link,quality=2,classID=4,level=23,extraField=42},at=time()-88*86400}
+    end
+    local store={interface=select(4,GetBuildInfo()),items={[ka]=legacy('Vest','item:101'),[kb]=legacy('Vest of Spirit','item:101:7')}}
+    A.db.deItemCache=store
+    A.CompactDECacheWork(A.WorkBudget(1,4));check(not store.format)
+    eq(A.SavedDEItem(a).name,'Vest');eq(A.SavedDEItem(b).link,'item:101:7')
+    A.db.deItemCache=A.DecodeSavedData(A.EncodeSavedData({deItemCache=store})).deItemCache
+    A.deCompactJob=nil;A.CompactDECacheWork(A.WorkBudget(10,4))
+    eq(A.db.deItemCache.format,2)
+    local item=A.SavedDEItem(b);item.name='Other';eq(A.SavedDEItem(b).name,'Vest of Spirit')
+    eq(A.SavedDEItem(a).extraField,42);eq(A.db.deItemCache.items[ka][1],time()-88*86400)
+    eq(A.StorageIdentity(A.db.scanArchive),history);check(old~=latest)
+    A.PruneDEItems(time()-87*86400);eq(A.SavedDEItem(b),nil)
+end)
 test('historical material recovery preserves age and complete-scan quality restrictions',function()
     reset();local old=archivedGear();old.meta.complete=false;old.meta.status='Partial'
     T.advance(7200);local source=seed({row(101,500,4)});source.market[1].browsePrice,source.market[2].browsePrice=nil,nil

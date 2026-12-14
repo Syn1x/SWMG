@@ -21,7 +21,7 @@ test('professions opens Crafting first then remembers the last profession view w
 end)
 
 test('profession navigation and compatibility routes cannot abandon a transaction review',function()
-    reset();A.OpenProfessions('Queue');local page=A.professionPanel.page
+    reset();A.OpenProfessions('Cooldowns');local page=A.professionPanel.page
     M.pending={state='review'}
     A.suite.tabs.Crafting.scripts.OnClick();A.OpenSuite('Professions');A.SelectSuiteTab('Professions')
     A.professionPanel.tabs.Crafting.scripts.OnClick();A.OpenProfessions('Crafting')
@@ -103,8 +103,9 @@ test('enchanting nested pages work offline and retain the shared refresh context
     eq(A.ListRefreshContext().label,'Disenchant');A.rows=old
     A.suite.deNavigation.enchantingTabs['Craft -> DE'].scripts.OnClick()
     eq(A.professionPanel.page,'Craft -> DE');check(A.suiteDetached)
-    local v=A.professionPanel;local rows,preparing=v.data,v.listPreparing;v.data={{key=T.key(101)}};v.listPreparing=false
-    eq(A.ListRefreshContext().label,'Craft -> DE');v.data,v.listPreparing=rows,preparing
+    local v=A.professionPanel;local materials,preparing=v.refreshMaterials,v.listPreparing
+    v.refreshMaterials,v.listPreparing={10940},false
+    eq(A.ListRefreshContext().label,'Craft -> DE');v.refreshMaterials,v.listPreparing=materials,preparing
     A.professionPanel.enchantingTabs.Disenchant.scripts.OnClick()
     eq(A.suite.tab,'Disenchant');eq(A.window.progress,A.suite.progress)
     check(not A.suite.updateMarket.enabled);eq(#T.calls(),0)

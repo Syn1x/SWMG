@@ -251,6 +251,7 @@ function A.DEPreviewWork(budget, preload)
         if requests>=16 then break end
     end
     if job.index>job.count then
+        if not job.snapshot.explicitArchive then A.RefreshDEMaterialPrices(job,true) end
         job.snapshot.previewSkipped=job.missing
         if preload then
             job.seen=nil;job.nextPoll=GetTime()+5;A.dePreloadedPreview,A.dePreviewWarm=job,nil;return

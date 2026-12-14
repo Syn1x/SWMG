@@ -142,3 +142,8 @@ function A.ColorMoney(text)
     end))
 end
 function A.Money(copper)return A.ColorMoney(A.PlainMoney(copper))end
+function A.UnitAskText(copper)
+    if not copper then return "--" end
+    if copper > 0 and copper < 1 then return A.ColorMoney("<1c") end
+    return A.Money(copper)
+end

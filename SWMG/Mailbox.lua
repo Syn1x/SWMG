@@ -4,8 +4,8 @@ A.Mailbox = M
 local modes = {sales = "Proceeds", purchases = "Purchases", returns = "Returns", all = "Collect all"}
 local function call(fn, ...)
     if type(fn) ~= "function" then return end
-    local ok, a, b, c, d, e, f, g, h, i, j, k = pcall(fn, ...)
-    if ok then return a, b, c, d, e, f, g, h, i, j, k end
+    local ok, a, b, c, d, e, f, g, h, i, j, k, l = pcall(fn, ...)
+    if ok then return a, b, c, d, e, f, g, h, i, j, k, l end
 end
 local function number(value)
     return type(value) == "number" and value == value and value >= 0 and value < 1e14
@@ -30,13 +30,17 @@ function M:Read()
             view.ready = false
         else
             local row = {index = index, sender = sender, subject = subject, money = money, cod = cod, attachments = {}, ready = true}
-            local kind, name, _, bid, _, deposit, fee = call(GetInboxInvoiceInfo, index)
+            local kind, name, player, bid, _, deposit, fee, _, _, _, quantity, commerce = call(GetInboxInvoiceInfo, index)
             row.kind = kind
             row.sale = matches(subject, AUCTION_SOLD_MAIL_SUBJECT)
             row.purchase = matches(subject, AUCTION_WON_MAIL_SUBJECT)
             row.expired = matches(subject, AUCTION_EXPIRED_MAIL_SUBJECT)
             row.returned = row.expired or matches(subject, AUCTION_REMOVED_MAIL_SUBJECT)
-            if kind == "seller" then row.ready = name ~= nil and number(bid) and number(deposit) and number(fee)
+            if kind == "seller" then
+                row.buyer=A.AuctionBuyerName(player,commerce)
+                row.receipt = A.SaleMailSignature(kind, sender, subject, name, bid, deposit, fee, quantity)
+                row.expires = time() + days * 86400
+                row.ready = row.receipt ~= nil
             elseif kind == "buyer" then row.ready = name ~= nil
             elseif kind ~= "seller_temp_invoice" and (row.sale or row.purchase) then row.ready = false end
             -- Header counts are attachment slots, not the number of items in a stack.
@@ -70,7 +74,9 @@ function M:Read()
     -- observed multiplicity so removing one still produces a measurable drop.
     local pending = self.job and self.job.pending
     if pending and view.ready and view.contentsReady then
-        pending.copies = math.max(pending.copies, view.signatures[pending.signature] or 0)
+        local copies = view.signatures[pending.signature] or 0
+        if pending.saleReceipt and copies < pending.copies then pending.saleReceipt.goldCollected = true end
+        pending.copies = math.max(pending.copies, copies)
     end
     self.view = view
     return view
@@ -114,7 +120,11 @@ function M:InstallLedgerHooks()
             local wrapper = function(...)
                 if A.mailOpen and A.db and not self.issuing and not self.readingLedger then
                     self:QueueLedgerScan()
-                    self:ReadLedger()
+                    local index=select(1,...)
+                    local complete,receipt,copies=self:ReadLedger(index)
+                    if complete and receipt and copies and name~="TakeInboxItem" then
+                        self.nativeCollection={receipt=receipt,key=receipt.signature,copies=copies,at=GetTime(),state=A.FeatureState()}
+                    end
                 end
                 return original(...)
             end
@@ -123,13 +133,23 @@ function M:InstallLedgerHooks()
         end
     end
 end
-function M:ReadLedger()
+function M:ReadLedger(index)
     if self.readingLedger then return false end
+    if self.awaitingInbox and not index then
+        if not self.emptyInboxAt or GetTime()-self.emptyInboxAt<1 then return false end
+        self.awaitingInbox,self.emptyInboxAt=nil,nil
+    end
     self.readingLedger = true
-    local ok, complete = pcall(A.ScanMailbox)
+    local ok, complete, _, _, receipt, copies = pcall(function()
+        -- Inbox events may run before the collector ticks. Acknowledge removed
+        -- gold before the ledger assigns identical receipts to surviving mail.
+        local pending = self.job and self.job.pending
+        if pending and pending.saleReceipt and not pending.saleReceipt.goldCollected then self:Read() end
+        return A.ScanMailbox(index)
+    end)
     self.readingLedger = nil
     self.ledgerError = not ok and tostring(complete) or nil
-    return ok and complete == true
+    return ok and complete == true, receipt, copies
 end
 function M:QueueLedgerScan()
     if not A.mailOpen then return end
@@ -218,28 +238,34 @@ function M:Tick()
         -- A success event alone is insufficient: verify the mail contents changed.
         job.done = job.done + 1
         if p.kind == "money" then job.money = job.money + p.amount else job.items = job.items + 1 end
-        if p.returned and p.link then A.RepostReturnCollected(p.link,p.quantity) end
         job.pending, job.idleAt = nil, now
     end
     local action, remaining, waiting = self:Selection(view, job.mode)
     job.remaining = remaining
     if action then
         -- Import settled invoices/expirations before TakeInbox* can remove them.
-        A.ScanMailbox()
-        if self.job ~= job then return end
         local row = action.row
+        local ok, _, receipt, expires, saleReceipt = pcall(A.ScanMailbox, row.index)
+        if self.job ~= job then return end
+        if not ok then self:Stop("Could not record the mailbox receipt. Try collection again."); return end
         local fresh = self:Read()
         local current = fresh.byIndex[row.index]
         -- Invoice reads can trigger updates. Check the exact current contents and
         -- COD again immediately before issuing an indexed mailbox operation.
-        if not fresh.ready or not current or not current.ready or current.signature ~= row.signature
+        if not fresh.ready or not current or not current.ready or current.signature ~= row.signature or current.buyer~=row.buyer
             or not canCollect(current, job.mode) or commandPending() then
             job.nextAt = now + self.interval
             return
         end
+        if current.kind == "seller" and (not saleReceipt or current.receipt ~= receipt or not expires
+            or math.abs(current.expires - expires) >= 120 or current.buyer and saleReceipt.buyer and current.buyer~=saleReceipt.buyer) then
+            self.status = "Waiting to record the sale before collecting its gold..."
+            if now - job.idleAt > self.timeout then self:Stop("Sale receipt unavailable. Reopen the mailbox and try again.") end
+            job.nextAt = now + self.interval
+            return
+        end
         job.pending = {signature = row.signature, copies = fresh.signatures[row.signature], at = now,
-            kind = action.kind, amount = action.amount, returned = row.returned,
-            link = action.item and action.item.link, quantity = action.item and action.item.quantity}
+            kind = action.kind, amount = action.amount, saleReceipt = action.kind == "money" and saleReceipt}
         job.nextAt, job.idleAt, job.paging = now + self.interval, now, nil
         self.status = modes[job.mode] .. ": " .. row.subject
         self.issuing = true
@@ -281,12 +307,15 @@ function M:Tick()
 end
 function M:Event(event, message)
     if event == "MAIL_CLOSED" or event == "PLAYER_LOGOUT" then
-        self.ledgerScan = nil
+        self.ledgerScan,self.nativeCollection,self.awaitingInbox,self.emptyInboxAt=nil,nil,nil,nil
         if self.job then self:Stop("Mailbox closed. Collection stopped.") end
         if A.mailboxPanel then A.mailboxPanel:Hide() end
+    elseif event == "MAIL_FAILED" then
+        self.nativeCollection=nil
+        if self.job then self:Stop("Collection stopped. Check bag space or any mail error.") end
     elseif event == "PLAYER_REGEN_DISABLED" then
         if self.job then self:Stop("Combat started. Collection stopped.") end
-    elseif self.job and (event == "MAIL_FAILED" or event == "MAIL_OPEN_ALL_CANCELED" or event == "UI_ERROR_MESSAGE") then
+    elseif self.job and (event == "MAIL_OPEN_ALL_CANCELED" or event == "UI_ERROR_MESSAGE") then
         self:Stop(type(message) == "string" and ("Collection stopped: " .. message) or "Collection stopped. Check bag space or any mail error, then try again.")
     end
 end

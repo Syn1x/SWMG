@@ -52,7 +52,7 @@ function P:FirstAidRows(query)
     if not job or job.revision~=rev or job.query~=query or job.mode~=mode then
         job={revision=rev,query=query,mode=mode,learned=self:FirstAidAccess()=="This character",profitable=self:FirstAidProfitable(),state=self:State(),scope=M.scope,professions=A.OwnCraftingProfessions(),
             source=(self:DERecipeSource() or {})["First Aid"] or {},phase="owned",known={},seen={},rows={},index=1,
-            itemRevision=A.itemDataRevision or 0,summary={recipes=0,profitable=0,missing=0,loading=0}}
+            itemRevision=A.itemDataRevision or 0,materialSeen={},summary={refreshMaterials={},recipes=0,profitable=0,missing=0,loading=0}}
         self.firstAidJob=job
     end
     local reuse=cache and cache.scope==M.scope and cache.query==query and cache.mode==mode
@@ -64,6 +64,7 @@ local function add(job,recipe,raw,known)
     if job.query~="" and not (recipe.name or ""):lower():find(job.query,1,true)
         and tostring(recipe.itemID)~=job.query and tostring(recipe.id)~=job.query then return end
     local row=A.WithPriceExpiry(job,P.FirstAidQuote,P,recipe,raw,known);if not row then return end
+    P:AddRefreshMaterials(job,recipe.reagents)
     local s=job.summary;s.recipes=s.recipes+1
     if row.loading or row.loadingPrices then s.loading=s.loading+1 end
     if row.profit==nil then s.missing=s.missing+1 elseif row.profit>0 then s.profitable=s.profitable+1 end
@@ -72,7 +73,7 @@ end
 function A.FirstAidWork(budget)
     local job=P.firstAidJob;if not job or not A.FirstAidVisible()then return end
     if job.state~=A.FeatureState() or job.revision~=revision()then P.firstAidJob=nil;return end
-    local market=A.SavedMarketIndex();if market and not market.ready or A.CurrentPricesPending()then return end
+    if A.CurrentPricesPending() then return end
     local slice=A.WorkBudget(4,1)
     while slice() and budget()do
         A.backgroundWorked=true
@@ -102,6 +103,7 @@ function A.FirstAidWork(budget)
                     if a.profit~=b.profit then return (a.profit or -math.huge)>(b.profit or -math.huge)end
                     return tostring(a.recipe.id)<tostring(b.recipe.id)
                 end)
+                job.materialSeen=nil
                 P.firstAidCache=job;P.firstAidJob=nil;return
             end
         end
@@ -110,9 +112,9 @@ end
 function P:FirstAidDetail(row)
     if not row then return "Craft First Aid items, then sell them to a vendor.\n\nUses saved material prices and vendor sell values from this client. Sorted by profit per craft; losses and unknown prices stay visible in All recipes.\n\nSelect a bandage to see its cloth buy limit and profit using 20 cloth. No AH fee applies to a vendor sale."end
     local plan=A.craftMaterialOrder
-    if plan and plan.firstAid and plan.priceReview and plan.prepared and A.FirstAidOrderCurrent(plan) then
+    if plan and plan.firstAid and A.CraftReviewReady(plan) and A.FirstAidOrderCurrent(plan) then
         return A.WarningText(A.CraftPriceReviewText(plan)).."\n\n"..A.ItemLabel(plan.entries[1])
-            .."\nAbove your previous limit; still below vendor break-even.\nNothing is purchased until you approve."
+            .."\nThe reviewed cloth price leaves a vendor profit."
     end
     local lines={A.ProfitText("Profit / craft: "..(row.profit~=nil and A.Money(row.profit) or "Unknown"),row.profit),
         "Materials: "..A.MoneyText(row.cost,"cost"),"Vendor payout: "..A.MoneyText(row.vendorProceeds,"value"),
@@ -198,7 +200,9 @@ function P:CheckFirstAidMaterials(v)
     local recipe,target,cap=self:FirstAidDraft(v)
     if not recipe then M:Status(target);self.status=target;A.RefreshProfessions();return false end
     self.status=nil
-    return A.CheckCraftMaterials(recipe,target,{firstAid=true,maximum=cap})
+    local plan=A.craftMaterialOrder
+    local review=plan and plan.priceReview and A.FirstAidOrderCurrent(plan)
+    return A.CheckCraftMaterials(recipe,target,{firstAid=true,maximum=cap,marketPrices=review})
 end
 function P:FirstAidBuyStatus(v)
     local plan=A.craftMaterialOrder
@@ -207,5 +211,5 @@ function P:FirstAidBuyStatus(v)
     end
     local recipe,why=self:FirstAidDraft(v)
     return not v.selected and "Select a bandage, enter how many to make and a maximum cloth price, then Check prices."
-        or not recipe and why or "Default limit: saved cloth price + 20c, capped below vendor break-even. Check prices quotes only stock within the limit. Review remainder requires a new approval."
+        or not recipe and why or "Default limit: saved cloth price + 20c, capped below vendor break-even. Check prices quotes only stock within the limit. Review remainder shows current prices for Buy now."
 end

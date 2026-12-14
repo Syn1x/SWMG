@@ -1,12 +1,19 @@
 local _, A = ...
+function A.LastCarriedBag()
+    local indices = Enum and Enum.BagIndex
+    return math.max(NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4, indices and indices.ReagentBag or 0)
+end
 function A.BagSnapshot(bank, countsOnly)
     local snapshot = {counts = {}, items = {}, at = time()}
     if not C_Container or not C_Container.GetContainerNumSlots then return snapshot end
     local bags = {}
     if bank then
         bags[1] = BANK_CONTAINER or -1
-        for bag = (NUM_BAG_SLOTS or 4) + 1, (NUM_BAG_SLOTS or 4) + (NUM_BANKBAGSLOTS or 7) do bags[#bags + 1] = bag end
-    else for bag = 0, (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) do bags[#bags + 1] = bag end end
+        local indices = Enum and Enum.BagIndex
+        if indices and indices.Reagentbank and indices.Reagentbank ~= bags[1] then bags[#bags + 1] = indices.Reagentbank end
+        local first = indices and indices.BankBag_1 or A.LastCarriedBag() + 1
+        for bag = first, first + (NUM_BANKBAGSLOTS or 7) - 1 do bags[#bags + 1] = bag end
+    else for bag = 0, A.LastCarriedBag() do bags[#bags + 1] = bag end end
     for _, bag in ipairs(bags) do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
@@ -29,17 +36,30 @@ function A.BagSnapshot(bank, countsOnly)
     end
     return snapshot
 end
-function A.CaptureInventory(bank, countsOnly)
-    if not A.db or not A.Market.scope then return end
+local function sameCounts(a,b)
+    for key,n in pairs(a) do if b[key]~=n then return false end end
+    for key in pairs(b) do if a[key]==nil then return false end end
+    return true
+end
+function A.SaveInventoryCounts(place, counts, at)
     A.db.inventory = A.db.inventory or {}
     local scope = A.Market.scope
     local saved = A.db.inventory[scope] or {interface = select(4, GetBuildInfo())}
     A.db.inventory[scope] = saved
+    local previous=saved[place]
+    local changed=not previous or saved.interface~=select(4,GetBuildInfo()) or not previous.at
+        or previous.at<at-A.HISTORY_SECONDS or not sameCounts(previous.counts or {},counts)
+    saved.interface=select(4,GetBuildInfo())
+    if changed then
+        saved[place]={counts=counts,at=at}
+        A.inventoryRevision=(A.inventoryRevision or 0)+1
+    else previous.at=at end
+end
+function A.CaptureInventory(bank, countsOnly)
+    if not A.db or not A.Market.scope then return end
     local snapshot = A.BagSnapshot(bank, countsOnly)
-    -- Persist compact counts; the transient item metadata is for DE correlation.
-    saved[bank and "bank" or "bags"] = {counts = snapshot.counts, at = snapshot.at}
+    A.SaveInventoryCounts(bank and "bank" or "bags",snapshot.counts,snapshot.at)
     if not bank and A.SyncCraftMaterialInventory then A.SyncCraftMaterialInventory(snapshot.counts) end
-    A.inventoryRevision = (A.inventoryRevision or 0) + 1
     return snapshot
 end
 function A.InventoryCount(key, alts)
@@ -116,7 +136,9 @@ function A.TryFinishLearning()
     if GetTime() - run.started > 20 then A.learningRun = nil; return end
     if not run.success or not run.closed or not run.outputs or not next(run.outputs) then return end
     for slot in pairs(run.slots) do if not run.cleared[slot] then A.learningRun = nil; return end end
+    if run.checkedBags then return end
     local after, selected, removed = A.BagSnapshot(false, true), nil, 0
+    run.checkedBags=true
     for k, count in pairs(run.before.counts) do
         local difference = count - (after.counts[k] or 0)
         if difference > 0 then
@@ -140,6 +162,8 @@ function A.LearningEvent(event, unit, cast, spell)
         if A.learningRun and A.learningRun.cast == cast then A.learningRun.success = true end
     elseif (event == "UNIT_SPELLCAST_FAILED" or event == "UNIT_SPELLCAST_INTERRUPTED") and unit == "player" then
         if A.learningRun and A.learningRun.cast == cast then A.learningRun = nil end
+    elseif event == "BAG_UPDATE_DELAYED" and A.learningRun then
+        A.learningRun.checkedBags=nil
     elseif (event == "LOOT_READY" or event == "LOOT_OPENED") and A.learningRun and not A.learningRun.outputs then
         local run, outputs = A.learningRun, {}
         if not GetNumLootItems or not GetLootSlotLink then return end

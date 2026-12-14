@@ -1,7 +1,7 @@
 local _, A = ...
 -- DE analysis is on demand. A slow or cold DE catalogue must never hold up
--- the regular crafting/history warmup after a market scan.
-local stages={"Scan","Crafting","VendorFlips","Deals","Home","History"}
+-- the regular crafting warmup after a market scan.
+local stages={"Scan","Crafting","VendorFlips","Deals","Home"}
 local function visible(tab)
     return A.FrameVisible(A.suite) and A.suite.tab==tab
 end
@@ -57,10 +57,6 @@ local function step(p,budget)
         local _,_,pending=A.CraftingRows(p.state.filters.crafting,true)
         if pending and not A.CraftCatalogueVisible() then A.CraftCatalogueWork(budget,true) end
         return not pending or not A.craftCatalogueJob
-    elseif stage=="History" then
-        local _,pending=A.ArchivedHistoryRows(true)
-        if pending and not visible("History") then A.HistoryOverviewWork(budget,true) end
-        return not pending or not A.historyOverviewJob
     elseif stage=="VendorFlips" then
         local _,_,pending=A.VendorFlipRows(p.state.filters.vendorFlips)
         if pending and not visible("VendorFlips") then A.VendorFlipWork(budget,true) end

@@ -3,8 +3,40 @@ local DAY=86400
 local function stamp(r)return r.meta.completedAt or r.meta.startedAt or 0 end
 local function copy(t)local r={};for k,v in pairs(t)do r[k]=v end;return r end
 local function positive(n)return type(n)=="number" and n>0 and n<math.huge end
--- Closed UTC days only: seven complete days plus today's observations remain
--- detailed. The oldest retained calendar day is kept until its last sample expires.
+local FULL_SCAN_LIMIT=5
+local function fullScan(r)
+    return r.meta.fullMarket and r.meta.complete and not r.meta.daily and r.meta.status~="Running"
+end
+-- Match the shared archive's time, owner and local-ID ordering. IDs are only
+-- unique within an owner. Switching characters must not grant five extra slots.
+local function detailedFullScans(db,cutoff)
+    local markets,keep={},{}
+    for scope,archive in pairs(db.scanArchive)do
+        local group=A.MarketGroup(scope) or scope
+        for _,r in ipairs(archive.scans)do
+            if fullScan(r) and stamp(r)>=cutoff then
+                local id=group..":"..tostring(r.interface)
+                local scans=markets[id] or {};markets[id]=scans
+                local pos=#scans+1
+                while pos>1 do
+                    local prev=scans[pos-1]
+                    if stamp(prev.record)>stamp(r) or stamp(prev.record)==stamp(r) and
+                        (prev.scope>scope or prev.scope==scope and prev.record.id>=r.id) then break end
+                    pos=pos-1
+                end
+                if pos<=FULL_SCAN_LIMIT then
+                    table.insert(scans,pos,{record=r,scope=scope})
+                    scans[FULL_SCAN_LIMIT+1]=nil
+                end
+            end
+            coroutine.yield()
+        end
+    end
+    for _,scans in pairs(markets)do
+        for _,entry in ipairs(scans)do keep[entry.record]=true end
+    end
+    return keep
+end
 function A.RequestHistoryRetention()
     if A.db then A.retentionNeeded=true end
 end
@@ -17,6 +49,7 @@ local function migrate(job)
         end
         coroutine.yield()
     end
+    local detailed=detailedFullScans(db,job.cutoff)
     for scope,archive in pairs(db.scanArchive) do
         local original=archive.scans
         local protected,latest={},{}
@@ -100,15 +133,20 @@ local function migrate(job)
         end
         -- Staging never mutates the source records or live point arrays.
         for _,r in ipairs(original)do
-            if not r.meta.daily and r.meta.status~="Running" and stamp(r)<job.detailCutoff then
+            local full=fullScan(r)
+            local overLimit=full and not detailed[r]
+            local aged=not full and not r.meta.daily and r.meta.status~="Running" and stamp(r)<job.detailCutoff
+            if overLimit or aged then
                 if r.meta.historyRolled then
-                    if not protected[r] then removed[r]=true;changed=true end
+                    if overLimit or not protected[r] then removed[r]=true;changed=true end
                 else
                     local eligible=true
-                    for i=1,A.ArchiveCount(r,"market")do
-                        local row=A.ArchiveRow(r,"market",i)
-                        if (row.seen or stamp(r))>=job.detailCutoff then eligible=false end
-                        coroutine.yield()
+                    if not overLimit then
+                        for i=1,A.ArchiveCount(r,"market")do
+                            local row=A.ArchiveRow(r,"market",i)
+                            if (row.seen or stamp(r))>=job.detailCutoff then eligible=false;break end
+                            coroutine.yield()
+                        end
                     end
                     if eligible then
                         for i=1,A.ArchiveCount(r,"market")do
@@ -117,7 +155,7 @@ local function migrate(job)
                                 not row.seen or row.seen>=(r.meta.startedAt or stamp(r)),stamp(r),r.id,false) end
                             coroutine.yield()
                         end
-                        folded[r]=true;removed[r]=not protected[r];changed=true
+                        folded[r]=true;removed[r]=overLimit or not protected[r];changed=true
                     end
                 end
             end
@@ -146,7 +184,8 @@ local function migrate(job)
         end
         if changed then
             for _,r in ipairs(original)do
-                if r.meta.daily then
+                if r.meta.daily and (not r.meta.day or groups[r.interface..":"..r.meta.day]) then
+                    removed[r]=true
                     for i=1,A.ArchiveCount(r,"market")do
                         local row=A.ArchiveRow(r,"market",i)
                         if row.seen>=job.cutoff then add(row,row.seen,r.interface,nil,false,false) end
@@ -155,14 +194,23 @@ local function migrate(job)
                 end
             end
             local scans,nextID={},archive.nextID or 1
-            for _,r in ipairs(original)do if not r.meta.daily and not removed[r] then scans[#scans+1]=r end end
+            local redirect=false
+            for _,r in ipairs(original)do
+                if not removed[r] then scans[#scans+1]=r
+                elseif saved and saved.schema==2 and saved.archiveID==r.id then redirect=true end
+            end
             local created={}
             for _,g in pairs(groups)do
-                local rows,last={},g.day
-                for _,row in pairs(g.rows)do rows[#rows+1]=row;last=math.max(last,row.seen);coroutine.yield() end
+                local rows,last,locator={},g.day,nil
+                for _,row in pairs(g.rows)do
+                    rows[#rows+1]=row;last=math.max(last,row.seen)
+                    locator=A.AppendHistoryLocator(locator,row.key)
+                    coroutine.yield()
+                end
                 local r={id=nextID,ownerScope=scope,interface=g.interface,
                     meta={daily=true,day=g.day,completedAt=last,startedAt=g.day,status="Complete",complete=true,fullMarket=false,method="daily"},
                     market=rows,offers={},prices={}}
+                if #rows>8 then A.PublishHistoryLocator(r,locator) end
                 nextID=nextID+1;scans[#scans+1]=r;created[#created+1]=r
                 coroutine.yield()
             end
@@ -172,6 +220,7 @@ local function migrate(job)
             for r in pairs(folded)do if not removed[r] then r.meta.historyRolled=true end end
             for _,change in ipairs(liveChanges)do change.h.points=change.points end
             archive.scans,archive.nextID=scans,nextID
+            if redirect then db.scans[scope]={schema=2,sharedMarket=true,interface=saved.interface} end
             A.archiveRevision=(A.archiveRevision or 0)+1
             A.historyRevision=(A.historyRevision or 0)+1
             job.archiveRevision,job.historyRevision=A.archiveRevision,A.historyRevision
