@@ -37,6 +37,7 @@ end
 function M:Busy() return self.job ~= nil or self.sequence ~= nil or self.materialPricing ~= nil end
 function M:Ready(allowCancelBatch)
     if not A.ahOpen then self:Status("Open the auction house first."); return false end
+    if self.deferredHouse~=nil then self:Status("Finishing the previous auction house visit."); return false end
     if InCombatLockdown() then self:Status("Leave combat first."); return false end
     if A.cancelUndercutBatch and not allowCancelBatch then self:Status("Finish or stop the cancellation batch first.");return false end
     if A.Scanner:Busy() or self:Busy() or self.pending then
@@ -844,10 +845,11 @@ function M:OwnedEvent()
     if not job or job.kind ~= "owned" or not job.waiting or not AH.HasFullOwnedAuctionResults() then return end
     local rows,portions = {},{}
     local stock=A.db.inventory and A.db.inventory[self.scope]
-    local soldOrder=stock and stock.auctions and stock.auctions.soldOrder
+    local listed=stock and stock[A.AuctionStockKey()]
+    local soldOrder=listed and listed.soldOrder
     for i = 1, AH.GetNumOwnedAuctions() do
         local r = AH.GetOwnedAuctionInfo(i)
-        if r and (r.status==1 or not self:IsCancelledAuction(r.auctionID)) then
+        if r and A.AuctionBelongsHere(r) and (r.status==1 or not self:IsCancelledAuction(r.auctionID)) then
             local portion,occurrence
             if r.status==1 then portion,occurrence=A.SoldPortionKey(r,portions) end
             rows[#rows + 1] = {key = copyKey(r.itemKey), auctionID = r.auctionID,soldOccurrence=occurrence,

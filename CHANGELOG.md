@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.364
+
+- Separated neutral and faction scans, live price checks, listing prices, auction totals and 90-day price history. Item tooltips and SW Farm continue to use faction prices.
+- Added an AH / NH selector beside More for checking the detected house, correcting it for the current visit, or browsing either saved market offline.
+- Selling shows the quantities listed at each house. A tilde marks saved counts. Auctions labels rows with the active house.
+- Existing scans remain in faction history because earlier versions did not record the auction house.
+
+## 0.9.363
+
+- Sale alerts and test messages now start with the colored timestamp. Other addon messages keep the SWMG prefix.
+
+## 0.9.362
+
+- Sale alert timestamps cycle through SWMG’s rainbow colors, even when multiple items sell in the same second. Turn off **Rainbow accents** to keep the original light blue.
+
 ## 0.9.361
 
 - Added **One only** beside Quantity in Selling. It remembers your choice per character and limits both manual and undercut posts to one copy per selected item. Unchecking it restores the maximum available quantity.

@@ -4,6 +4,14 @@ Shadow Wizard Money Gang is an auction house and professions addon built for WoW
 
 Away from the auction house, open **/sw → Shopping** and search by name or item ID. Click an item to see its recorded price levels or, when those are unavailable, its scan history. **Automatic** shows the series covering more days within the selected range. **Catalogue starting** shows the starting prices seen in scans. **Unit asks** shows verified per-item prices from detailed checks.
 
+### Faction and neutral auction houses
+
+The selector beside **More** shows **AH** for the faction market and **NH** for the neutral market. SWMG checks the auctioneer and nearby town when you open the auction house. If detection misses a location, choose the correct house before scanning or checking prices. This changes where SWMG reads and saves prices for the visit. Only the auctioneer you opened can process trades.
+
+Use the same selector with **/sw** to review either market offline. Each house has its own live checks, price levels, scan history and five most recent detailed scans. Closing the auction house returns to faction prices. Item tooltips and SW Farm always use the faction market. Older scans have no house tag, so they remain in faction history until they age out.
+
+In **Selling**, **AH 4** means four listed on your faction market. **NH ~2** means two were last seen on the neutral market. A saved count can change before you revisit that auction house. The listed value and auction controls apply to the selected house.
+
 ## Features
 
 - Market scans, offline item searches, three months of price history and auction supply charts.
@@ -90,7 +98,7 @@ Price history covers 90 days. Each market shares its five newest completed full 
 
 Sale proceeds are recorded from settled auction-mail invoices when you open the mailbox or collect mail, including with the normal mailbox controls. Delayed invoice details are retried briefly while the mailbox stays open. **More > Accounting** updates automatically; unknown acquisition costs do not hide a sale or count its entire proceeds as profit. Mail already collected before an invoice was recorded cannot be reconstructed.
 
-Sale chat alerts are enabled by default and work away from the AH while you are online. Each message includes your local receipt time in HH:MM:SS format and the quantity (xN) when a new native sold-auction record confirms it. If the client has not supplied an unambiguous sold record, it says quantity unavailable. A brief delay combines companion notices; alerts do not query the AH or use an active stack size as the sold quantity. Toggle them under Settings (gear button) -> Auction sale chat alerts, and use the Sale alerts dropdown to choose the receiving chat window. The native coin sound plays once per sale by default; mute it with **Sale sound: ON/OFF** in the same dropdown. Choose **Send test message** to verify delivery and preview the enabled sound immediately. The destination is saved per character and falls back to default chat if the selected tab is unavailable. They report confirmed sales without estimating proceeds; collecting sale mail does not repeat the alert.
+Sale chat alerts are enabled by default and work away from the AH while you are online. Each message includes your local receipt time in HH:MM:SS format and the quantity (xN) when a new native sold-auction record confirms it. With **Rainbow accents** enabled, each sale or preview gets the next timestamp color. Older messages keep their original color. If the client has not supplied an unambiguous sold record, it says quantity unavailable. A brief delay combines companion notices; alerts do not query the AH or use an active stack size as the sold quantity. Toggle them under Settings (gear button) -> Auction sale chat alerts, and use the Sale alerts dropdown to choose the receiving chat window. The native coin sound plays once per sale by default; mute it with **Sale sound: ON/OFF** in the same dropdown. Choose **Send test message** to verify delivery and preview the enabled sound immediately. The destination is saved per character and falls back to default chat if the selected tab is unavailable. They report confirmed sales without estimating proceeds; collecting sale mail does not repeat the alert.
 
 ## Updating and saved data
 

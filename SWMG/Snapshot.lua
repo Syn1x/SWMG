@@ -6,7 +6,7 @@ local function copy(value)
     return result
 end
 local function validScope(scope)
-    scope = scope or A.Market.scope
+    scope = scope or A.PriceScope()
     return type(scope)=="string" and (not scope:find("?",1,true) or A.db and A.db.marketAliases and A.db.marketAliases[scope]) and scope
 end
 local function recordByID(archive, id)
@@ -28,7 +28,7 @@ function A.PrunePriceHistory(force)
         local kept, ids, highest = {}, {}, (archive.nextID or 1) - 1
         for _, record in ipairs(archive.scans) do
             highest = math.max(highest, record.id)
-            local live = A.Market.scope == scope and A.Scanner.run and A.Scanner.run.archiveID == record.id
+            local live = A.PriceScope() == scope and A.Scanner.run and A.Scanner.run.archiveID == record.id
             if live or (record.meta.completedAt or record.meta.startedAt or 0) >= cutoff then
                 kept[#kept + 1] = record; ids[record.id] = true
             else changed = true end
@@ -93,7 +93,7 @@ function A.InitScanArchive(requestedScope)
     if not A.recoveredArchives[archive] then
         for _, record in ipairs(archive.scans) do
             record.ownerScope = scope
-            if record.meta.status == "Running" and not (scope == A.Market.scope and A.Scanner.run and A.Scanner.run.archiveID == record.id) then
+            if record.meta.status == "Running" and not (scope == A.PriceScope() and A.Scanner.run and A.Scanner.run.archiveID == record.id) then
                 record.meta.status, record.meta.complete = "Interrupted", false
                 record.meta.reason = "Session ended before scan completion"
                 record.meta.completedAt = record.meta.completedAt or record.meta.startedAt
@@ -108,7 +108,7 @@ function A.BeginScanArchive(run)
     local archive = A.InitScanArchive()
     if not archive then return end
     run.archiveID = archive.nextID; archive.nextID = run.archiveID + 1
-    archive.scans[#archive.scans + 1] = {id = run.archiveID, ownerScope = A.Market.scope, interface = select(4, GetBuildInfo()),
+    archive.scans[#archive.scans + 1] = {id = run.archiveID, ownerScope = A.PriceScope(), interface = select(4, GetBuildInfo()),
         meta = {startedAt = run.startedAt, complete = false, status = "Running", method = run.method,
             fullMarket = run.fullMarket}, market = run.catalogue, offers = run.offers, prices = run.prices}
     A.archiveRevision = (A.archiveRevision or 0) + 1
@@ -159,7 +159,7 @@ local function loadRecord(saved, force, disenchant)
     A.snapshot = copy(saved.meta)
     A.snapshot.archiveID = saved.id or A.snapshot.archiveID
     A.snapshot.restored = true
-    A.snapshot.ownerScope = saved.ownerScope or A.Market.scope
+    A.snapshot.ownerScope = saved.ownerScope or A.PriceScope()
     A.status = (A.snapshot.complete and "Complete" or "Partial") .. " archived scan loaded. Refresh live listings before buying."
     local cache=A.loadedScanCache
     if not force and cache and cache.record==saved and cache.meta==saved.meta and cache.scope==A.Market.scope
@@ -192,7 +192,7 @@ function A.LoadWork(budget)
     end
 end
 function A.LoadScan()
-    local current=A.Market.scope
+    local current=A.PriceScope()
     local saved,latest
     local function consider(scope)
         local archive=A.InitScanArchive(scope)
@@ -238,7 +238,7 @@ function A.UseLatestMarketScan(force)
     local record = A.LatestMarketRecord()
     if not record then return false end
     if not force and A.snapshot and not A.snapshot.preview and A.snapshot.archiveID == record.id
-        and (A.snapshot.ownerScope or A.Market.scope) == (record.ownerScope or A.Market.scope) then return true end
+        and (A.snapshot.ownerScope or A.PriceScope()) == (record.ownerScope or A.PriceScope()) then return true end
     return loadRecord(record,force)
 end
 function A.LoadArchivedScan(id)
@@ -290,7 +290,7 @@ function A.UseLatestDEScan(force)
     latest = latest or fallback
     if latest and (latest.meta.method == "summary" or latest.meta.gearSummary) then return A.BuildDEPreview(force) end
     if latest then
-        if A.snapshot and A.snapshot.archiveID == latest.id and (A.snapshot.ownerScope or A.Market.scope) == (latest.ownerScope or A.Market.scope) and not force then
+        if A.snapshot and A.snapshot.archiveID == latest.id and (A.snapshot.ownerScope or A.PriceScope()) == (latest.ownerScope or A.PriceScope()) and not force then
             A.Rebuild()
             return true
         end

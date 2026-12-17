@@ -136,7 +136,7 @@ end
 -- long background jobs must finish even if a minute changes while they run.
 local priceRevisionCache
 function A.PriceRevision()
-    local scope,archive,history,market=A.Market.scope or "",A.archiveRevision or 0,A.historyRevision or 0,A.marketEstimateRevision or 0
+    local scope,archive,history,market=A.PriceScope() or "",A.archiveRevision or 0,A.historyRevision or 0,A.marketEstimateRevision or 0
     local c=priceRevisionCache
     if not c or c.db~=A.db or c.scope~=scope or c.archive~=archive or c.history~=history or c.market~=market then
         c={db=A.db,scope=scope,archive=archive,history=history,market=market,
@@ -231,6 +231,7 @@ function A.TooltipQuantity(quantity)
     if type(quantity) == "number" and quantity > 0 and quantity < math.huge and quantity == math.floor(quantity) then return quantity end
 end
 function A.AuctionTooltipLines(row)
+    if A.Market.neutralScope then return A.WithFactionPrices(A.AuctionTooltipLines,row) end
     if row.ambiguous then return {{"AH last price", "Exact variant not identified", "missing"}} end
     local history = A.LastAuctionPrice(row.key)
     if history.pending then return {{"AH last price", "Loading saved prices...", "muted"}} end
@@ -257,7 +258,7 @@ function A.HistoryCappedPrice(id, price, recentEstimate)
     local key,ambiguous=A.SavedMarketKey(A.BasicKey(id))
     if ambiguous then return recentEstimate and price or nil,true end
     local stats=A.PriceStats(key)
-    local scope=A.Market.scope
+    local scope=A.PriceScope()
     local archive=A.db.scanArchive and A.db.scanArchive[scope]
     if not historicalCaps or historicalCaps.archive~=archive or historicalCaps.scope~=scope
         or historicalCaps.history~=A.Market.history then
@@ -350,6 +351,7 @@ function A.CompareItem(row)
     return result
 end
 function A.EstimateLines(row)
+    if A.Market.neutralScope then return A.WithFactionPrices(A.EstimateLines,row) end
     local lines = A.AuctionTooltipLines(row)
     local output,kind=A.Profession:RecipeItemOutput(row.key.itemID)
     if output then

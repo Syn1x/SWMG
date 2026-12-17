@@ -75,14 +75,14 @@ function A.RememberDepth(result)
             else levels[#levels + 1] = {price = row.price, quantity = available} end
         end
     end
-    A.FeatureState().depth[A.Key(result.key)] = {at = result.seen, commodity = result.commodity, levels = levels,
+    A.MarketDepth()[A.Key(result.key)] = {at = result.seen, commodity = result.commodity, levels = levels,
         listingBid=result.listingBid,listingBuyout=result.listingBuyout,listingUnits=result.listingUnits,individualListings=result.individualListings,
         ownLevels = #ownLevels>0 and ownLevels or false, lots = not result.commodity and lots or nil}
     A.depthRevision = (A.depthRevision or 0) + 1
 end
 function A.DepthQuote(key, quantity)
     if type(quantity) ~= "number" or quantity ~= quantity or quantity <= 0 or quantity > 1e6 then return end
-    local book = A.FeatureState().depth[A.Key(key)]
+    local book = A.MarketDepth()[A.Key(key)]
     if not book or book.at < time() - A.HISTORY_SECONDS then return end
     local left, total, available, highest = quantity, 0, 0, nil
     for _, level in ipairs(book.levels) do

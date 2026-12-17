@@ -7,10 +7,11 @@ function P:Stock(key, alts)
     for scope, s in pairs(A.db.inventory or {}) do
         if self:SameMarket(scope, s) and (scope == A.Market.scope or alts) then
             for _, place in ipairs({"bags", "bank", "mail", "auctions"}) do
-                local n = count(s[place], key)
+                local snapshot=s[place=="auctions" and A.AuctionStockKey() or place]
+                local n = count(snapshot, key)
                 result[place], result.total = result[place] + n, result.total + n
                 if scope ~= A.Market.scope then result.alts = result.alts + n end
-                if s[place] then result.at = math.min(result.at or s[place].at, s[place].at) end
+                if snapshot then result.at = math.min(result.at or snapshot.at, snapshot.at) end
             end
         end
     end
@@ -99,7 +100,7 @@ function P:Source(key, quantity, path, usage, depth, budget)
     local stats = A.MarketEstimate(key)
     if book and stats.sourceAt and book.at and book.at<stats.sourceAt then book,prev=nil,nil end
     local ahCost, estimated, at, highest, ahQuantity, lotEnd
-    local stored = self:State().depth[k]
+    local stored = A.MarketDepth()[k]
     if book and not book.commodity and not book.individualListings then
         -- Equipment auctions are indivisible, even when only one reagent is
         -- needed. Older depth snapshots without lot boundaries are not enough.
@@ -213,7 +214,8 @@ function P:ValidateGroup(row, quantity, price)
     local bags = A.BagSnapshot(false, true).counts[A.Key(row.key)] or 0
     if bags - quantity < g.keep then return false, "This would use the group's keep-in-bags stock." end
     local inv = A.db.inventory and A.db.inventory[A.Market.scope]
-    if not inv or not inv.auctions or time() - inv.auctions.at > 60 then return false, "Refresh your auctions before applying this group's posting cap." end
+    local listed=inv and inv[A.AuctionStockKey()]
+    if not listed or time() - listed.at > 60 then return false, "Refresh your auctions before applying this group's posting cap." end
     if stock.auctions + quantity > g.cap then return false, "This would exceed the group's active unit cap." end
     if g.expirations > 0 and self:SalesMetrics(row.key, 90).expires >= g.expirations then return false, "Group expiration limit reached. Review its rule before posting again." end
     return true

@@ -26,6 +26,7 @@ end
 
 local historyCache
 function A.BrokerDailyHistory(key, days)
+    if M.neutralScope then return end
     if not A.ViewChoice("brokerHistory", false) or not key or (key.itemSuffix or 0) ~= 0
         or (key.battlePetSpeciesID or 0) ~= 0 or not key.itemID or key.itemID <= 0 then return end
     if (key.itemLevel or 0) > 0 then
@@ -160,7 +161,7 @@ function A.SelectedItemPrices(row)
     local key=row and row.key
     if type(key)~="table" or type(key.itemID)~="number" or key.itemID<=0 then return end
     local link=row.link or row.item and row.item.link or row.recipe and row.recipe.link
-    local api=_G.BootyBayBrokerAPI
+    local api=not M.neutralScope and _G.BootyBayBrokerAPI
     local getter=type(api)=="table" and api.VERSION==1 and api.GetItemPrice
     local token,revision,now=A.Key(key),A.PriceRevision(),time()
     local focus=A.archiveIndex and A.archiveIndex.focus

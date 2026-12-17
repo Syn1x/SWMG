@@ -7,7 +7,7 @@ local function valid(j)
     return j.index==A.archiveIndex and j.state==A.features and j.scope==M.scope and j.archiveRevision==A.archiveRevision
         and j.historyRevision==A.historyRevision
         and j.ledgerRevision==A.ledgerRevision and j.ledger==A.features.ledger and j.minute==math.floor(time()/60)
-        and j.book==A.features.depth[j.keyString]
+        and j.book==A.MarketDepth()[j.keyString]
 end
 function A.InsightsVisible()
     local f=A.suite
@@ -31,7 +31,7 @@ function A.MarketInsights(key,days)
     if not j or j.id~=id or not valid(j) then
         local index=A.archiveIndex
         j={id=id,keyString=k,key=key,days=days,index=index,state=state,scope=M.scope,minute=math.floor(time()/60),
-            archiveRevision=A.archiveRevision,historyRevision=A.historyRevision,ledgerRevision=A.ledgerRevision,ledger=state.ledger,book=state.depth[k],
+            archiveRevision=A.archiveRevision,historyRevision=A.historyRevision,ledgerRevision=A.ledgerRevision,ledger=state.ledger,book=A.MarketDepth()[k],
             cutoff=time()-days*86400,interface=select(4,GetBuildInfo()),phase="refs",cursor=1,byRecord={},rows={},
             priceRows={unit={},starting={}},priceToken=priceToken,pricedDays={unit={},starting={}},
             dayCounts={unit=0,starting=0},liveSources=index.liveSources,liveSource=1,

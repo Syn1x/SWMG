@@ -62,6 +62,7 @@ local function tooltipSource(getter, args)
 end
 function A.AppendValueTooltip(tooltip, row)
     if not A.db or not A.Option("tooltips") or not tooltip or not row or not row.key then return end
+    if A.Market.neutralScope then return A.WithFactionPrices(A.AppendValueTooltip,tooltip,row) end
     -- A nested result preview belongs to the same pattern tooltip.
     if tooltip.faRecipeOutput==row.key.itemID and tooltip.faValueSignature then return end
     local signature = A.Key(row.key)
@@ -104,6 +105,7 @@ function A.InstallTooltips()
     local function append(tooltip, data, getter, args)
         if not A.db or not A.Option("tooltips") or tooltip.faValueBusy then return end
         if tooltip.IsForbidden and tooltip:IsForbidden() then return end
+        if A.Market.neutralScope then return A.WithFactionPrices(append,tooltip,data,getter,args) end
         local info = data and (tooltip.processingInfo or tooltip.info)
         if info then
             if info.excludeLines or info.append then return end

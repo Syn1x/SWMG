@@ -357,7 +357,7 @@ local function ownedAtLowest(result)
     if not complete then return end
     local token,count=A.Key(result.key),0
     for id,r in pairs(owned) do
-        if (not r.status or r.status==0) and not M:IsCancelledAuction(id)
+        if (not r.status or r.status==0) and A.AuctionBelongsHere(r) and not M:IsCancelledAuction(id)
             and (r.timeLeftSeconds==nil or r.timeLeftSeconds>0) and r.itemKey and A.Key(r.itemKey)==token
             and (r.quantity or 0)>0 and (r.buyoutAmount==result.minimum or r.buyoutAmount==result.minimum*r.quantity) then
             local price=M:OwnedUnitPrice({auctionID=id,key=r.itemKey,total=r.buyoutAmount,quantity=r.quantity},result)
@@ -403,7 +403,7 @@ function M:RememberSellingDepth(result)
     result.competitor=lowest
     -- Mixed groups can prove a rival exists without exposing a buyable
     -- auction ID. Include the tier in the gap warning only, never in Shopping.
-    local book=A.FeatureState().depth[A.Key(result.key)]
+    local book=A.MarketDepth()[A.Key(result.key)]
     if book and book.levels[1] and book.levels[1].price>lowest then
         local levels={{price=lowest,quantity=rivals}}
         for _,level in ipairs(book.levels) do levels[#levels+1]=level end
@@ -483,7 +483,7 @@ end
 
 function A.FreshSellingDepth(row)
     if not row or not row.key then return end
-    local book = A.FeatureState().depth[A.Key(row.key)]
+    local book = A.MarketDepth()[A.Key(row.key)]
     local age = book and time() - book.at
     if age and age >= 0 and age <= 30 then
         local gap=M.sellResult and M.sellResult.gapDepth

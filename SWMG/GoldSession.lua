@@ -240,6 +240,7 @@ end
 -- Optional consumer API. Amounts are copper per item; the last result requests a retry.
 function SWMG_GetLootUnitValue(link)
     if not A.db or not A.Market.scope then return nil,nil,true end
+    if A.Market.neutralScope then return A.WithFactionPrices(SWMG_GetLootUnitValue,link) end
     local key=A.BaseKeyForLink(link)
     if not key then return end
     local unit,source,_,missing,pending=lootUnitValue(key,link,qualityFromLink(link),A.CurrentPricesPending())
@@ -260,6 +261,7 @@ local function dropPrice(self, group, index, marketPending)
 end
 
 function S:UpdatePrices()
+    if A.Market.neutralScope then return A.WithFactionPrices(self.UpdatePrices,self) end
     local loot = self.data.loot
     if #loot == 0 then return end
     local revision = A.PriceRevision()
@@ -689,6 +691,7 @@ end
 
 function S:Tick()
     local s = self.data
+    if s and s.visible and A.Market.neutralScope then return A.WithFactionPrices(self.Tick,self) end
     if s and s.visible and (s.running or self.nextGroup or (#s.loot > 0 and self.priceRevision ~= A.PriceRevision())
         or (s.historyOpen and self.dropMetaRevision ~= A.itemDataRevision)) then self:Refresh() end
 end

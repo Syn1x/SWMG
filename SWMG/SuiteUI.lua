@@ -537,8 +537,21 @@ function A.BuildSuite()
             {text="Sniper",selected=active=="Sniper",action=function() selectTab("Sniper") end},
         }
         A.ToggleActionMenu(f,f.moreTabs,items,"ForeverAuctionMoreMenu")
-    end,94)
+    end,76)
     f.moreTabs:Show()
+    f.house=button(f,"AH",tabX+79,-14,52,function()
+        A.ToggleActionMenu(f,f.house,{
+            {text="Faction AH",selected=not M.neutralScope,action=function() A.SelectAuctionHouse(false) end},
+            {text="Neutral AH",selected=M.neutralScope~=nil,action=function() A.SelectAuctionHouse(true) end},
+        },"SWMGAuctionHouse")
+    end)
+    A.MarkDropdown(f.house)
+    A.HelpTip(f.house,function() return M.neutralScope and "NH - Neutral auction house" or "AH - Faction auction house" end,
+        function()
+            local help=A.ahOpen and "Check the house before scanning. Override detection for this visit only. Trades always use the auctioneer you opened."
+                or "Choose which saved market to browse. The next auctioneer visit detects the house again."
+            return help.."\n\nSelling shows AH and NH quantities. ~ means last seen. Item tooltips always use faction prices."
+        end)
     for name in pairs(A.WorkflowParents) do
         f.panels[name] = CreateFrame("Frame", nil, f)
         if name~="Crafting" and A.IsSuiteTablePage(name) then f.panels[name].faTableOwner=f end
@@ -1006,6 +1019,8 @@ function A.RefreshSuite()
     if not f or not f.tab then return end
     local busy = M:Busy() or A.Scanner:Busy() or M.pending ~= nil or A.cancelUndercutBatch~=nil
     f.settingsButton:SetEnabled(not M.pending)
+    f.house:SetEnabled(not busy)
+    A.UpdateText(f.house,M.neutralScope and "|cffffc66bNH|r" or "|cff8bd6ffAH|r")
     f.settingsButton.icon:SetAlpha(M.pending and .35 or 1)
     f.updateMarket:Show();f.updateMarket:SetEnabled(not busy and A.ahOpen)
     A.UpdateListRefreshButton()
@@ -1212,6 +1227,10 @@ function A.RefreshSuite()
         if r then
             if f.tab == "Materials" and f.selected and A.Key(f.selected.key) == A.Key(r.key) then f.selected = r end
             local name = f.tab == "Ledger" and A.LedgerLabel(r) or A.ItemLabel(r)
+            if f.tab=="Selling" then name=A.SellingHouseLabel(r,name)
+            elseif f.tab=="My Auctions" then
+                name=(M.neutralScope and "|cffffc66bNH|r " or "|cff8bd6ffAH|r ")..name
+            end
             if f.tab == "Crafting" then
                 if not A.RecipeDiscovery() then name = A.Profession:CraftAccessTag(r) .. name end
                 name = A.CraftAuctionLabel(r,name)

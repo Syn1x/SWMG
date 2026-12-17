@@ -61,7 +61,8 @@ function A.LocateHistoryRows(record,key,token,visit,firstBlock,maxBlocks)
 end
 
 local function directoryKey()
-    return (A.MarketGroup(A.Market.scope) or A.Market.scope).."/"..select(4,GetBuildInfo()).."/"..(GetLocale and GetLocale() or "enUS")
+    local scope=A.PriceScope()
+    return (A.MarketGroup(scope) or scope).."/"..select(4,GetBuildInfo()).."/"..(GetLocale and GetLocale() or "enUS")
 end
 function A.SavedHistoryNames()
     return A.db.historySearchNames and A.db.historySearchNames[directoryKey()]

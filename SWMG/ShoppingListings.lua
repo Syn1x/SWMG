@@ -57,9 +57,11 @@ end
 function M:ShoppingDepth(key)
     local now, token, interface = time(), A.Key(key), select(4, GetBuildInfo())
     local book, owner
+    local field=self.neutralScope and "neutralDepth" or "depth"
     for scope, state in pairs(A.db.features or {}) do
-        local candidate = state.depth and state.depth[token]
-        if candidate and (scope == self.scope or state.interface == interface and A.SameMarketScope(scope))
+        local candidate = state[field] and state[field][token]
+        local ownerScope=self.neutralScope and A.NeutralPriceScope(scope) or scope
+        if candidate and (scope == self.scope or state.interface == interface and A.SameMarketScope(ownerScope,A.PriceScope()))
             and type(candidate.at) == "number" and candidate.at >= now - A.HISTORY_SECONDS and candidate.at <= now
             and type(candidate.levels) == "table" then
             if not book or candidate.at > book.at or candidate.at == book.at and

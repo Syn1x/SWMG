@@ -44,10 +44,22 @@ function A.SaleChatWindow()
     return DEFAULT_CHAT_FRAME, "Default chat"
 end
 
+-- Step once per chat line, so simultaneous sales get distinct colors.
+local stampStep = 7
+local function nextSaleColor()
+    if not A.Option("glow") then return "|cffa8bde5" end
+    local r, g, b = A.RainbowColor(stampStep / 12)
+    stampStep = (stampStep + 1) % 12
+    -- Keep the dark end of the wave legible against the chat background.
+    local span = 80 + 47 * A.Option("glowBrightness")
+    return string.format("|cff%02x%02x%02x", 128 + math.floor(span * r),
+        128 + math.floor(span * g), 128 + math.floor(span * b))
+end
+
 local function printSaleMessage(message,frame,at)
     -- Stamp receipt time once; hidden chat tabs retain that time when viewed later.
-    local stamp="|cffa8bde5["..date("%H:%M:%S",at or time()).."]|r "
-    A.Print(stamp..message,frame)
+    local stamp=nextSaleColor().."["..date("%H:%M:%S",at or time()).."]|r "
+    frame:AddMessage(stamp..message)
 end
 local function chatIcon(icon)
     if type(icon)=="number" and icon>0 or type(icon)=="string" and icon~="" and not icon:find("|",1,true) then
@@ -305,7 +317,8 @@ function A.RecordTrade(p, auctionID)
         local entry = A.AddLedger({kind = "Posting", key = A.Market.CopyKey(row.key), name = row.name, link = row.link,
             quantity = p.quantity, cash = -p.deposit, deposit = p.deposit, auctionID = auctionID, source = "Server confirmed"})
         state.posts[#state.posts + 1] = {auctionID = auctionID, ledgerID = entry.id, key = entry.key, name = row.name,
-            link = row.link, remaining = p.quantity, price = p.price, deposit = p.deposit, at = time(), status = "Active"}
+            link = row.link, remaining = p.quantity, price = p.price, deposit = p.deposit, at = time(), status = "Active",
+            neutral=A.Market.neutralScope~=nil}
         A.RecordPostedAuction(p,auctionID)
     elseif p.kind == "cancel" then
         local lost
@@ -681,11 +694,13 @@ function A.ProfitLoss(days)
 end
 function A.PruneFeatureHistory(cutoff)
     for scope, saved in pairs(A.db.inventory or {}) do
-        for _, place in ipairs({"bags", "bank", "mail", "auctions"}) do if saved[place] and saved[place].at < cutoff then saved[place] = nil end end
-        if not saved.bags and not saved.bank and not saved.mail and not saved.auctions then A.db.inventory[scope] = nil end
+        for _, place in ipairs({"bags", "bank", "mail", "auctions", "neutralAuctions"}) do if saved[place] and saved[place].at < cutoff then saved[place] = nil end end
+        if not saved.bags and not saved.bank and not saved.mail and not saved.auctions and not saved.neutralAuctions then A.db.inventory[scope] = nil end
     end
     for _, state in pairs(A.db.features or {}) do
-        for key, depth in pairs(state.depth or {}) do if depth.at < cutoff then state.depth[key] = nil end end
+        for _,field in ipairs({"depth","neutralDepth"}) do
+            for key, depth in pairs(state[field] or {}) do if depth.at < cutoff then state[field][key] = nil end end
+        end
         for _, field in ipairs({"ledger", "mailSeen", "posts", "serviceLog", "gatherSessions", "walletHistory"}) do
             local kept = {}
             for _, entry in ipairs(state[field] or {}) do if (entry.at or 0) >= cutoff then kept[#kept + 1] = entry end end

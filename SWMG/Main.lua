@@ -334,7 +334,9 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
     elseif event == "SKILL_LINES_CHANGED" then A.RefreshCraftingSkills()
     elseif event == "SPELLS_CHANGED" then A.Profession:QueueKnownRecipes(true)
     elseif event == "AUCTION_HOUSE_SHOW" then
+        local firstVisit=not A.ahOpen
         A.ahOpen = true
+        if firstVisit then A.VisitAuctionHouse(A.DetectNeutralHouse()) end
         A.Market.lastInteractiveKey,A.Market.unsupportedRefresh=nil,nil
         A.Market.liveAuctionInventory=nil
         A.Market.ownedDirty={db=A.db,scope=A.Market.scope}
@@ -356,6 +358,7 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
         -- Hide the floating host without changing its saved pop-out preference.
         if A.suiteDetached and A.auctionFloat then A.auctionFloat:Hide() end
         if A.suite then A.suite:Hide() end
+        A.VisitAuctionHouse(false)
         A.RelayoutWindows()
     elseif event == "PLAYER_REGEN_DISABLED" then A.Scanner:Stop("Combat started"); A.Market:Stop("Combat started")
     elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
@@ -400,6 +403,8 @@ frame:SetScript("OnUpdate", function(_, delta)
                 local scanStart=A.Milliseconds();A.Scanner:Tick();A.RecordTiming("Scan slice",scanStart)
             end
             if A.Market:Busy() or A.Market.pending then A.Market:Tick() end
+            if A.Market.deferredHouse~=nil and not A.Market.pending then A.VisitAuctionHouse(A.Market.deferredHouse) end
+            if A.Market.neutralScope then A.FactionLookupTick() end
             if A.Market.bagsDirty then A.Market:RefreshDirtyBags() end
             if A.Market.ownedDirty then A.Market:RefreshDirtyOwned() end
             if A.craftReservationsDirty then A.ReconcileCraftReservations() end

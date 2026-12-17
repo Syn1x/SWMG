@@ -21,6 +21,9 @@ end
 local function legacy(value)
     T.event("CHAT_MSG_SYSTEM", string.format(ERR_AUCTION_SOLD_S, value or "Green Vest"))
 end
+local function stampColor(message)
+    return assert(message:match("^|cff(%x%x%x%x%x%x)%[%d%d:%d%d:%d%d%]|r "))
+end
 
 test("auction sale alerts work outside AH with colored item links and no queries or accounting changes", function()
     fixture(function(messages)
@@ -33,11 +36,38 @@ test("auction sale alerts work outside AH with colored item links and no queries
         local ok, err = pcall(modern)
         A.Profession.Event, A.RefreshSuite = professionEvent, refresh
         check(ok, err); eq(#messages, 1)
-        eq(messages[1]:find("|cff8be9dfSWMG:|r |cffa8bde5["..date("%H:%M:%S",time()).."]|r |cff5fe3a1Sold:|r ",1,true),1)
+        eq(messages[1]:find("|cff"..stampColor(messages[1]).."["..date("%H:%M:%S",time()).."]|r |cff5fe3a1Sold:|r ",1,true),1)
         check(messages[1]:find(item,1,true))
         check(not messages[1]:find("profit", 1, true))
         eq(#T.calls(), 0); eq(#A.FeatureState().ledger, 0)
         eq(A.uiRevision, revision); eq(A.ledgerRevision, ledger)
+    end)
+end)
+test("sale timestamps cycle once per displayed sale even within one second",function()
+    fixture(function(messages)
+        local seen,stamp={},date("%H:%M:%S",time())
+        for i=1,12 do
+            modern()
+            if i==1 then legacy() end
+            eq(#messages,i)
+            local color=stampColor(messages[i])
+            check(not seen[color]); seen[color]=true
+            check(messages[i]:find("["..stamp.."]|r |cff5fe3a1Sold:|r ",1,true))
+        end
+        modern()
+        eq(stampColor(messages[13]),stampColor(messages[1]))
+        eq(#T.calls(),0)
+    end)
+end)
+test("sale alert previews follow the timestamp colors and Rainbow accents setting",function()
+    fixture(function(messages)
+        A.options.glow=false
+        modern(); A.TestSaleChat()
+        eq(stampColor(messages[1]),"a8bde5"); eq(stampColor(messages[2]),"a8bde5")
+        A.options.glow=true
+        A.TestSaleChat(); A.TestSaleChat()
+        check(stampColor(messages[3])~=stampColor(messages[4]))
+        check(messages[4]:find("]|r |cff5fe3a1Test:|r ",1,true))
     end)
 end)
 test("sale icons sit before intact links and a missing icon never suppresses chat or sound",function()
@@ -194,6 +224,7 @@ test("sale chat dropdown routes only sale alerts and retains selection after ini
         eq(#output[3], 1); eq(#messages, 0)
         check(output[3][1]:find(item, 1, true))
         A.Print("Regular addon message"); eq(#messages, 1); eq(#output[3], 1)
+        check(messages[1]:find("SWMG:",1,true))
         eq(#T.calls(), 0)
         dropdown.scripts.OnClick(); T.choose("Default chat"); modern()
         eq(#messages, 2); eq(#output[3], 1)

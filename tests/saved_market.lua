@@ -18,6 +18,200 @@ local function recipe(id,output,mats)
 end
 local function seed(rows)F.start(rows or {row(101,1000),row(201,100)},'summary');drain();return A.LatestMarketRecord() end
 
+test('neutral AH detects known auctioneers and towns without using a stale target',function()
+    reset()
+    local guid,sub,unitName,map=UnitGUID,GetSubZoneText,UnitName,C_Map
+    local npc,location
+    UnitGUID=function(unit) if unit=="npc" then return npc elseif unit=="target" then return "Creature-0-0-0-0-8661-1" end end
+    UnitName=function() end
+    GetSubZoneText=function() return location end
+    C_Map=nil
+    check(not A.DetectNeutralHouse())
+    for _,id in ipairs({8661,9857,9858,15677,15681,258878}) do
+        npc="Creature-0-3319-0-100-"..id.."-ABCD"
+        check(A.DetectNeutralHouse())
+    end
+    npc=nil
+    for _,town in ipairs({"Gadgetzan","Everlook","Booty Bay"}) do location=town;check(A.DetectNeutralHouse()) end
+    location="Stormwind City";check(not A.DetectNeutralHouse())
+    C_Map={GetBestMapForUnit=function() return 1433 end,GetPlayerMapPosition=function()return {x=.097,y=.72}end}
+    check(A.DetectNeutralHouse())
+    C_Map.GetPlayerMapPosition=function()return {x=.7,y=.72}end
+    check(not A.DetectNeutralHouse())
+    UnitGUID,GetSubZoneText,UnitName,C_Map=guid,sub,unitName,map
+end)
+
+test('neutral scans, live prices, tiers and charts stay separate while tooltips keep faction prices',function()
+    reset()
+    local key,scope,features=T.key(101),M.scope,A.FeatureState()
+    local function depth(price)
+        A.RememberDepth({seen=time(),key=key,commodity=true,rows={{quantity=3,available=3,price=price}}})
+    end
+    local faction=seed()
+    M:Remember(key,"Potion",950,3); depth(950)
+    local old=M.history
+    local tip=A.AuctionTooltipLines({key=key,quantity=2})
+    eq(tip[1][2],A.Money(950))
+    local sub=GetSubZoneText
+    T.event("AUCTION_HOUSE_CLOSED")
+    GetSubZoneText=function() return "Gadgetzan" end
+    T.event("AUCTION_HOUSE_SHOW")
+    GetSubZoneText=sub
+    local neutral=A.PriceScope()
+    check(neutral~=scope);eq(M.scope,scope);eq(A.FeatureState(),features)
+    eq(A.LatestMarketRecord(),nil);check(not A.MarketEstimate(key).price);eq(M:ShoppingDepth(key),nil)
+    eq(A.AuctionTooltipLines({key=key})[1][2],tip[1][2])
+    local rec=seed({row(101,8800),row(201,2200),row(202,7444)})
+    eq(rec.ownerScope,neutral);eq(rec.id,faction.id);eq(#A.SharedArchive().scans,1)
+    eq(A.MarketEstimate(key).price,8800)
+    M:Remember(key,"Potion",8700,3);depth(8700)
+    eq(A.MarketEstimate(key).price,8700);eq(M:ShoppingDepth(key).levels[1].price,8700)
+    eq(A.EstimateLines({key=key,quantity=2})[2][2],tip[2][2])
+    eq(A.AuctionTooltipLines({key=T.key(202)})[1][2],"No recorded price")
+    local ok=pcall(A.WithFactionPrices,function() error("test") end)
+    check(not ok);eq(A.PriceScope(),neutral);eq(M.history,A.db.history[neutral])
+    eq(A.db.scans[neutral].archiveID,rec.id)
+    T.event("AUCTION_HOUSE_CLOSED")
+    eq(A.PriceScope(),scope);eq(M.history,old);eq(A.LatestMarketRecord(),faction)
+    eq(A.MarketEstimate(key).price,950);eq(M:ShoppingDepth(key).levels[1].price,950)
+    check(not A.MarketEstimate(T.key(202)).price)
+    eq(#A.SharedArchive().scans,1)
+    check(A.SelectAuctionHouse(true));drain()
+    eq(A.LatestMarketRecord(),rec);eq(A.MarketEstimate(key).price,8700)
+    check(A.SelectAuctionHouse(false))
+end)
+
+test('house selector keeps neutral listings distinct and invalidates the previous selling price',function()
+    reset();T.setupItem(101,1,7,10)
+    local key=T.key(101)
+    local listing={row={key=key},quantity=4,price=100,duration=1}
+    A.RecordPostedAuction(listing,111)
+    A.OpenSuite("Selling")
+    local f=A.suite
+    eq(T.plain(f.house:GetText()),"AH")
+    f.selected=listing.row;M.sellResult={key=key,minimum=100};f.sellPrice:SetCopper(99)
+    f.house.scripts.OnClick();T.choose("Neutral AH")
+    eq(T.plain(f.house:GetText()),"NH");eq(M.sellResult,nil);eq(f.selected,nil)
+    eq(A.CraftAuctionCount(listing.row),0)
+    listing.quantity,listing.price=7,2300
+    A.RecordPostedAuction(listing,222)
+    eq(A.CraftAuctionCount(listing.row),7)
+    eq(T.plain(A.SellingHouseLabel(listing.row,"Potion")),"AH ~4 NH ~7 Potion")
+    eq(A.SellingHouseLabel({key=T.key(102)},"Other"),"Other")
+    M.pending={state="waiting"};check(not A.SelectAuctionHouse(false));check(M.neutralScope);M.pending=nil
+    f.house.scripts.OnClick();T.choose("Faction AH")
+    eq(A.CraftAuctionCount(listing.row),4)
+    eq(select(2,A.ListedAuctionsText()),380)
+    T.advance(7201);eq(A.SellingHouseLabel(listing.row,"Potion"),"Potion")
+end)
+
+test('neutral and faction scans retain independent daily averages and last five full scans after saving',function()
+    reset()
+    local function fill(scope,price)
+        local archive=A.InitScanArchive(scope)
+        for i=1,7 do
+            local at=math.floor(time()/86400)*86400-86400+i
+            archive.scans[i]={id=i,interface=16001,ownerScope=scope,
+                meta={completedAt=at,startedAt=at,status="Complete",complete=true,fullMarket=true},
+                market={{key=T.key(101),name="Potion",seen=at,checked=true,quantity=1,price=price+2*i}},
+                offers={},prices={}}
+        end
+        archive.nextID=8
+        A.db.scans[scope]={schema=2,interface=16001,archiveID=7}
+    end
+    fill(M.scope,100);fill(A.NeutralPriceScope(M.scope),5000)
+    A.archiveRevision=A.archiveRevision+1
+    A.RequestHistoryRetention()
+    for _=1,100 do A.HistoryRetentionWork(A.WorkBudget(40,100)) end
+    check(not A.retentionJob)
+    local saved=A.DecodeSavedData(A.EncodeSavedData(A.db))
+    A.db=saved;M:Init();A.InitFeatures();A.archiveIndex=nil
+    for _,neutral in ipairs({false,true}) do
+        check(A.SelectAuctionHouse(neutral));drain()
+        local points=A.PriceHistory(T.key(101),90*86400,"unit",true)
+        eq(#points,6);check(points[1].daily);eq(points[1].samples,2)
+        eq(points[1].price,neutral and 5003 or 103)
+        eq(A.MarketEstimate(T.key(101)).price,neutral and 5014 or 114)
+        for i=2,6 do check(not points[i].daily) end
+    end
+    check(A.SelectAuctionHouse(false))
+end)
+
+test('neutral post receipt arriving after AH close stays with its original house',function()
+    reset();check(A.SelectAuctionHouse(true))
+    local key=T.key(101)
+    local p={kind="post",state="waiting",quantity=3,price=540,deposit=2,duration=1,
+        row={key=key,name="Potion",quantity=3,itemID=101,bag=0,slot=1}}
+    M.pending=p
+    T.event("AUCTION_HOUSE_CLOSED")
+    eq(M.deferredHouse,false);check(M.neutralScope)
+    M:CompleteTrade(p,"AUCTION_HOUSE_AUCTION_CREATED",false,1700)
+    A.eventFrame.scripts.OnUpdate(A.eventFrame,.12)
+    eq(A.PriceScope(),M.scope);eq(A.CraftAuctionCount(p.row),0)
+    eq(A.db.inventory[M.scope].neutralAuctions.listings[1700].quantity,3)
+    eq(A.FeatureState().posts[1].neutral,true)
+end)
+
+test('neutral AH keeps cold faction tooltip lookups and SW Farm on faction prices',function()
+    reset()
+    local rows={}
+    for id=101,461 do rows[#rows+1]=row(id,500) end
+    seed(rows);A.savedMarketIndex,A.archiveIndex=nil,nil
+    check(A.SelectAuctionHouse(true))
+    seed({row(101,8500)})
+    A.AuctionTooltipLines({key=T.key(101)})
+    for i=1,16 do A.FactionLookupTick() end
+    local tip=A.AuctionTooltipLines({key=T.key(101)})
+    check(tip[1][2]:find(A.Money(500),1,true),tip[1][2])
+    eq(SWMG_GetLootUnitValue("item:101"),500)
+    eq(A.MarketEstimate(T.key(101)).price,8500)
+    check(A.SelectAuctionHouse(false))
+end)
+
+test('neutral and faction posts of one potion keep separate stock even in mixed owned results',function()
+    reset()
+    local key=T.key(101)
+    local function post(id,qty,price)
+        A.RecordTrade({kind="post",row={key=key,name="Potion"},quantity=qty,price=price,duration=1,deposit=1},id)
+        return {auctionID=id,itemKey=key,quantity=qty,buyoutAmount=price*qty,status=0,timeLeftSeconds=120}
+    end
+    local one=post(721,2,100)
+    check(A.SelectAuctionHouse(true))
+    local two=post(722,4,3000)
+    local api=C_AuctionHouse
+    local count,read,full=api.GetNumOwnedAuctions,api.GetOwnedAuctionInfo,api.HasFullOwnedAuctionResults
+    api.GetNumOwnedAuctions=function()return 2 end
+    api.GetOwnedAuctionInfo=function(i)return i==1 and one or two end
+    api.HasFullOwnedAuctionResults=function()return true end
+    A.Profession:CaptureAuctions()
+    eq(A.CraftAuctionCount({key=key}),4)
+    eq(T.plain(A.SellingHouseLabel({key=key},"Potion")),"AH ~2 NH 4 Potion")
+    M:RemoveCancelledAuction(722);check(M:IsCancelledAuction(722));eq(A.CraftAuctionCount({key=key}),0)
+    check(A.SelectAuctionHouse(false));check(not M:IsCancelledAuction(722))
+    A.Profession:CaptureAuctions()
+    eq(A.CraftAuctionCount({key=key}),2)
+    eq(T.plain(A.SellingHouseLabel({key=key},"Potion")),"AH 2 Potion")
+    api.GetNumOwnedAuctions,api.GetOwnedAuctionInfo,api.HasFullOwnedAuctionResults=count,read,full
+end)
+
+test('neutral AH shares compatible alt prices without crossing realms, client versions or faction history',function()
+    reset()
+    local k=T.key(101)
+    local function alt(scope,price,version)
+        A.db.historyInterfaces[scope]=version
+        A.db.history[scope]={[A.Key(k)]={key=k,name="Potion",price=price,quantity=4,seen=time(),
+            points={{at=time(),price=price,quantity=4}}}}
+    end
+    local realm=M.scope:match("^(.-/.-)/")
+    alt(realm.."/Neutral/Player-Other",1900,16001)
+    alt(realm.."/Neutral/Player-OldBuild",3333,99999)
+    alt("1/OtherRealm/Neutral/Player-Other",4444,16001)
+    check(not A.MarketEstimate(k).price)
+    check(A.SelectAuctionHouse(true))
+    eq(#A.LiveHistorySources(),2);eq(A.MarketEstimate(k).price,1900)
+    check(A.SelectAuctionHouse(false));check(not A.MarketEstimate(k).price)
+end)
+
 test('crafting calculates possible profits directly from the latest summary with no AH queries',function()
     reset();local r=recipe(1,101);local source=seed();local before=A.StorageIdentity(source);local calls=#T.calls()
     A.OpenSuite('Crafting');eq(#A.suite.data,1);local q=A.suite.data[1]

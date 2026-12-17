@@ -2,9 +2,9 @@
 local _,A=...
 local M,P=A.Market,A.Profession
 local MAX_AGE=48*60*60
-local function snapshot()
+local function snapshot(field)
     local stock=A.db.inventory and A.db.inventory[M.scope]
-    return stock and stock.auctions
+    return stock and stock[field or A.AuctionStockKey()]
 end
 local function cancelled()
     local cache=M.cancelledStock
@@ -25,16 +25,16 @@ local function save(listings,at,partial)
     end
     local old=snapshot()
     if not old or not sameCounts(old.counts,counts) then
-        P:SaveStock("auctions",counts)
+        P:SaveStock(A.AuctionStockKey(),counts)
     end
     local stock=A.db.inventory[M.scope]
-    stock.auctions={counts=counts,listings=listings,at=at,partial=partial,soldOrder=old and old.soldOrder,
+    stock[A.AuctionStockKey()]={counts=counts,listings=listings,at=at,partial=partial,soldOrder=old and old.soldOrder,
         pendingMail=old and old.pendingMail}
     A.uiRevision=(A.uiRevision or 0)+1
 end
 -- Posting records preserve the exact unit ask, even if Forever returns a
 -- whole-stack buyout in one owned result and a unit buyout in another.
-function A.PostedAuctionUnitPrice(id, key)
+local function postedAuction(id)
     local posts = A.FeatureState().posts
     local cache = M.postedPriceIndex
     if not cache or cache.source ~= posts or cache.count > #posts or posts[cache.count] ~= cache.last then
@@ -46,8 +46,19 @@ function A.PostedAuctionUnitPrice(id, key)
         if post.auctionID and post.price and post.price > 0 and post.key then cache.byID[post.auctionID] = post end
     end
     cache.count, cache.last = #posts, posts[#posts]
-    local post = cache.byID[id]
+    return cache.byID[id]
+end
+function A.PostedAuctionUnitPrice(id, key)
+    local post=postedAuction(id)
     if post and A.Key(post.key) == key then return post.price end
+end
+-- An owned-results event can still contain rows from the other house.
+-- Trust confirmed posts for matching IDs. Legacy and external posts have
+-- no house tag and follow the auctioneer returning the result.
+function A.AuctionBelongsHere(row)
+    local post=postedAuction(row.auctionID)
+    return not post or post.neutral==nil or not row.itemKey or A.Key(post.key)~=A.Key(row.itemKey)
+        or post.neutral==(M.neutralScope~=nil)
 end
 
 -- One auction ID can have multiple sold portions alongside its active remainder.
@@ -83,7 +94,8 @@ function P:CaptureAuctions()
         local r=api.GetOwnedAuctionInfo(i)
         -- An incomplete row is not proof that old auctions disappeared.
         if not r or not r.itemKey or not r.auctionID then return end
-        if r.status==1 then
+        local here=A.AuctionBelongsHere(r)
+        if here and r.status==1 then
             local key=A.SoldPortionKey(r,occurrences)
             if not r.timeLeftSeconds or r.timeLeftSeconds>0 then
                 -- Equal delivery times share a bucket. Retain only this owned
@@ -98,7 +110,7 @@ function P:CaptureAuctions()
             allTimed=allTimed and r.timeLeftSeconds~=nil
             sales[#sales+1]={key=key,previous=previousOrder and previousOrder[key] or math.huge,
                 remaining=r.timeLeftSeconds or -1,index=i}
-        elseif not ignored[r.auctionID] and (not r.status or r.status==0) and (r.quantity or 0)>0
+        elseif here and not ignored[r.auctionID] and (not r.status or r.status==0) and (r.quantity or 0)>0
             and (r.timeLeftSeconds==nil or r.timeLeftSeconds>0) then
             local key = A.Key(r.itemKey)
             local unit
@@ -127,8 +139,9 @@ function P:CaptureAuctions()
     for rank,sale in ipairs(sales) do soldOrder[sale.key]=rank end
     save(listings,now)
     M.liveAuctionInventory=A.db.inventory[M.scope]
-    M.liveAuctionInventory.auctions.soldOrder=#sales>0 and soldOrder or nil
-    M.liveAuctionInventory.auctions.pendingMail=pendingMail
+    local current=snapshot()
+    current.soldOrder=#sales>0 and soldOrder or nil
+    current.pendingMail=pendingMail
     if M.ownedDirty then M.ownedDirty.sellingChecked=true end
 end
 function A.ForgetAuctionStock(id)
@@ -142,7 +155,7 @@ function A.RecordPostedAuction(p,id)
     local s=snapshot()
     if type(id)~="number" or id<=0 or not p.row or not p.row.key then
         -- Without a server ID the receipt cannot be merged safely with owned results.
-        if s then s.partial=true; M.craftAuctionStock=nil; A.uiRevision=(A.uiRevision or 0)+1 end
+        if s then s.partial=true; M.craftAuctionStock,M.neutralAuctionStock=nil,nil; A.uiRevision=(A.uiRevision or 0)+1 end
         return
     end
     local now=time()
@@ -153,15 +166,18 @@ function A.RecordPostedAuction(p,id)
         expires=now+(({2,8,24})[p.duration] or 24)*3600}
     save(listings,valid and s.at or now,not valid or s.partial)
 end
-local function auctionSummary()
-    local s,now=snapshot(),time()
+local function auctionSummary(field)
+    field=field or A.AuctionStockKey()
+    local s,now=snapshot(field),time()
     if not s or type(s.at)~="number" or s.at>now or now-s.at>=MAX_AGE then return end
-    local cache=M.craftAuctionStock
+    local slot=field=="neutralAuctions" and "neutralAuctionStock" or "craftAuctionStock"
+    local cache=M[slot]
     if not cache or cache.source~=s or now>=cache.expires then
-        cache={source=s,counts={},gross=0,priced=0,unknown=0,expires=s.at+MAX_AGE};M.craftAuctionStock=cache
+        cache={source=s,counts={},exact={},gross=0,priced=0,unknown=0,expires=s.at+MAX_AGE};M[slot]=cache
         if s.listings then
             for auctionID,r in pairs(s.listings)do
                 if r.expires>now then
+                    cache.exact[r.key]=(cache.exact[r.key] or 0)+r.quantity
                     local id=tonumber(r.key:match("^(%d+):"))
                     if id then cache.counts[id]=(cache.counts[id] or 0)+r.quantity end
                     cache.expires=math.min(cache.expires,r.expires)
@@ -174,6 +190,7 @@ local function auctionSummary()
             end
         else
             -- Older saves have exact-key counts but no per-auction expiry.
+            cache.exact=s.counts or {}
             for k,n in pairs(s.counts or {})do
                 local id=tonumber(k:match("^(%d+):"))
                 if id then cache.counts[id]=(cache.counts[id] or 0)+n end
@@ -181,6 +198,19 @@ local function auctionSummary()
         end
     end
     return cache
+end
+-- Use exact auction keys so different suffixes or gear levels don't inherit
+-- each other's listings. The other house is always a saved observation.
+local function stockTag(field,token,label)
+    local summary=auctionSummary(field)
+    local n=summary and summary.exact[token]
+    if not n or n<=0 then return "" end
+    local live=field==A.AuctionStockKey() and A.ahOpen and M.liveAuctionInventory==A.db.inventory[M.scope]
+    return label..(live and "" or "~")..n.."|r "
+end
+function A.SellingHouseLabel(row,name)
+    local token=A.Key(row.key)
+    return stockTag("auctions",token,"|cff8bd6ffAH ")..stockTag("neutralAuctions",token,"|cffffc66bNH ")..name
 end
 function A.CraftAuctionCount(row)
     local key=row and row.recipe and row.recipe.key or row and row.key
@@ -195,7 +225,7 @@ function A.RememberOwnedUnitPrice(row)
     local listed=s and s.listings and s.listings[row.auctionID]
     if listed and row.price and listed.key==A.Key(row.key) and listed.quantity==row.quantity and listed.unitPrice~=row.price then
         listed.unitPrice=row.price
-        M.craftAuctionStock=nil
+        M.craftAuctionStock,M.neutralAuctionStock=nil,nil
         A.uiRevision=(A.uiRevision or 0)+1
     end
 end
@@ -330,6 +360,6 @@ end
 function A.AppendCraftAuctionTooltip(tooltip,row)
     local n,s=A.CraftAuctionCount(row)
     if n<=0 then return end
-    tooltip:AddDoubleLine("Listed on AH (this character)",(s.partial and "At least " or "")..n,1,.82,.35,1,.82,.35)
+    tooltip:AddDoubleLine(M.neutralScope and "Listed on NH (this character)" or "Listed on AH (this character)",(s.partial and "At least " or "")..n,1,.82,.35,1,.82,.35)
     tooltip:AddLine("Last checked "..A.PriceAge(s.at)..". Saved listings may have sold since then.",.65,.7,.75,true)
 end
