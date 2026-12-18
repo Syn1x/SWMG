@@ -542,6 +542,29 @@ local function auctionViewport(count)
     A.auctionFloat:SetSize(1096,716);A.RefreshSuite()
     return A.suite,A.auctionFloat
 end
+test('auction house selector fits between totals and ETA when docked, popped out or resized',function()
+    reset();open('Home')
+    local f=A.suite
+    check(not f.house)
+    A.OpenSuite('My Auctions')
+    local function placement()
+        local totals,house,eta=f.auctionTotals,f.house,f.auctionETA
+        eq(house:GetParent(),f.panels['My Auctions']);eq(house:GetParent(),eta:GetParent())
+        eq(house.point[1],'TOPLEFT');eq(house.point[3],eta.point[3]);eq(house:GetHeight(),eta:GetHeight())
+        eq(totals.point[2]+totals:GetWidth()+8,house.point[2])
+        eq(house.point[2]+house:GetWidth()+8,eta.point[2])
+        near(house:GetEffectiveScale(),eta:GetEffectiveScale())
+        check(eta.point[2]+eta:GetWidth()<=f:GetWidth())
+    end
+    placement()
+    check(A.SetSuiteDetached(true))
+    for _,size in ipairs({{660,430},{1096,716},{1600,1000}})do
+        A.auctionFloat:SetSize(size[1],size[2]);A.LayoutSuite();placement()
+    end
+    check(A.SetSuiteDetached(false));placement()
+    A.OpenSuite('Selling');check(not f.house:GetParent():IsShown())
+end)
+
 test('expanded auction windows use the freed cancellation footer space for listings',function()
     local f,host=auctionViewport(16);eq(shownRows(f.rows),13)
     local calls=#T.calls();host:SetSize(1096,1000)
@@ -949,6 +972,26 @@ test('long labels expose the full text on hover and reuse the row without stale 
     row.scripts.OnLeave(row);check(not tip:IsShown())
     row.name:SetText('Mana Potion');row.scripts.OnEnter(row);check(not tip:IsShown())
     GameTooltip=saved
+end)
+
+test('Shopping seller toggle clears Status and recycles at the bottom of the current page',function()
+    reset();open('Shopping')
+    local f,offers=A.suite,{}
+    for i=1,50 do offers[i]={quantity=3,unitPrice=i*100,owners={'Seller'..i}} end
+    M.result=M:ReadListingBook(T.key(10940),true,'Test item',#offers,nil,offers)
+    M.view,M.rows='offers',M.result.rows
+    A.RefreshSuite()
+    local n=A.SuitePageSize(f)
+    local row=f.rows[n]
+    local button=row.sellerToggle
+    eq(button.point[1],'RIGHT');eq(button.point[2],row);eq(button.point[3],'RIGHT')
+    check(row.cells[5].point[2]+row.cells[5]:GetWidth() < row:GetWidth()+button.point[4]-button:GetWidth())
+    check(row:GetHeight()>=button:GetHeight())
+    local price=row.data
+    button.scripts.OnClick(button)
+    eq(f.offset,1);eq(f.rows[n-1].data,price);check(row.sellerDetail);check(not button:IsShown())
+    f.rows[n-1].sellerToggle.scripts.OnClick()
+    eq(row.sellerDetail,nil);check(button:IsShown());check(row.data)
 end)
 
 test('listing and accounting columns give headers and rows matching room without leaking onto other tabs',function()

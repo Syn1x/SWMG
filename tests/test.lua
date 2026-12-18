@@ -1225,6 +1225,14 @@ local featureHarness = {A = A, M = M, test = test, reset = reset, eq = eq, check
     key = key, setupItem = setupItem, archivePrice = archivePrice, armor = armor, event = event, tick = tick,
     widget = widget, marketSearch = marketSearch, itemOffer = itemOffer,
     bag = function(value) bagInfo = value end, advance = function(seconds) now = now + seconds end,
+    clockTest = function(name,run)
+        test(name,function()
+            local previous=now
+            local ok,err=xpcall(run,debug.traceback)
+            now=previous
+            if not ok then error(err) end
+        end)
+    end,
     calls = function() return calls end}
 featureHarness.scan={enableBulk=enableBulk,bulkRow=bulkRow,start=startCompleteBrowse,
     item=function(id)return items[id]end,

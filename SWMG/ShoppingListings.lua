@@ -182,6 +182,120 @@ local function sellerName(name)
     return type(name)=="string" and name~="" and name or "Unknown"
 end
 
+-- Build seller totals only for the expanded price. These are display rows,
+-- never auction targets. A server row can pool stock across several owners.
+local function sellerRows(offers,price)
+    local rows,bySeller={},{}
+    local player=UnitName("player")
+    local realm=GetNormalizedRealmName and GetNormalizedRealmName()
+    local fullName=player and realm and (player.."-"..realm)
+    local function add(name,units,shared)
+        if units<=0 then return end
+        local entry=bySeller[name]
+        if not entry then
+            entry={sellerDetail=true,name=name,price=price,quantity=0,parts={},shared=shared}
+            rows[#rows+1]=entry
+            bySeller[name]=entry
+        end
+        entry.quantity=entry.quantity+units
+        entry.parts[#entry.parts+1]=units
+    end
+    for _,offer in ipairs(offers) do
+        if offer.price==price then
+            local units=offer.listedQuantity or offer.quantity
+            local mine=offer.ownerQuantity or 0
+            local names,seen={},{}
+            for _,owner in ipairs(offer.sellers or {}) do
+                if type(owner)=="string" and owner~="" and not seen[owner] then
+                    seen[owner]=true
+                    names[#names+1]=sellerName(owner)
+                end
+            end
+            local count=math.max(offer.sellerCount or 0,#names)
+            if mine>0 and mine<=units then
+                add("You",mine)
+                units=units-mine
+                -- The client can report our count even when it omits our name.
+                for i,name in ipairs(names) do
+                    if name=="You" or name==player or name==fullName then
+                        table.remove(names,i)
+                        break
+                    end
+                end
+                count=math.max(#names,count-1)
+            elseif offer.ownerItem and count<=1 and (not offer.commodity or offer.available==0) then
+                names,count={"You"},1
+            end
+            if units>0 then
+                if count==units and #names>0 then
+                    -- Exactly one unit per owner is the only unambiguous split.
+                    for _,name in ipairs(names) do add(name,1) end
+                    add("Seller unavailable",units-#names)
+                elseif #names==0 then
+                    add("Seller unavailable",units)
+                elseif count==1 then
+                    add(names[1],units)
+                else
+                    table.sort(names)
+                    local more=count-#names
+                    add(table.concat(names,", ")..(more>0 and (" +"..more.." more") or ""),units,true)
+                end
+            end
+        end
+    end
+    table.sort(rows,function(a,b)
+        if a.quantity~=b.quantity then return a.quantity>b.quantity end
+        return a.name<b.name
+    end)
+    return rows
+end
+
+local function livePriceGroups(f)
+    local result=f.tab=="Shopping" and M.view=="offers" and A.ahOpen and M.result
+    local groups=result and not result.savedOnly and not result.stackPrice and result.priceGroups
+    if groups and not groups.gear and groups.source==M.rows then return groups end
+end
+
+function A.ToggleShoppingSellers(f,tier)
+    local groups=livePriceGroups(f)
+    if not groups or not tier or groups.tiers[groups.byPrice[tier.price]]~=tier then return end
+    local old=groups.expansion
+    groups.expansion=nil
+    if not old or old.tier~=tier then
+        for index,row in ipairs(f.data) do
+            if row==tier then
+                -- Keep the clicked price in view when folding a group above it.
+                if old and old.index<index then f.offset=math.max(0,f.offset-#old.details) end
+                f.offset=math.max(f.offset,index+1-A.SuitePageSize(f))
+                groups.expansion={tier=tier,index=index,details=sellerRows(groups.source,tier.price)}
+                break
+            end
+        end
+    end
+    A.RefreshSuite()
+end
+
+-- Sort only the real tiers. Keep the expansion beside its price when sorting
+-- changes, and let a replacement result discard it along with the old sellers.
+function A.ShoppingDisplayRows(f)
+    local groups=livePriceGroups(f)
+    if not groups then return f.data end
+    local open=groups.expansion
+    if not open then return f.data,true end
+    if open.sorted~=f.data then
+        local rows={}
+        for i,tier in ipairs(f.data) do
+            rows[#rows+1]=tier
+            if tier==open.tier then
+                open.index=i
+                for _,detail in ipairs(open.details) do rows[#rows+1]=detail end
+            end
+        end
+        open.sorted,open.rows=f.data,rows
+    end
+    return open.rows,true,open.tier
+end
+
 -- A pooled result may report several sellers but only one actionable ID.
 -- Keep that ID on the original offer. A display copy never invents an ID
 -- or promises that WoW will sell the copy from a particular player.

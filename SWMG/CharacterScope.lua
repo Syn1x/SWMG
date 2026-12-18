@@ -86,7 +86,7 @@ local function mergeState(primary,alias)
         return (a.id or 0)<(b.id or 0)
     end)
     merged.ledger=ledger
-    for _,field in ipairs({"posts","serviceLog","mailSeen","gatherSessions","walletHistory"}) do
+    for _,field in ipairs({"posts","serviceLog","mailSeen","saleMoments","gatherSessions","walletHistory"}) do
         if primary[field] or alias[field] then
             local rows={};append(rows,primary[field])
             local extra=alias[field]~=primary[field] and alias[field] or nil
@@ -94,7 +94,16 @@ local function mergeState(primary,alias)
                 if v.ledgerID then
                     -- An expired ledger row may still have a surviving reference.
                     if not ids[v.ledgerID] then ids[v.ledgerID]=nextID;nextID=nextID+1 end
-                    local row=copyMap(v);row.ledgerID=ids[v.ledgerID];return row
+                    local row=copyMap(v);row.ledgerID=ids[v.ledgerID]
+                    if v.lots then
+                        row.lots={}
+                        for i,lot in ipairs(v.lots) do
+                            local copy=copyMap(lot)
+                            copy.id=ids[lot.id]
+                            row.lots[i]=copy
+                        end
+                    end
+                    return row
                 end
                 return v
             end)

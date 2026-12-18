@@ -203,7 +203,7 @@ function A.SaleProfitDayTooltip(bar)
         GameTooltip:AddLine(A.WarningText(missing),1,1,1,true)
     end
     GameTooltip:AddLine("Sale profit after the AH fee and item cost. Returned deposits are excluded.",.74,.77,.79,true)
-    GameTooltip:AddLine("Grouped by local recorded date, when sale mail was imported. Today is partial.",.74,.77,.79,true)
+    GameTooltip:AddLine("Uses the local sale day when known. Otherwise uses the day the invoice was read.",.74,.77,.79,true)
     GameTooltip:Show()
 end
 function A.BuildSaleProfitChart(p)
@@ -265,6 +265,6 @@ function A.RefreshSaleProfitChart(report)
     v.total:SetText(proceedsOnly and "Net proceeds: "..A.MoneyText(total) or "Known total: "..A.MoneyText(total,"profit"))
     v.note:SetText(week.sales==0 and "No recorded sales in the last 7 days. Import sale mail to add them."
         or proceedsOnly and "Net proceeds after AH fees. Profit is unknown until item costs are recorded."
-        or week.unknown>0 and (week.unknown.." sales with unknown costs excluded | Recorded dates; today is partial")
-        or "After fees and item costs | Recorded dates; today is partial")
+        or week.unknown>0 and (week.unknown.." sales with unknown costs | Only priced units count")
+        or "After fees and item costs | Today is partial")
 end

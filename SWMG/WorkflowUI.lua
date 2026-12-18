@@ -75,15 +75,20 @@ function A.WorkflowDetails(row, pane)
         local e=row.entry
         pane.summary:SetText(row.quantity.." sold | Buyer: "..(e.buyer or "Unavailable").."\nUnit sale: "..money(row.price).."\nSale total: "..money(row.gross)
             .." | Net proceeds: "..money(row.proceeds))
+        local partial=e.cost==nil and row.profit~=nil and (e.knownQuantity or 0)>0
+        local basis=partial and e.knownCost or e.cost
+        local costLabel=partial and ("Cost for "..e.knownQuantity.."/"..row.quantity..": ") or "Cost basis: "
         pane.stats:SetText("AH fee: "..money(e.fee,"cost").." | Deposit returned: "..money(e.refund)
-            .."\nCost basis: "..money(e.cost,"cost").." | Realized profit: "..money(row.profit,"profit"))
-        pane.context:SetText(A.CharacterLabel(row.accountScope).."\nRecorded "..date("%m/%d/%Y %H:%M",row.seen)
-            .."\nImported from settled auction mail; the sale may have occurred earlier.")
+            .."\n"..costLabel..money(basis,"cost").." | Realized profit: "..money(row.profit,"profit"))
+        local timing=e.saleClock and (e.saleClock.." "..date(e.saleClock=="Listing day" and "%m/%d/%Y" or "%m/%d/%Y %H:%M",row.seen))
+            or "Sale time unavailable. Using invoice date."
+        pane.context:SetText(A.CharacterLabel(row.accountScope).."\nRecorded "..date("%m/%d/%Y %H:%M",e.recordedAt or row.seen)
+            .."\n"..timing)
     elseif row.workflow == "performance" then
         pane.summary:SetText(row.sales .. " settled sales | " .. row.quantity .. " units sold\nNet proceeds: " .. money(row.price) .. " | Known profit: " .. money(row.profit,"profit"))
         pane.stats:SetText("Actual fees: " .. money(row.fee,"cost") .. " | Lost deposits: " .. money(row.lost,"cost")
             .. "\n" .. row.expired .. " expired | " .. row.cancelled .. " cancelled")
-        pane.context:SetText(row.unknown .. " outcomes have unknown acquisition cost or deposit.\nKnown profit excludes outcomes with missing costs.")
+        pane.context:SetText(row.unknown .. " outcomes have unknown acquisition cost or deposit.\nOnly units with known costs contribute to sale profit.")
     end
     if A.suite.tab == "Materials" then
         local q = tonumber(A.suite.depthQuantity:GetText()) or 1

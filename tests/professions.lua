@@ -193,6 +193,80 @@ local function craftFixture(cost)
     if cost then A.AddLedger({kind = 'Purchase', key = key(10940), quantity = 2, remaining = 2, unitCost = cost, cash = -cost * 2}) end
     return r, counts, function() return casts end
 end
+T.clockTest('delayed or coalesced bags keep verified costs for every repeated flask cast',function()
+    reset();local r,counts=craftFixture(30)
+    counts[10940]=6
+    A.AddLedger({kind='Purchase',key=key(10940),quantity=2,remaining=2,unitCost=45})
+    for i=1,3 do
+        T.event('TRADE_SKILL_CRAFT_BEGIN',1)
+        T.event('UNIT_SPELLCAST_START','player','cast'..i,1)
+        T.event('UNIT_SPELLCAST_SUCCEEDED','player','cast'..i,1)
+        T.event('TRADE_SKILL_ITEM_CRAFTED_RESULT',{itemID=101,quantity=1})
+        T.advance(20)
+    end
+    counts[10940],counts[101]=0,3
+    T.event('BAG_UPDATE_DELAYED');P:TransactionTick();P:TransactionTick()
+    eq(#A.features.ledger,5);eq(A.features.ledger[3].unitCost,60);eq(A.features.ledger[4].unitCost,90)
+    eq(A.features.ledger[5].unitCost,nil);check(not P.craftRun)
+    local sale=A.RecordSale({key=r.key,name=r.name,quantity=3,gross=600,fee=30,deposit=7})
+    eq(sale.knownQuantity,2);eq(sale.knownCost,150);eq(A.RealizedResult(sale),230)
+end)
+test('next craft start before the previous bag update retains both casts',function()
+    reset();local r,counts=craftFixture(30);counts[10940]=4
+    A.AddLedger({kind='Purchase',key=key(10940),quantity=2,remaining=2,unitCost=45})
+    T.event('TRADE_SKILL_CRAFT_BEGIN',1);T.event('UNIT_SPELLCAST_SUCCEEDED','player','A',1)
+    T.event('TRADE_SKILL_CRAFT_BEGIN',1);counts[10940],counts[101]=2,1
+    T.event('BAG_UPDATE_DELAYED');P:TransactionTick()
+    eq(A.features.ledger[3].unitCost,60)
+    T.event('UNIT_SPELLCAST_SUCCEEDED','player','B',1);counts[10940],counts[101]=0,2
+    T.event('BAG_UPDATE_DELAYED');P:TransactionTick()
+    eq(A.features.ledger[4].unitCost,90);check(not P.craftRun)
+end)
+test('one start can be followed by several player cast successes with individual bag updates',function()
+    reset();local r,counts=craftFixture(30);counts[10940]=6
+    A.AddLedger({kind='Purchase',key=key(10940),quantity=4,remaining=4,unitCost=45})
+    T.event('TRADE_SKILL_CRAFT_BEGIN',1)
+    for i=1,3 do
+        T.event('UNIT_SPELLCAST_SUCCEEDED','player','repeat'..i,1)
+        counts[10940],counts[101]=counts[10940]-2,i
+        T.event('BAG_UPDATE_DELAYED');P:TransactionTick()
+        T.event('UNIT_SPELLCAST_SUCCEEDED','player','repeat'..i,1)
+        eq(#A.features.ledger,2+i);check(not P.craftRun)
+    end
+    eq(A.RecordedCost(key(101),3),240)
+end)
+test('bag movement and unrelated spells never count as consumption',function()
+    reset();local _,counts=craftFixture(nil)
+    local oldSpell,oldInfo=C_Item.GetItemSpell,C_Item.GetItemInfoInstant
+    C_Item.GetItemSpell=function(id) if id==101 then return 'Flask',770 end end
+    C_Item.GetItemInfoInstant=function(id)return id,nil,nil,nil,nil,0 end
+    A.AddLedger({kind='Purchase',key=key(101),quantity=1,remaining=1,unitCost=135})
+    counts[101]=1;T.event('BAG_UPDATE_DELAYED')
+    T.event('UNIT_SPELLCAST_SUCCEEDED','party1','other',770)
+    counts[101]=0;T.event('BAG_UPDATE_DELAYED')
+    T.event('UNIT_SPELLCAST_SUCCEEDED','player','different',991)
+    C_Item.GetItemSpell,C_Item.GetItemInfoInstant=oldSpell,oldInfo
+    eq(A.RecordedCost(key(101),1),135);eq(#A.features.ledger,1)
+end)
+test('a crafted flask used in a raid retires its cost without reporting a sale or loss',function()
+    for _,bagFirst in ipairs({true,false}) do
+        reset();local r,counts=craftFixture(30)
+        local oldSpell,oldInfo=C_Item.GetItemSpell,C_Item.GetItemInfoInstant
+        C_Item.GetItemSpell=function(id) if id==101 then return 'Flask',770 end end
+        C_Item.GetItemInfoInstant=function(id)return id,nil,nil,nil,nil,0 end
+        T.event('TRADE_SKILL_CRAFT_BEGIN',1);counts[10940],counts[101]=0,1
+        T.event('BAG_UPDATE_DELAYED');T.event('UNIT_SPELLCAST_SUCCEEDED','player','craft',1);P:TransactionTick()
+        local function drink() T.event('UNIT_SPELLCAST_SUCCEEDED','player','drink',770) end
+        local function bag() counts[101]=0;T.event('BAG_UPDATE_DELAYED') end
+        if bagFirst then bag();drink() else drink();bag() end
+        drink();bag()
+        C_Item.GetItemSpell,C_Item.GetItemInfoInstant=oldSpell,oldInfo
+        eq(#A.features.ledger,3);eq(A.features.ledger[3].kind,'Personal use')
+        eq(A.LedgerTotals().sales,0);eq(A.LedgerTotals().profit,0);eq(A.LedgerTotals().unknown,0)
+        A.AddLedger({kind='Purchase',key=key(101),quantity=1,remaining=1,unitCost=99})
+        eq(A.RecordedCost(key(101),1),99)
+    end
+end)
 test('craft receipts only reread changed bags and a corrected yield reuses the last snapshot',function()
     reset();local _,counts=craftFixture(30)
     C_TradeSkillUI.CraftRecipe(1,1)

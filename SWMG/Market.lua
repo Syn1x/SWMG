@@ -549,7 +549,7 @@ function M:ReadListingBook(key,commodity,name,count,trackPosition,nativeRows)
             -- Every row in this item-specific result uses the same immutable key.
             local row = {key = result.key, name = name, link = r.itemLink, price = price,
                 quantity = lot, listedQuantity=listed, available = available, total = r.buyoutAmount,
-                sellers = not commodity and r.owners or nil, sellerCount = not commodity and r.totalNumberOfOwners or nil,
+                sellers = r.owners, sellerCount = r.totalNumberOfOwners,
                 auctionID = r.auctionID~=0 and r.auctionID or nil,
                 own = own, ownerQuantity = r.numOwnerItems, ownerItem = r.containsOwnerItem or (r.owners and r.owners[1] == "player"),
                 commodity = commodity, seen = result.seen, serial = result.serial}

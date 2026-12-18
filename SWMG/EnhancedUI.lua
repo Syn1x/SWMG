@@ -476,6 +476,61 @@ function A.ShowCraftMaterialProgress(progress,status,plan,batchSummary)
     end
     if text then A.UpdateText(progress,text) end
 end
+local TIERS_PER_PAGE=8
+local function showMaterialLimit(v,row,page)
+    local box,e,plan=row.limit,row.data,v.plan
+    if not e or not plan then return end
+    local reviewed=plan.priceReview or plan.reviewedPrices and plan.auto
+    local manual=plan.limits.manual[e.key.itemID]
+    local mode=reviewed and "Reviewed" or manual and "Manual" or "Automatic"
+    local tip=GameTooltip
+    tip:SetOwner(box,"ANCHOR_TOP");tip:ClearLines()
+    tip:AddLine(A.ItemLabel(e))
+    local limit=e.unitMaximum or A.Profession:ParseMoney(A.CraftMaterialLimitText(plan.recipe,e.key.itemID))
+    tip:AddDoubleLine(mode.." max/unit",money(limit),.8,.85,.9,1,1,1)
+
+    local q=plan==A.craftMaterialOrder and plan.checked and not plan.checking and e.need>0 and e.quote
+    local tiers=q and q.tiers
+    local pages=tiers and math.ceil(#tiers/TIERS_PER_PAGE) or 0
+    row.limitQuote,row.limitPage=e.quote,math.max(1,math.min(pages,page or 1))
+    box:EnableMouseWheel(pages>1)
+    if plan.checking then
+        tip:AddLine("Checking ingredient prices...",.8,.84,.9)
+    elseif e.need==0 then
+        tip:AddLine("No more needed for this batch.",.55,.86,.76)
+    elseif pages>0 then
+        tip:AddDoubleLine("Quantity x unit price","Subtotal",.84,.78,.61,.84,.78,.61)
+        local first=(row.limitPage-1)*TIERS_PER_PAGE+1
+        for i=first,math.min(#tiers,first+TIERS_PER_PAGE-1) do
+            local tier=tiers[i]
+            local approx=tier.price%1~=0 and "~" or ""
+            tip:AddDoubleLine(tier.quantity.." x "..approx..A.UnitAskText(tier.price),A.Money(tier.cost),1,1,1,1,1,1)
+        end
+        if pages>1 then tip:AddLine("Scroll for more prices  "..row.limitPage.." / "..pages,.72,.79,.85) end
+        if q.extra>0 then tip:AddLine("Includes "..q.extra.." extra from whole stacks.",1,.78,.4) end
+        if plan.requestedCrafts and plan.crafts<plan.requestedCrafts then
+            tip:AddLine(plan.crafts.." of "..plan.requestedCrafts.." crafts within limits.",1,.78,.4)
+        end
+        if not plan.ready or plan.priceReview and not A.CraftReviewReady(plan)
+            or not plan.approvedRemaining and time()-plan.checked>60 then
+            tip:AddLine("Last check only. Recheck before buying.",1,.78,.4)
+        end
+    else
+        tip:AddLine(e.reason or "Click Check prices to see the planned purchases.",.83,.86,.9,true)
+    end
+    if not reviewed then
+        tip:AddLine(manual and "Clear this limit or type Auto to reset it."
+            or "Auto uses the lowest live price plus 20c. Type an amount to set a fixed limit.",.72,.79,.85,true)
+    end
+    if pages>0 and q.quantity>0 then
+        local average=q.cost/q.quantity
+        local approx=average%1~=0 and "~" or ""
+        tip:AddDoubleLine("Total for "..q.quantity,A.Money(q.cost),.55,.86,.76,1,1,1)
+        tip:AddDoubleLine("Average per item",approx..A.UnitAskText(average),.55,.86,.76,1,1,1)
+    end
+    tip:Show()
+end
+
 function A.RefreshCraftMaterialControls(f,busy)
     local v=f.craftMaterials;if not v then return end
     if A.RecipeDiscovery() then v:Hide();return end
@@ -530,6 +585,9 @@ function A.RefreshCraftMaterialControls(f,busy)
             if marketLimits then row.limit:ClearFocus() end
             if row.limit:GetText()~=text and (marketLimits or not row.limit:HasFocus()) then row.limit:SetText(text) end
             v.updatingLimits=false;row.limit:SetEnabled(not busy and M.pending==nil and not marketLimits)
+            if v.limitHover==row and GameTooltip:IsOwned(row.limit) then
+                showMaterialLimit(v,row,row.limitQuote==e.quote and row.limitPage or 1)
+            end
         end
     end
     local text=recipe and (v.reason or "~ = saved estimate. Check prices for live prices and stock.") or "Select a recipe to buy its materials."
@@ -606,7 +664,22 @@ local function buildCraftMaterials(f,p)
             v.preview=nil;A.RefreshSuite()
         end)
         row.limit:SetScript("OnEditFocusLost",function()if not v.updatingLimits then A.RefreshSuite()end end)
-        A.HelpTip(row.limit,"Maximum per material","Enter a positive unit limit, such as 2s 50c. Auto adds 20c to the lower of the projected price and the cheapest live listing. Review remainder shows current prices for this batch.")
+        row.limit:SetScript("OnEnter",function()
+            v.limitHover=row
+            showMaterialLimit(v,row,1)
+        end)
+        row.limit:SetScript("OnMouseWheel",function(_,delta)
+            showMaterialLimit(v,row,(row.limitPage or 1)-delta)
+        end)
+        row.limit:EnableMouseWheel(false)
+        local function leaveLimit()
+            if v.limitHover~=row then return end
+            v.limitHover,row.limitQuote=nil,nil
+            row.limit:EnableMouseWheel(false)
+            if GameTooltip:IsOwned(row.limit) then GameTooltip:Hide() end
+        end
+        row.limit:SetScript("OnLeave",leaveLimit)
+        row:SetScript("OnHide",leaveLimit)
         row:SetScript("OnEnter",function(self)
             local e=self.data;if not e then return end
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:ClearLines();GameTooltip:AddLine(A.ItemLabel(e))
@@ -642,7 +715,7 @@ local function buildCraftMaterials(f,p)
     end);v.remainder:Hide()
     A.HelpTip(v.remainder,"Review remaining materials","Check current prices for the remaining materials, including listings above your limits. Review the total, then click Buy now to purchase.")
     A.HelpTip(v.buy,"Buy recipe materials","Buys the next ingredient within its Max/unit, checked quantity and total. Expensive price tiers are excluded, including during final server confirmation. Buy next continues the checked batch; changed stock or prices pause it. Purchases are reserved for this recipe; confirmed crafts release the ingredients used automatically.")
-    A.HelpTip(v.check,"Check ingredient prices","Check prices uses your material limits. Auto adds 20c to the lower of the saved price and the lowest live listing. Recheck market prices updates an open one-time quote for the remaining materials. Click Buy now to accept that quote.")
+    A.HelpTip(v.check,"Check ingredient prices","Each check sets Auto to the lowest live price plus 20c for each material. Manual limits stay fixed. Recheck market prices updates a one-time quote for the remaining materials. Click Buy now to accept that quote.")
 end
 local headerFields = {
     Scan = {"name", "quantity", "price", "coverage", "seen"},

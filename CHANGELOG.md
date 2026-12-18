@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.9.371
+
+- The crafting Max/unit tooltip now shows the average price per item across all planned purchases of that ingredient. A tilde marks averages rounded to the nearest copper.
+
+## 0.9.370
+
+- Hover over Max/unit after checking crafting prices to see the planned quantity and subtotal at each unit price, plus the total for that material. Scroll over the field to see additional prices.
+
+## 0.9.369
+
+- Crafting now recalculates each automatic Max/unit from the cheapest available live listing plus 20 copper every time you click Check prices. Manual limits stay fixed. Hover over a limit to see which mode it uses.
+
+## 0.9.368
+
+- In Shopping, expand a live price with the arrow after Status to see sellers and quantities. Hover a seller for the individual quantities WoW reported. Shared totals are labeled when the seller split is unavailable.
+
+## 0.9.367
+
+- Moved the faction and neutral auction house selector to the Auctions tab, immediately left of ETA.
+
+## 0.9.366
+
+- Selling shows a gold coin and quantity for faction listings and a silver coin and quantity for neutral listings. A tilde marks saved counts.
+
+## 0.9.365
+
+- Home and Accounting include the priced portion of settled sales, including historical invoices that saved partial costs. Missing costs stay unpriced.
+- Late auction mail credits the observed sale day when available. When the sale day cannot be established, the invoice date is used.
+- Improved cost tracking for repeat crafts, delayed bag updates and batches. Posted units retain their own costs through sale or return.
+- Using a tracked consumable retires its cost without creating a sale or loss.
+
 ## 0.9.364
 
 - Separated neutral and faction scans, live price checks, listing prices, auction totals and 90-day price history. Item tooltips and SW Farm continue to use faction prices.

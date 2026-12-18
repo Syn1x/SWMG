@@ -81,6 +81,8 @@ test('neutral scans, live prices, tiers and charts stay separate while tooltips 
     check(A.SelectAuctionHouse(false))
 end)
 
+local goldCoin="|TInterface\\MoneyFrame\\UI-GoldIcon:14:14:0:0|t "
+local silverCoin="|TInterface\\MoneyFrame\\UI-SilverIcon:14:14:0:0|t "
 test('house selector keeps neutral listings distinct and invalidates the previous selling price',function()
     reset();T.setupItem(101,1,7,10)
     local key=T.key(101)
@@ -88,21 +90,37 @@ test('house selector keeps neutral listings distinct and invalidates the previou
     A.RecordPostedAuction(listing,111)
     A.OpenSuite("Selling")
     local f=A.suite
+    A.OpenSuite("My Auctions")
+    eq(f.house:GetParent(),f.panels["My Auctions"])
     eq(T.plain(f.house:GetText()),"AH")
     f.selected=listing.row;M.sellResult={key=key,minimum=100};f.sellPrice:SetCopper(99)
-    f.house.scripts.OnClick();T.choose("Neutral AH")
+    f.house.scripts.OnClick()
+    eq(A.actionMenu.panel.point[1],"TOPRIGHT");eq(A.actionMenu.panel.point[2],f.house)
+    T.choose("Neutral AH")
     eq(T.plain(f.house:GetText()),"NH");eq(M.sellResult,nil);eq(f.selected,nil)
     eq(A.CraftAuctionCount(listing.row),0)
     listing.quantity,listing.price=7,2300
     A.RecordPostedAuction(listing,222)
     eq(A.CraftAuctionCount(listing.row),7)
-    eq(T.plain(A.SellingHouseLabel(listing.row,"Potion")),"AH ~4 NH ~7 Potion")
+    eq(T.plain(A.SellingHouseLabel(listing.row,"Potion")),goldCoin.."~4  "..silverCoin.."~7  Potion")
     eq(A.SellingHouseLabel({key=T.key(102)},"Other"),"Other")
     M.pending={state="waiting"};check(not A.SelectAuctionHouse(false));check(M.neutralScope);M.pending=nil
     f.house.scripts.OnClick();T.choose("Faction AH")
     eq(A.CraftAuctionCount(listing.row),4)
     eq(select(2,A.ListedAuctionsText()),380)
     T.advance(7201);eq(A.SellingHouseLabel(listing.row,"Potion"),"Potion")
+end)
+
+test('Selling shows one silver coin count for neutral-only stock and preserves the colored item name',function()
+    reset();check(A.SelectAuctionHouse(true))
+    local row={key=T.key(101)}
+    local name="|cff1eff00Potion|r"
+    A.RecordPostedAuction({row=row,quantity=1,price=100,duration=1},232)
+    eq(A.SellingHouseLabel(row,name),silverCoin.."|cff"..A.CoinColors.s.."~1|r  "..name)
+    local variant=T.key(101);variant.itemSuffix=4
+    eq(A.SellingHouseLabel({key=variant},name),name)
+    A.ForgetAuctionStock(232)
+    eq(A.SellingHouseLabel(row,name),name)
 end)
 
 test('neutral and faction scans retain independent daily averages and last five full scans after saving',function()
@@ -185,12 +203,12 @@ test('neutral and faction posts of one potion keep separate stock even in mixed 
     api.HasFullOwnedAuctionResults=function()return true end
     A.Profession:CaptureAuctions()
     eq(A.CraftAuctionCount({key=key}),4)
-    eq(T.plain(A.SellingHouseLabel({key=key},"Potion")),"AH ~2 NH 4 Potion")
+    eq(T.plain(A.SellingHouseLabel({key=key},"Potion")),goldCoin.."~2  "..silverCoin.."4  Potion")
     M:RemoveCancelledAuction(722);check(M:IsCancelledAuction(722));eq(A.CraftAuctionCount({key=key}),0)
     check(A.SelectAuctionHouse(false));check(not M:IsCancelledAuction(722))
     A.Profession:CaptureAuctions()
     eq(A.CraftAuctionCount({key=key}),2)
-    eq(T.plain(A.SellingHouseLabel({key=key},"Potion")),"AH 2 Potion")
+    eq(T.plain(A.SellingHouseLabel({key=key},"Potion")),goldCoin.."2  Potion")
     api.GetNumOwnedAuctions,api.GetOwnedAuctionInfo,api.HasFullOwnedAuctionResults=count,read,full
 end)
 

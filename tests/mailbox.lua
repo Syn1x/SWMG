@@ -122,6 +122,41 @@ test('profession mail stock survives incomplete inbox pages and attachment loads
     end)
 end)
 
+T.clockTest('a prior-day sale survives persistence and repeated inbox reads without using another flask cost',function()
+    fixture({},function(c)
+        local key=T.key(101)
+        T.advance(A.LocalMidnight(time(),1)-time()-600)
+        A.RecordTrade({kind='commodity',name='Item 101',key=key,quantity=2,total=440})
+        A.RecordTrade({kind='post',row={key=key,name='Item 101'},quantity=2,price=500,deposit=20,duration=1},900)
+        A.RememberSaleTime({name='Item 101',itemID=101,quantity=2,auctionID=900,stamp=time()})
+        local state=A.FeatureState()
+        local thenAt=time()
+        local saved=A.DecodeSavedData(A.EncodeSavedData({posts=state.posts,saleMoments=state.saleMoments}))
+        state.posts,state.saleMoments=saved.posts,saved.saleMoments
+        T.advance(32400)
+        c.inbox[1]=mail('seller',970)
+        T.event('MAIL_INBOX_UPDATE');T.event('MAIL_INBOX_UPDATE');A.ScanMailbox()
+        local row=state.ledger[3]
+        eq(#state.ledger,3);eq(row.at,thenAt);eq(row.recordedAt,time());eq(row.profit,510)
+        eq(row.cash,970);eq(row.proceeds,950);eq(A.LedgerTotals().sales,1)
+    end)
+end)
+test('cancellation mail releases a verified removal once without inventing a sale or deposit loss',function()
+    fixture({},function(c)
+        local key=T.key(101)
+        local row={key=key,name='Item 101',auctionID=818,quantity=2}
+        A.RecordTrade({kind='commodity',name=row.name,key=key,quantity=2,total=333})
+        A.RecordTrade({kind='post',row=row,quantity=2,price=500,deposit=20,duration=1},818)
+        A.MarkPostedRemoval(row)
+        eq(A.RecordedCost(key,2),nil)
+        local m=mail(nil,0,{item(101,2)});m.subject='Auction cancelled: Item 101'
+        c.inbox[1]=m
+        T.event('MAIL_INBOX_UPDATE');eq(A.RecordedCost(key,2),333)
+        eq(A.TakeRecordedCost(key,2),333)
+        T.event('MAIL_INBOX_UPDATE');eq(A.RecordedCost(key,2),nil)
+        eq(A.LedgerTotals().sales,0);eq(A.LedgerTotals().profit,0)
+    end)
+end)
 test('cancelled auction returns can be collected directly', function()
     local returned = mail(nil, 0, {item(101)})
     returned.subject = 'Auction cancelled: Item 101'

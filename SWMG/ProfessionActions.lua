@@ -78,67 +78,137 @@ local function batchEvent(b,event,unit,guid,spell)
     if b.done==b.total then finishBatch(b,"Complete") else A.RefreshCraftBatchBars() end
 end
 
-function P:ObserveCraft(id)
-    local r
-    for _, candidate in pairs(self:State().recipes) do
-        if candidate.ownerVerified and (candidate.spellID == id or candidate.id == id) then r = candidate; break end
+local function startCraft(r,snapshot)
+    if not r.key or not r.reagents or not next(r.reagents) then return end
+    local required,keys={},{}
+    for _,mat in ipairs(r.reagents) do
+        local key=mat.id and A.KeyForLink(mat.id)
+        if not key or not P.Whole(mat.quantity,1,100000) then return end
+        local k=A.Key(key)
+        required[k],keys[k]=(required[k] or 0)+mat.quantity,key
     end
-    if not r or r.incomplete then return end
-    if self.craftRun then
-        self:TransactionTick()
-        if self.craftRun then
-            self.craftRun = nil;A.TrackCraftReservation(r)
-            self.status = "Overlapping crafts: costs were not assigned. Craft one at a time for verified costs."; return
+    snapshot=snapshot or A.BagSnapshot(false,true)
+    return {recipe=r,before=snapshot,required=required,keys=keys,started=GetTime(),
+        reservationWatch=A.TrackCraftReservation(r,snapshot),spells=0,results=0,casts={}}
+end
+
+function P:ObserveCraft(id,fromSpell)
+    if not id then return end
+    local r=A.FeatureState().recipes[tostring(id)]
+    if r and not r.ownerVerified then r=nil end
+    -- Avoid a profession scan for each unrelated player spell.
+    if not r and not fromSpell then
+        for _,candidate in pairs(self:State().recipes) do
+            if candidate.ownerVerified and (self.RecipeSpellID(candidate)==id or candidate.id==id) then r=candidate;break end
         end
     end
-    local required = {}
-    for _, mat in ipairs(r.reagents) do local k = A.Key(A.KeyForLink(mat.id)); required[k] = (required[k] or 0) + mat.quantity end
-    local snapshot=A.BagSnapshot(false, true)
-    self.craftRun = {recipe = r, before = snapshot, required = required, started = GetTime(),
-        reservationWatch=A.TrackCraftReservation(r,snapshot)}
+    if not r or r.incomplete then return end
+    self.lastCraft=nil
+    local run=self.craftRun
+    if run then
+        self:TransactionTick()
+        if self.craftRun then
+            -- The next start can overtake BAG_UPDATE_DELAYED. Keep the first
+            -- baseline until the confirmed casts have actually settled.
+            if run.confirmed then
+                run.nextRecipe=r
+                if self.RecipeSpellID(run.recipe)==self.RecipeSpellID(r) then return end
+                run.bagChanged=true
+                self:TransactionTick()
+                return
+            elseif self.RecipeSpellID(run.recipe)==self.RecipeSpellID(r) then return end
+        end
+    end
+    self.craftRun=startCraft(r)
 end
+
+-- Each reagent is read from the FIFO ledger once per bag update. Keep its
+-- component costs separate so one missing vial cannot unprice the batch.
+local function recordCrafts(run,casts,yield)
+    local r=run.recipe
+    local materials={}
+    for k,n in pairs(run.required) do
+        local key=run.keys and run.keys[k]
+        if not key then
+            for _,mat in ipairs(r.reagents) do
+                local candidate=A.KeyForLink(mat.id)
+                if A.Key(candidate)==k then key=candidate;break end
+            end
+        end
+        if not key then return end
+        materials[#materials+1]={key=key,n=n,lots={},index=1}
+    end
+    for _,m in ipairs(materials) do A.CostLots(m.key,m.n*casts,true,nil,m.lots) end
+    local entry
+    for i=1,casts do
+        local inputs,cost,complete={},0,true
+        for _,m in ipairs(materials) do
+            local left,known,paid=m.n,0,0
+            while left>0 and m.lots[m.index] do
+                local lot=m.lots[m.index]
+                local n=math.min(left,lot.quantity)
+                if lot.unitCost then known,paid=known+n,paid+lot.unitCost*n end
+                lot.quantity,left=lot.quantity-n,left-n
+                if lot.quantity==0 then m.index=m.index+1 end
+            end
+            inputs[#inputs+1]={key=m.key,quantity=m.n,cost=known==m.n and paid or nil,knownCost=paid}
+            cost,complete=cost+paid,complete and known==m.n
+        end
+        entry=A.AddLedger({kind="Craft output",key=A.Market.CopyKey(r.key),name=r.name,link=r.link,
+            quantity=yield,remaining=yield,unitCost=complete and cost/yield or nil,cost=complete and cost or nil,
+            recipeID=r.id,inputs=inputs,cash=0,source=complete and "Confirmed craft; recorded ingredient costs" or "Confirmed craft; some ingredient costs unknown"})
+    end
+    return entry
+end
+
 function P:TransactionTick()
-    local run = self.craftRun; if not run then return end
-    if GetTime() - run.started > 45 then self.craftRun = nil; self.status = "Craft tracking timed out; no cost was recorded."; return end
+    local run=self.craftRun
+    if not run then return end
+    if GetTime()-run.started>45 then self.craftRun=nil;self.status="Craft tracking timed out. No cost was recorded.";return end
     if not run.confirmed then return end
+    local confirmed=math.max(1,run.spells or 0,run.results or 0)
     if run.bagChanged then
         run.after=A.BagSnapshot(false,true)
         run.bagChanged=nil
         A.ReconcileCraftReservations(run,run.after.counts)
-    elseif not run.after or run.checkedQuantity==run.quantity then
-        return
+    elseif not run.after or (run.checkedQuantity==run.quantity and run.checkedCount==confirmed) then return end
+    run.checkedQuantity,run.checkedCount=run.quantity,confirmed
+    local before,after,r=run.before.counts,run.after.counts,run.recipe
+    local output=A.Key(r.key)
+    local quantity=(after[output] or 0)-(before[output] or 0)
+    if quantity<=0 then return end
+    local casts
+    for k,n in pairs(run.required) do
+        local count=((before[k] or 0)-(after[k] or 0))/n
+        if not P.Whole(count,1,confirmed) or casts and casts~=count then return end
+        casts=count
     end
-    -- A later craft receipt can refine the yield without another bag update.
-    run.checkedQuantity=run.quantity
-    local after,r=run.after,run.recipe
-    local outputKey = A.Key(r.key)
-    local quantity = (after.counts[outputKey] or 0) - (run.before.counts[outputKey] or 0)
-    if quantity <= 0 or run.quantity and run.quantity ~= quantity then return end
-    for k, n in pairs(run.required) do
-        if (run.before.counts[k] or 0) - (after.counts[k] or 0) ~= n then return end
+    if not casts or quantity%casts~=0 then return end
+    local yield=quantity/casts
+    if run.quantity and run.quantity~=yield then return end
+    -- A shared bag update must still balance exactly. Never manufacture a
+    -- receipt from a timer, a requested count, or unrelated inventory moves.
+    for k,n in pairs(before) do
+        if k~=output and not run.required[k] and (after[k] or 0)~=n then return end
     end
-    -- Reject unrelated movement while reconciling; otherwise costs can be
-    -- transferred from ingredients used for a different action.
-    for k, n in pairs(run.before.counts) do
-        if k ~= outputKey and not run.required[k] and (after.counts[k] or 0) ~= n then return end
+    for k,n in pairs(after) do
+        if k~=output and not run.required[k] and (before[k] or 0)~=n then return end
     end
-    for k, n in pairs(after.counts) do
-        if k ~= outputKey and not run.required[k] and (run.before.counts[k] or 0) ~= n then return end
+    self.craftRun=nil
+    local entry=recordCrafts(run,casts,yield)
+    if not entry then return end
+    -- Some clients emit only one craft start per batch. Retain the last
+    -- verified snapshot briefly without keeping trading locked between casts.
+    self.lastCraft={recipe=r,after=run.after,at=GetTime(),db=A.db,scope=A.Market.scope,casts=run.casts}
+    if (run.spells or 0)>casts or run.nextRecipe then
+        local nextRun=startCraft(run.nextRecipe or r,run.after)
+        self.craftRun=nextRun
+        if nextRun and confirmed>casts then
+            nextRun.spells,nextRun.results=math.max(0,(run.spells or 0)-casts),math.max(0,(run.results or 0)-casts)
+            nextRun.confirmed,nextRun.quantity,nextRun.casts=true,run.quantity,run.casts
+        end
     end
-    self.craftRun = nil
-    local cost, complete, inputs = 0, true, {}
-    local combined = {}
-    for _, mat in ipairs(r.reagents) do local key = A.KeyForLink(mat.id); local k = A.Key(key)
-        combined[k] = combined[k] or {key = key, quantity = 0}; combined[k].quantity = combined[k].quantity + mat.quantity end
-    for _, mat in pairs(combined) do
-        local actual, known = A.TakeRecordedCost(mat.key, mat.quantity)
-        if actual == nil then complete = false else cost = cost + actual end
-        inputs[#inputs + 1] = {key = mat.key, quantity = mat.quantity, cost = actual, knownCost = known}
-    end
-    local entry = A.AddLedger({kind = "Craft output", key = A.Market.CopyKey(r.key), name = r.name, link = r.link,
-        quantity = quantity, remaining = quantity, unitCost = complete and cost / quantity or nil, cost = complete and cost or nil,
-        recipeID = r.id, inputs = inputs, cash = 0, source = complete and "Confirmed craft; recorded ingredient costs" or "Confirmed craft; some ingredient costs unknown"})
-    self.status = "Created " .. quantity .. " x " .. A.ItemLabel(r) .. ". " .. entry.source .. "."
+    self.status="Created "..quantity.." x "..A.ItemLabel(r)..". "..entry.source.."."
     self:QueueMetadata(r)
     self:Changed()
 end
@@ -216,15 +286,35 @@ end
 function P:Event(event, arg, arg2, arg3)
     if self.requestedBatch then batchEvent(self.requestedBatch,event,arg,arg2,arg3) end
     A.CraftReservationEvent(event,arg,arg2,arg3)
-    if event == "TRADE_SKILL_CRAFT_BEGIN" then self:ObserveCraft(arg)
+    if event=="UNIT_SPELLCAST_START" and arg=="player" then self:ObserveCraft(arg3,true)
+    elseif event == "TRADE_SKILL_CRAFT_BEGIN" then self:ObserveCraft(arg)
     elseif event == "TRADE_SKILL_ITEM_CRAFTED_RESULT" and self.craftRun and type(arg) == "table" then
-        if not arg.isEnchant and arg.itemID == self.craftRun.recipe.itemID then
-            self.craftRun.confirmed, self.craftRun.quantity = true, arg.quantity
+        local run=self.craftRun
+        if not arg.isEnchant and not arg.firstCraftReward and not arg.bonusCraft and arg.itemID==run.recipe.itemID and arg~=run.lastResult then
+            local old=math.max(run.spells or 0,run.results or 0)
+            run.lastResult,run.results=arg,(run.results or 0)+1
+            if run.results>old then run.nextRecipe=nil end
+            run.confirmed,run.quantity,run.started=true,arg.quantity,GetTime()
         end
     elseif event == "TRADE_SKILL_DETAILS_UPDATE" then
         for _, r in pairs(self:State().recipes) do if r.ownerVerified and r.profession == self.currentProfession then self:QueueMetadata(r) end end
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" and arg == "player" then
-        if self.craftRun and self.craftRun.recipe.spellID == arg3 then self.craftRun.confirmed = true end
+        local run,previous=self.craftRun,self.lastCraft
+        if not run and previous and arg2 and arg3 and previous.db==A.db and previous.scope==A.Market.scope
+            and GetTime()-previous.at<=45 and self.RecipeSpellID(previous.recipe)==arg3
+            and previous.casts and not previous.casts[arg2] then
+            run=startCraft(previous.recipe,previous.after)
+            if run then
+                run.bagChanged=true
+                self.craftRun=run
+            end
+        end
+        if run and arg3 and self.RecipeSpellID(run.recipe)==arg3 and (not arg2 or not run.casts[arg2]) then
+            if arg2 then run.casts[arg2]=true end
+            run.spells=(run.spells or 0)+1
+            if run.spells>(run.results or 0) then run.nextRecipe=nil end
+            run.confirmed,run.started=true,GetTime()
+        end
         if self.gather then
             local api = C_Spell or {}; local name = P.Call(api.GetSpellName or GetSpellInfo, arg3)
             for _, id in ipairs({2575, 2366, 7620, 8613}) do
@@ -232,7 +322,11 @@ function P:Event(event, arg, arg2, arg3)
             end
         end
     elseif (event == "UNIT_SPELLCAST_FAILED" or event == "UNIT_SPELLCAST_INTERRUPTED") and arg == "player" then
-        if self.craftRun and self.craftRun.recipe.spellID == arg3 then self.craftRun = nil end
+        local run=self.craftRun
+        if run and self.RecipeSpellID(run.recipe)==arg3 then
+            run.nextRecipe=nil
+            if not run.confirmed then self.craftRun=nil end
+        end
     elseif event == "BAG_UPDATE_DELAYED" then
         if self.craftRun then self.craftRun.bagChanged = true end
         self.plan = nil
@@ -252,6 +346,10 @@ function P:Event(event, arg, arg2, arg3)
     elseif event == "TRADE_SKILL_DATA_SOURCE_CHANGING" or event == "TRADE_SKILL_CLOSE" then
         if self.importJob then A.craftingStatus = "Import paused; reopen your profession to finish." end
         A.CancelRecipeImportSync(event == "TRADE_SKILL_CLOSE")
-    elseif event == "PLAYER_LOGOUT" then self:GatherStop()
-    elseif event == "PLAYER_REGEN_DISABLED" then self.craftRun = nil end
+    elseif event=="PLAYER_LOGOUT" or event=="PLAYER_REGEN_DISABLED" then
+        if self.craftRun and self.craftRun.confirmed then self.craftRun.bagChanged=true;self:TransactionTick() end
+        self.lastCraft=nil
+        if event=="PLAYER_LOGOUT" then self:GatherStop() end
+        if self.craftRun and not self.craftRun.confirmed then self.craftRun=nil end
+    end
 end

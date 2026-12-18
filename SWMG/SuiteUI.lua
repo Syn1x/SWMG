@@ -24,12 +24,12 @@ local pageHelp = {
     Sniper="Refresh / Buy authorizes the displayed quantity for up to 30 seconds. Each commodity purchase uses a server quote that proves every unit fits your cap. Sniper may split the order into smaller purchases and checks this item again after each confirmed fill. Leave two verifies two competing units in addition to the purchase. Your own listing can sell before WoW updates it. Commodities fill cheapest first, so reserving units can block higher prices. Refresh list only looks up prices. Individual auctions require one click per lot. Post 1 lists one copy at your posting price.\n\nEstimated resale profit assumes you resell this session’s confirmed buys of the selected item at the going price from the last listing check. It subtracts your purchase cost and the configured AH cut. Your own stock is excluded. Thin offers at least 30% below the price supported by the lower tenth of competing stock are skipped. Refresh list updates the estimate. Reset session clears the Sniper purchase list, spending and resale estimate for this character. Accounting and History keep the original receipts.",
     Home="Your saved market, profession opportunities and recorded profit at a glance. Update market scans the whole AH; the adjacent Refresh list button checks the current filtered items and materials. Opening a page uses saved data.",
     Scan="Search filters the loaded catalogue by name or item ID. Refresh list checks matching items and re-sorts them; Update market scans the entire AH. View listings checks the selected item. Click a column heading to sort.\n\nUnit asks and catalogue starting asks are different: starting asks can be bids. View listings before buying. Scan modes and Load complete scan are in Settings (gear button). Search current saved prices in Shopping; this view also displays snapshots opened from Market history in Settings.",
-    Shopping="Search searches your latest market and 90-day price history, including away from the auction house. Missing names load gradually; a link or item ID also works. History rows show an older observation, not current stock. Click an item to see units listed at each price. At the AH these update live. Away from it you see the last detailed check. Click a price shared by multiple item auctions to choose an exact stack. Back restores your search or saved list, including its scroll position. Select a live listing, enter a quantity and maximum, then Buy now.\n\nSave to list creates or updates an item target. Use list opens or creates a named list. A maximum of 0 uses the ask. Buy now purchases the selected quantity or whole auction without a confirmation popup.",
+    Shopping="Search searches your latest market and 90-day price history, including away from the auction house. Missing names load gradually; a link or item ID also works. History rows show an older observation, not current stock. Click an item to see units listed at each price. At the AH these update live. Use the arrow after Status to see sellers and quantities at that price. Hover a seller for details. Away from it you see the last detailed check. Click a price shared by multiple item auctions to choose an exact stack. Back restores your search or saved list, including its scroll position. Select a live listing, enter a quantity and maximum, then Buy now.\n\nSave to list creates or updates an item target. Use list opens or creates a named list. A maximum of 0 uses the ask. Buy now purchases the selected quantity or whole auction without a confirmation popup.",
     Selling="The top row totals your active listings and estimates what you would receive after the configured AH fee. Bid-only auctions use their reported bid. Last listed is the last saved view. A known subtotal means some prices are unverified. Check undercuts on Auctions to verify stack prices.\n\nChoose Sort > Alchemy first for crafted items, ingredients, and recipe items, with other bag items below. Use Sort to group by item type or by your saved selling groups. Items within a group are alphabetical. Matching bag stacks share one row with the total available quantity; different gear variants remain separate. Selecting a bag item fills its available quantity; bag changes update it until you type a manual quantity. Earlier postings do not limit a new selection. Set quantity and unit price in gold, silver and copper. Check price gap checks this item and keeps your entered price. Post now becomes available after the check. Click a row, then Shift-click another to select both and everything between them, including offscreen rows. Alt-click a row to put its item name in the main auction house Buy search box. Press Enter to search. Ctrl-click toggles individual items and Ctrl+Shift-click adds a range. Duration defaults to 2 hours and applies to all selected items. Changing it mid-batch applies to the remaining posts. Check selected prices previews the batch and leaves your manual unit price alone.\n\nClick Check & undercut for a fresh AH lookup of the selected item. SWMG subtracts Undercut / item from the lowest competing buyout. Click Undercut & post within two seconds of the reply to list it. If the check expires or you change the order, click again for a new price. A successful posting selects the next item. Repeat the live check for each posting. The default undercut is 10 copper. Set it to 0 to match. SWMG remembers your setting per character.\n\nPrice floors, protected items and selling-group limits still apply. SWMG warns when the lowest competing price and your proposed price are both at least 30% below the next price. The lowest price must have just one unit or fewer units than all higher prices combined. Choose Back to edit or Post anyway to keep your price. If the server requires an extra posting click, the same button becomes Complete posting.\n\nAdvanced contains price floor, saved settings, and price suggestions. Equipment posts one item at a time.",
-    ["My Auctions"]="Sold rows show the buyer when the auction house supplies a character name. Hover or select a sale for details. History shows buyer names from settled mail. Gold on the way estimates this character's sold auctions awaiting mail after your configured AH fee. Total adds the after-fee listing value and gold on the way. Hover over ETA and scroll to see upcoming sales by delivery time. Each 5, 15 and 30 minute estimate includes earlier payouts. Sales without timers appear last and count only toward the overall estimate. Refunded deposits are extra. A known subtotal includes only amounts with verified prices. Last est. uses the last AH snapshot. Refresh list above loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nAfter Check undercuts, choose a cancellation type and click Cancel. Undercut + tied is the default. Undercut only matches lower rival prices. Items ahead estimates every competing unit at or below your price, assuming you posted first at that price. Hover a row to see cheaper and same-price counts. Ties with zero estimated units ahead are skipped. Older estimates stay visible; cancellation requires a check from the last two minutes. Batches skip protected and sold listings. Click Cancel next for each remaining auction or Stop to end the batch. To cancel one active listing directly, choose Selected auction and click its row. Each cancellation forfeits the original deposit. Collect returns from your mailbox.",
+    ["My Auctions"]="Use the dropdown left of ETA to switch between faction (AH) and neutral (NH) prices. Sold rows show the buyer when the auction house supplies a character name. Hover or select a sale for details. History shows buyer names from settled mail. Gold on the way estimates this character's sold auctions awaiting mail after your configured AH fee. Total adds the after-fee listing value and gold on the way. Hover over ETA and scroll to see upcoming sales by delivery time. Each 5, 15 and 30 minute estimate includes earlier payouts. Sales without timers appear last and count only toward the overall estimate. Refunded deposits are extra. A known subtotal includes only amounts with verified prices. Last est. uses the last AH snapshot. Refresh list above loads your listings. Check undercuts compares unit prices for the same variant: red Undercut, amber Tied lowest, or green Lowest / No rivals. Select an auction to see your price, the lowest rival and the difference. Unverified prices stay unresolved.\n\nAfter Check undercuts, choose a cancellation type and click Cancel. Undercut + tied is the default. Undercut only matches lower rival prices. Items ahead estimates every competing unit at or below your price, assuming you posted first at that price. Hover a row to see cheaper and same-price counts. Ties with zero estimated units ahead are skipped. Older estimates stay visible; cancellation requires a check from the last two minutes. Batches skip protected and sold listings. Click Cancel next for each remaining auction or Stop to end the batch. To cancel one active listing directly, choose Selected auction and click its row. Each cancellation forfeits the original deposit. Collect returns from your mailbox.",
     Disenchant="Select a result and click Check prices to load its live price here. Buy now purchases that checked auction without a popup. An exact auction stays exact; saved possibilities use the cheapest available auction with the selected quantity. Use View listings to compare offers in Shopping.\n\nRecalculate uses saved prices. Refresh DE gear collects weapon/armor prices in pages and reuses saved materials. Options > Verify candidates runs slower, detailed gear and material searches. Options also contains advanced filters, Use latest scan and Bag workbench. Starting asks may be bids.\n\nMinimum profit accepts gold, silver and copper. Fee and buffer reduce the estimated DE value; the live buyout must still meet your profit, return and cost filters.",
     Materials="A price cap lowers a known material price used in valuation; it cannot fill a missing price. Set 0 to remove a cap. Prices are asking prices, not guaranteed proceeds.",
-    SaleHistory="Your settled auction sales, newest first. The seven-day bar chart shows known sale profit by local recorded date, including today. Green shows profit and red shows a loss. Sales with unknown costs are flagged. If the entire week has unknown costs, the chart shows net proceeds after AH fees. It follows the character filter, while the list keeps its selected date range. Use the character and date filters to view up to 90 days of records. Unit sale is the gross price per item; net proceeds subtract the AH fee and exclude returned deposits. Select a sale for its costs and realized profit. Unknown costs stay unknown.\n\nSales are imported when auction mail is read. Recorded time is the import time, not necessarily when the buyer purchased. New records update automatically; Refresh list reloads local records without an AH query. Market price history and Scan log are under Settings > Scan options > Market history, and charts remain in item details.",
+    SaleHistory="Your settled auction sales, newest first. The seven-day bar chart shows known sale profit by local recorded date, including today. Green shows profit and red shows a loss. Sales with unknown costs are flagged. If the entire week has unknown costs, the chart shows net proceeds after AH fees. It follows the character filter, while the list keeps its selected date range. Use the character and date filters to view up to 90 days of records. Unit sale is the gross price per item; net proceeds subtract the AH fee and exclude returned deposits. Select a sale for its costs and realized profit. Unknown costs stay unknown.\n\nSales are imported when auction mail is read. Confirmed sales use the observed sale day when available. Otherwise they use the day SWMG read the invoice. Only units with recorded costs contribute to profit. New records update automatically; Refresh list reloads local records without an AH query. Market price history and Scan log are under Settings > Scan options > Market history, and charts remain in item details.",
     RecentTrades="Your character's last 50 auction purchases and sales, newest first. Each row is one transaction. Paid / received is the amount spent or the sale proceeds after auction fees, excluding returned deposits. Sales appear when their auction mail is recorded. For reports and filters, open More > Accounting.",
     History="Select an item for its chart. Unit asks and catalogue starting asks are kept separate. The scan log preserves complete, partial and interrupted scans for 90 days. WoW saves to disk on reload or logout.",
     Deals="Vendor bargains compares saved auction asks with the item's vendor sell value. Profit per item = vendor value minus purchase price; there is no AH selling fee. Starting asks may be bids, and stock is total observed supply. View listings filters current buyouts below vendor value; Buy now purchases the selected live offer without a popup. Collect purchases from mail, then sell to a vendor.\n\nThe dropdown also offers Saved searches, which compare asks with observed median prices. Vendor -> AH covers buying from NPCs for auction resale.",
@@ -427,6 +427,60 @@ function A.SuiteTableFooter(f)
     if f.tab=="Selling" then footer=f.sellAdvancedOpen and 495 or 614 end
     return (footer or 436)+extra
 end
+local function sellerToggle(f,row,visible,expanded)
+    local toggle=row.sellerToggle
+    if not visible then
+        if toggle then toggle:Hide() end
+        return
+    end
+    if not toggle then
+        toggle=A.CreateActionButton(row)
+        row.sellerToggle=toggle
+        toggle:SetSize(20,20);toggle:SetPoint("RIGHT",row,"RIGHT",-5,0)
+        toggle.down=A.CreateChevron(toggle,-1);toggle.down:SetPoint("CENTER")
+        toggle.up=A.CreateChevron(toggle,1);toggle.up:SetPoint("CENTER")
+        toggle:SetScript("OnClick",function()
+            GameTooltip:Hide()
+            A.ToggleShoppingSellers(f,row.data)
+        end)
+        A.HelpTip(toggle,function()return toggle.up:IsShown() and "Hide sellers" or "Show sellers" end,
+            "See quantities at this price. Click the price row to buy.")
+    end
+    toggle.up:SetShown(expanded);toggle.down:SetShown(not expanded)
+    toggle:Show()
+end
+
+local function sellerTooltip(row,detail)
+    GameTooltip:SetOwner(row,"ANCHOR_RIGHT");GameTooltip:ClearLines()
+    GameTooltip:AddLine(detail.name,.56,.87,.83,true)
+    GameTooltip:AddLine(detail.quantity.." at "..A.UnitAskText(detail.price).." each",1,1,1,true)
+    if detail.shared then
+        GameTooltip:AddLine("WoW reports a combined quantity for these sellers. Individual amounts are unavailable.",1,.83,.52,true)
+    elseif detail.name=="Seller unavailable" then
+        GameTooltip:AddLine("WoW did not provide the seller name for these units.",1,.83,.52,true)
+    end
+    if #detail.parts>1 then
+        local n=math.min(20,#detail.parts)
+        GameTooltip:AddLine("Reported quantities  "..table.concat(detail.parts," + ",1,n)
+            ..(n<#detail.parts and ("  (+"..(#detail.parts-n).." more)") or ""),.82,.85,.88,true)
+    end
+    GameTooltip:Show()
+end
+
+local function showSeller(row,detail,columns)
+    A.SelectReadableRow(row,false)
+    local cells=row.cells
+    local color=detail.name=="You" and "|cffffd67c" or "|cff8cdad1"
+    A.UpdateText(cells[1],color..detail.name.."|r")
+    A.UpdateText(cells[2],detail.quantity)
+    A.UpdateText(cells[3],A.UnitAskText(detail.price))
+    A.UpdateText(cells[4],A.MoneyText(detail.quantity*detail.price))
+    A.UpdateText(cells[5],detail.shared and "Shared" or detail.name=="Seller unavailable" and "Unknown"
+        or #detail.parts>1 and (#detail.parts.." listings") or "Seller")
+    A.FitItemName(cells[1],cells[2],columns[1][2]-26)
+    row:Show()
+end
+
 function A.SuiteTableInset(f)
     if f.tab=="RecentTrades" then return -92 end
     return f.tab=="SaleHistory" and 124 or 0
@@ -539,19 +593,6 @@ function A.BuildSuite()
         A.ToggleActionMenu(f,f.moreTabs,items,"ForeverAuctionMoreMenu")
     end,76)
     f.moreTabs:Show()
-    f.house=button(f,"AH",tabX+79,-14,52,function()
-        A.ToggleActionMenu(f,f.house,{
-            {text="Faction AH",selected=not M.neutralScope,action=function() A.SelectAuctionHouse(false) end},
-            {text="Neutral AH",selected=M.neutralScope~=nil,action=function() A.SelectAuctionHouse(true) end},
-        },"SWMGAuctionHouse")
-    end)
-    A.MarkDropdown(f.house)
-    A.HelpTip(f.house,function() return M.neutralScope and "NH - Neutral auction house" or "AH - Faction auction house" end,
-        function()
-            local help=A.ahOpen and "Check the house before scanning. Override detection for this visit only. Trades always use the auctioneer you opened."
-                or "Choose which saved market to browse. The next auctioneer visit detects the house again."
-            return help.."\n\nSelling shows AH and NH quantities. ~ means last seen. Item tooltips always use faction prices."
-        end)
     for name in pairs(A.WorkflowParents) do
         f.panels[name] = CreateFrame("Frame", nil, f)
         if name~="Crafting" and A.IsSuiteTablePage(name) then f.panels[name].faTableOwner=f end
@@ -610,7 +651,7 @@ function A.BuildSuite()
     f.progress:SetFrameLevel((type(updateLevel)=="number" and updateLevel or 0)+20)
     f.tablePanel = CreateFrame("Frame", nil, f); f.tablePanel:SetAllPoints(f)
     f.columns = {{0, 206}, {212, 52}, {270, 105}, {386, 112}, {514, 96}, {616, 1}}
-    f.offerColumns={{0,146},{152,112},f.columns[3],f.columns[4],f.columns[5],f.columns[6]}
+    f.offerColumns={{0,146},{152,112},f.columns[3],f.columns[4],{504,82},f.columns[6]}
     f.offlineColumns={{0,165},{170,43},{219,79},{304,96},{406,95},{507,103}}
     f.gearColumns={{0,212},{218,36},{260,115},{385,117},{510,100},f.columns[6]}
     f.historyColumns={{0,186},{192,44},{243,93},{343,168},{518,92},f.columns[6]}
@@ -663,6 +704,7 @@ function A.BuildSuite()
             selectRow(self.data,true)
         end)
         r:SetScript("OnEnter", function(self)
+            if self.sellerDetail then sellerTooltip(self,self.sellerDetail);return end
             local row=self.data
             if not row then return end
             local sale=row.entry and row.entry.kind=="Sale"
@@ -717,12 +759,12 @@ function A.BuildSuite()
     f:EnsureRows(PAGE)
     f.empty = label(f.tablePanel, "", 35, -248, 590, 170)
     f.previousPage = button(f.tablePanel, "<", 20, -548, 36, function() f.offset = math.max(0, (f.offset or 0) - A.SuitePageSize(f)); A.RefreshSuite() end)
-    f.nextPage = button(f.tablePanel, ">", 62, -548, 36, function() f.offset = math.min(math.max(0, #f.data - A.SuitePageSize(f)), (f.offset or 0) + A.SuitePageSize(f)); A.RefreshSuite() end)
+    f.nextPage = button(f.tablePanel, ">", 62, -548, 36, function() f.offset = math.min(math.max(0, (f.displayCount or #f.data) - A.SuitePageSize(f)), (f.offset or 0) + A.SuitePageSize(f)); A.RefreshSuite() end)
     f.count = A.TextRole(label(f.tablePanel, "", 115, -555, 510),"muted")
     f.detail = A.TextRole(label(f.tablePanel, "Select a row for details.", 24, -587, 610, 54),"muted")
     f.tablePanel:EnableMouseWheel(true)
     f.tablePanel:SetScript("OnMouseWheel", function(_, delta)
-        f.offset = math.max(0, math.min(math.max(0, #f.data - A.SuitePageSize(f)), (f.offset or 0) - delta * 3)); A.RefreshSuite()
+        f.offset = math.max(0, math.min(math.max(0, (f.displayCount or #f.data) - A.SuitePageSize(f)), (f.offset or 0) - delta * 3)); A.RefreshSuite()
     end)
 
     end)
@@ -917,11 +959,29 @@ function A.BuildSuite()
     end)
     A.RegisterSuiteBuilder(f,"My Auctions",function()
     local p = f.panels["My Auctions"]
-    f.auctionTotals=label(p,"",23,-101,970,22)
+    local left,y,height,gap=23,-101,22,8
+    local etaX,houseWidth=1001,60
+    local houseX=etaX-gap-houseWidth
+    f.auctionTotals=label(p,"",left,y,houseX-gap-left,height)
     A.SingleLineItemCell(f.auctionTotals)
-    f.auctionETA=button(p,"ETA",1001,-101,54)
-    f.auctionETA:SetHeight(22)
+    f.auctionETA=button(p,"ETA",etaX,y,54)
+    f.auctionETA:SetHeight(height)
     A.AttachAuctionETA(f.auctionETA)
+    f.house=button(p,"AH",houseX,y,houseWidth,function()
+        A.ToggleActionMenu(p,f.house,{
+            {text="Faction AH",selected=not M.neutralScope,action=function() A.SelectAuctionHouse(false) end},
+            {text="Neutral AH",selected=M.neutralScope~=nil,action=function() A.SelectAuctionHouse(true) end},
+        },"SWMGAuctionHouse")
+    end)
+    f.house:SetHeight(height)
+    f.house.faMenuAlignRight=true
+    A.MarkDropdown(f.house)
+    A.HelpTip(f.house,function() return M.neutralScope and "NH - Neutral auction house" or "AH - Faction auction house" end,
+        function()
+            local help=A.ahOpen and "Check the house before scanning. Override detection for this visit only. Trades always use the auctioneer you opened."
+                or "Choose which saved market to browse. The next auctioneer visit detects the house again."
+            return help.."\n\nOn Selling, gold coins show faction listings and silver coins show neutral listings. ~ marks a saved count. Item tooltips always use faction prices."
+        end)
     button(p, "Check undercuts", 20, -127, 155, function() f.selected, f.offset = nil, 0; M:LoadOwned(true) end)
     f.cancelType=button(p,"",185,-127,175,function()
         A.ChoiceMenu(p,f.cancelType,cancelChoices,currentCancelChoice().value,function(mode)
@@ -1019,8 +1079,6 @@ function A.RefreshSuite()
     if not f or not f.tab then return end
     local busy = M:Busy() or A.Scanner:Busy() or M.pending ~= nil or A.cancelUndercutBatch~=nil
     f.settingsButton:SetEnabled(not M.pending)
-    f.house:SetEnabled(not busy)
-    A.UpdateText(f.house,M.neutralScope and "|cffffc66bNH|r" or "|cff8bd6ffAH|r")
     f.settingsButton.icon:SetAlpha(M.pending and .35 or 1)
     f.updateMarket:Show();f.updateMarket:SetEnabled(not busy and A.ahOpen)
     A.UpdateListRefreshButton()
@@ -1164,6 +1222,8 @@ function A.RefreshSuite()
         empty = A.ahOpen and "No auctionable bag items found.\nCollected or returned items appear automatically when your bags update."
             or "Open the auction house to sell items.\nYour bag items will appear here; select one to set its price."
     elseif f.tab == "My Auctions" then
+        f.house:SetEnabled(not busy)
+        A.UpdateText(f.house,M.neutralScope and "|cffffc66bNH|r" or "|cff8bd6ffAH|r")
         A.RefreshAuctionTotals(f)
         data, headers = M.owned, {"Your auction", "Qty", "Your unit", "Rival / unit", "Result", "Items ahead"}
         empty = "Use Refresh list above to load your listings, or Check undercuts to compare competitors."
@@ -1199,9 +1259,12 @@ function A.RefreshSuite()
         f.selected = selected
     end
     local PAGE = A.LayoutSuiteTable(f)
-    f.offset = math.max(0, math.min(f.offset or 0, math.max(0, #f.data - PAGE)))
-    f.previousPage:SetShown(#f.data > PAGE); f.nextPage:SetShown(#f.data > PAGE)
-    f.previousPage:SetEnabled(f.offset > 0); f.nextPage:SetEnabled(f.offset + PAGE < #f.data)
+    local displayRows,showSellers,openTier=A.ShoppingDisplayRows(f)
+    local count=#displayRows
+    f.displayCount=count
+    f.offset = math.max(0, math.min(f.offset or 0, math.max(0, count - PAGE)))
+    f.previousPage:SetShown(count > PAGE); f.nextPage:SetShown(count > PAGE)
+    f.previousPage:SetEnabled(f.offset > 0); f.nextPage:SetEnabled(f.offset + PAGE < count)
     local sortFields, sortOrder = A.TableHeaderSort(f)
     local alignView=shoppingGear and "ShoppingGear" or f.tableColumns==f.offlineColumns and "ShoppingOffline" or f.tab
     for i, text in ipairs(headers) do
@@ -1222,9 +1285,15 @@ function A.RefreshSuite()
     end
     f.tableAlignTab=alignView
     for i, display in ipairs(f.rows) do
-        local r = i <= PAGE and f.data[f.offset + i] or nil; display.data = r
+        local r = i <= PAGE and displayRows[f.offset + i] or nil
+        display.sellerDetail=r and r.sellerDetail and r or nil
+        if display.sellerDetail then r=nil end
+        display.data=r
+        sellerToggle(f,display,showSellers and r,r==openTier)
         A.SetItemIcon(display.icon, r)
-        if r then
+        if display.sellerDetail then
+            showSeller(display,display.sellerDetail,f.tableColumns)
+        elseif r then
             if f.tab == "Materials" and f.selected and A.Key(f.selected.key) == A.Key(r.key) then f.selected = r end
             local name = f.tab == "Ledger" and A.LedgerLabel(r) or A.ItemLabel(r)
             if f.tab=="Selling" then name=A.SellingHouseLabel(r,name)
@@ -1247,7 +1316,7 @@ function A.RefreshSuite()
                 elseif M.view == "offers" then
                     extra=r.savedTier and "Saved level" or r.stacks and (#r.stacks.." auctions") or r.commodity and "Price level" or money(r.total)
                     if M.result and M.result.individualListings then extra=money(A.ShoppingLevelTotal(r)) end
-                    status=r.savedTier and (r.available==0 and "Own stock" or age(r.seen)) or r.stacks and "Choose a stack"
+                    status=r.savedTier and (r.available==0 and "Own stock" or age(r.seen)) or r.stacks and "Pick stack"
                         or (r.available==0 or r.own and not r.commodity) and "Own stock" or age(r.seen)
                 elseif shoppingCatalogue then
                     extra=A.UnitAskText(r.shoppingBuyout)
@@ -1347,7 +1416,8 @@ function A.RefreshSuite()
         else display:Hide() end
     end
     A.UpdateText(f.empty,#f.data == 0 and empty or "")
-    A.UpdateText(f.count,string.format("%d-%d of %d%s", #f.data > 0 and f.offset + 1 or 0, math.min(#f.data, f.offset + PAGE), #f.data,
+    A.UpdateText(f.count,string.format("%d-%d of %d%s%s", count > 0 and f.offset + 1 or 0, math.min(count, f.offset + PAGE), count,
+        openTier and " rows including sellers" or "",
         busy and "  |  Working..." or scanPending and "  |  Preparing..." or ""))
     local r = f.selected
     local detail = ""

@@ -103,6 +103,7 @@ function P:CaptureAuctions()
                 local due=r.timeLeftSeconds and now+r.timeLeftSeconds or 0
                 local bucket=pendingMail.buckets[due] or {gross=0,sales={}}
                 local amount=soldAmount(r)
+                A.ObserveSoldPortion(postedAuction(r.auctionID),key,r,amount,now)
                 if amount then bucket.gross=bucket.gross+amount else bucket.unknown=true end
                 bucket.sales[#bucket.sales+1]={key=M.CopyKey(r.itemKey),quantity=r.quantity,gross=amount}
                 pendingMail.buckets[due]=bucket
@@ -201,16 +202,18 @@ local function auctionSummary(field)
 end
 -- Use exact auction keys so different suffixes or gear levels don't inherit
 -- each other's listings. The other house is always a saved observation.
-local function stockTag(field,token,label)
+local factionCoin="|TInterface\\MoneyFrame\\UI-GoldIcon:14:14:0:0|t |cff"..A.CoinColors.g
+local neutralCoin="|TInterface\\MoneyFrame\\UI-SilverIcon:14:14:0:0|t |cff"..A.CoinColors.s
+local function stockTag(field,token,coin)
     local summary=auctionSummary(field)
     local n=summary and summary.exact[token]
     if not n or n<=0 then return "" end
     local live=field==A.AuctionStockKey() and A.ahOpen and M.liveAuctionInventory==A.db.inventory[M.scope]
-    return label..(live and "" or "~")..n.."|r "
+    return coin..(live and "" or "~")..n.."|r  "
 end
 function A.SellingHouseLabel(row,name)
     local token=A.Key(row.key)
-    return stockTag("auctions",token,"|cff8bd6ffAH ")..stockTag("neutralAuctions",token,"|cffffc66bNH ")..name
+    return stockTag("auctions",token,factionCoin)..stockTag("neutralAuctions",token,neutralCoin)..name
 end
 function A.CraftAuctionCount(row)
     local key=row and row.recipe and row.recipe.key or row and row.key

@@ -98,12 +98,45 @@ test('recipe Auto limits exclude expensive tiers and balance every material to c
     for _,e in ipairs(p.entries)do check(not e.safeResult)end
 end)
 
-test('recipe Auto locks the lower saved price and never follows an increased market automatically',function()
-    local r=reset();M:Remember(T.key(201),'Herb',150,100)
-    local p=checked(r);check(not p.ready);eq(p.entries[1].unitMaximum,170);noPurchase()
-    eq(A.CraftMaterialLimitText(r,201),'1s 70c')
-    M:Remember(T.key(201),'Herb',1000,100);p=checked(r);eq(p.entries[1].unitMaximum,170);check(not p.ready)
-    A.SetCraftMaterialLimit(r,201,'Auto');p=checked(r);eq(p.entries[1].unitMaximum,220);eq(p.crafts,20)
+test('Check prices recalculates Auto for Black Lotus after a price drop and a batch size change',function()
+    local r=reset()
+    F.listings(201,{{unitPrice=200097,quantity=100}},true,true)
+    local ui=A.suite.craftMaterials
+    A.suite.craftCount:SetText('36');ui.check.scripts.OnClick();settle()
+    eq(ui.rows[1].limit:GetText(),'20g 1s 17c')
+    F.listings(201,{{unitPrice=125099,quantity=49},{unitPrice=125599,quantity=60}},true,true)
+    for _,n in ipairs({20,15})do
+        A.suite.craftCount:SetText(tostring(n));ui.check.scripts.OnClick();settle()
+        local e=A.craftMaterialOrder.entries[1]
+        eq(e.unitMaximum,125119);eq(e.cost,125099*n)
+        eq(ui.rows[1].limit:GetText(),'12g 51s 19c')
+    end
+    eq(calls('startPurchase'),0);noPurchase()
+end)
+
+test('manual limits stay fixed even when typed to match Auto and clear back to live pricing',function()
+    local r=reset();checked(r,10)
+    local box=A.suite.craftMaterials.rows[1].limit
+    eq(box:GetText(),'2s 20c');box.scripts.OnTextChanged(box,true)
+    F.listings(201,{{unitPrice=300,quantity=100}},true,true)
+    F.listings(202,{{unitPrice=44,quantity=100}},true,true)
+    local p=checked(r,15)
+    eq(p.entries[1].unitMaximum,220);eq(p.entries[2].unitMaximum,64);check(not p.ready)
+    box:SetText('');box.scripts.OnTextChanged(box,true)
+    eq(A.CraftMaterialLimitText(r,201),'Auto')
+    p=checked(r,15);eq(p.entries[1].unitMaximum,320);eq(p.entries[1].cost,4500)
+    A.SetCraftMaterialLimit(r,201,'1s');A.SetCraftMaterialLimit(r,201,'Auto')
+    p=checked(r,15);eq(p.entries[1].unitMaximum,320);noPurchase()
+end)
+
+test('Auto ignores own stock and clears stale prices when no units are buyable',function()
+    local r=reset();checked(r,5)
+    local owned={unitPrice=10,quantity=50,containsOwnerItem=true,numOwnerItems=50}
+    F.listings(201,{owned,{unitPrice=175,quantity=5}},true,true)
+    local p=checked(r,5);eq(p.entries[1].unitMaximum,195);eq(p.entries[1].cost,875)
+    F.listings(201,{owned},true,true)
+    p=checked(r,5);eq(p.entries[1].unitMaximum,nil);eq(A.CraftMaterialLimitText(r,201),'Auto')
+    check(not p.ready);eq(calls('startPurchase'),0);noPurchase()
 end)
 
 test('recipe Auto chooses a cheaper live ask than its saved estimate',function()
@@ -255,18 +288,20 @@ local function readyToBuy()
     eq(ui.buy:GetText(),'Buy now');check(ui.buy.enabled);check(not ui.remainder:IsShown())
 end
 
-test('default recipe tolerance accepts exactly twenty copper above the projected lowest price',function()
+test('default recipe tolerance accepts exactly twenty copper above the live lowest price',function()
     local r=reset();M:Remember(T.key(201),'Herb',100,100)
     F.listings(201,{{unitPrice=100,quantity=5},{unitPrice=120,quantity=5},{unitPrice=121,quantity=90}},true,true)
     local p=checked(r);eq(p.entries[1].unitMaximum,120);eq(p.crafts,10);eq(p.entries[1].cost,1100)
     eq(p.entries[2].need,10);eq(calls('startPurchase'),0);noPurchase()
 end)
 
-test('default recipe tolerance stays anchored when the live lowest price moves above the projection',function()
+test('Auto follows a higher live ask only when Check prices runs again',function()
     local r=reset();M:Remember(T.key(201),'Herb',100,100)
     F.listings(201,{{unitPrice=121,quantity=100}},true,true)
-    local p=checked(r);eq(p.entries[1].unitMaximum,120);check(not p.ready);noPurchase()
-    p=checked(r);eq(p.entries[1].unitMaximum,120);check(not p.ready);noPurchase()
+    local p=checked(r);eq(p.entries[1].unitMaximum,141);eq(p.entries[1].cost,12100)
+    F.listings(201,{{unitPrice=180,quantity=100}},true,true)
+    A.RefreshSuite();eq(p.entries[1].unitMaximum,141);eq(A.CraftMaterialLimitText(r,201),'1s 41c')
+    p=checked(r);eq(p.entries[1].unitMaximum,200);eq(p.entries[1].cost,18000);noPurchase()
 end)
 
 test('explicit recipe ceilings do not receive an extra automatic twenty copper allowance',function()
@@ -274,10 +309,11 @@ test('explicit recipe ceilings do not receive an extra automatic twenty copper a
     F.listings(201,{{unitPrice=201,quantity=100}},true,true)
     local p=checked(r);eq(p.entries[1].unitMaximum,200);check(not p.ready);noPurchase()
 end)
-test('fractional projected unit prices cannot round the automatic tolerance above twenty copper',function()
-    local r=reset();M:Remember(T.key(201),'Herb',100.5,100)
-    F.listings(201,{{unitPrice=120,quantity=20},{unitPrice=121,quantity=80}},true,true)
-    local p=checked(r);eq(p.entries[1].unitMaximum,120);eq(p.crafts,20);noPurchase()
+test('fractional stack prices never round the automatic tolerance above twenty copper',function()
+    local r=reset();r.reagents={{id=201,quantity=1}};T.setupItem(201,1,4,1)
+    F.listings(201,{{auctionID=25,buyoutAmount=201,quantity=2,itemLink='item:201'},
+        {auctionID=26,buyoutAmount=121,quantity=1,itemLink='item:201'}},false,true)
+    local p=checked(r,3);eq(p.entries[1].unitMaximum,120);eq(p.crafts,2);noPurchase()
 end)
 
 test('remainder review quotes unbought materials without raising limits reserving more or buying',function()
@@ -293,8 +329,17 @@ test('remainder review quotes unbought materials without raising limits reservin
     check(text:find('Buy now',1,true))
 end)
 
-test('leaving a reviewed recipe alone keeps its original limits and purchased quantity',function()
+test('checking the remaining batch refreshes only Auto and preserves confirmed purchases',function()
     local r=reset();local old=finishLimitedBatch(r);local starts=calls('startPurchase')
+    local p=checked(r)
+    eq(p.spent,old.spent);eq(p.entries[1].purchased,20);eq(p.entries[1].need,80)
+    eq(p.entries[1].unitMaximum,320);eq(A.CraftMaterialTotals(p),28000)
+    eq(calls('startPurchase'),starts)
+end)
+
+test('leaving a reviewed recipe alone keeps its manual limits and purchased quantity',function()
+    local r=reset();A.SetCraftMaterialLimit(r,201,'2s 20c')
+    local old=finishLimitedBatch(r);local starts=calls('startPurchase')
     review();readyToBuy();T.advance(31);A.RefreshSuite()
     eq(calls('startPurchase'),starts);check(not A.suite.craftMaterials.buy.enabled)
     local p=checked(r);eq(A.CraftMaterialTotals(p),0);eq(p.spent,old.spent);eq(p.entries[1].purchased,20)
@@ -457,6 +502,116 @@ test('programmatic repaint after a price check does not revoke its live totals',
     for _,row in ipairs(A.suite.craftMaterials.rows)do if row.data then row.limit.scripts.OnTextChanged(row.limit,false)end end
     A.RefreshSuite();eq(A.suite.craftMaterials.plan,p);check(p.ready and p.prepared)
     check(A.suite.craftMaterials.buy.enabled);eq(calls('search'),searches);noPurchase()
+end)
+
+local function withLimitTip(index,fn)
+    local original,tip=GameTooltip,T.widget()
+    tip.SetOwner=function(self,owner)self.owner=owner end
+    tip.IsOwned=function(self,owner)return self.owner==owner end
+    tip.ClearLines=function(self)self.lines={}end
+    tip.AddLine=function(self,left)self.lines[#self.lines+1]=T.plain(left)end
+    tip.AddDoubleLine=function(self,left,right)self:AddLine(left.." | "..right)end
+    local box=A.suite.craftMaterials.rows[index].limit
+    GameTooltip=tip;box.scripts.OnEnter(box)
+    local function text()return table.concat(tip.lines,"\n")end
+    check(tip:IsShown());fn(box,text)
+    box.scripts.OnLeave(box);GameTooltip=original
+    check(not tip:IsShown());check(not box.wheelEnabled)
+end
+
+test('Max/unit shows only planned units, combines equal prices and includes a partial final tier',function()
+    local r=reset()
+    F.listings(201,{{unitPrice=100,quantity=3,numOwnerItems=1,containsOwnerItem=true},
+        {unitPrice=100,quantity=3},{unitPrice=120,quantity=30},{unitPrice=121,quantity=90}},true,true)
+    local plan=checked(r,12);local searches=calls('search')
+    eq(plan.entries[1].cost,1340)
+    withLimitTip(1,function(_,text)
+        check(text():find('Automatic max/unit | 1s 20c',1,true),text())
+        check(text():find('5 x 1s 00c | 5s 00c',1,true))
+        check(text():find('7 x 1s 20c | 8s 40c',1,true))
+        check(not text():find('1s 21c',1,true))
+        check(text():find('Total for 12 | '..A.PlainMoney(plan.entries[1].cost),1,true))
+        check(text():match('Average per item | ~1s 12c$'),text())
+    end)
+    eq(calls('search'),searches);eq(calls('startPurchase'),0);noPurchase()
+end)
+
+test('Max/unit ends with the weighted unit average across the entire order',function()
+    local r=reset()
+    A.SetCraftMaterialLimit(r,201,'13g')
+    F.listings(201,{{unitPrice=125000,quantity=10},{unitPrice=126000,quantity=5},
+        {unitPrice=128000,quantity=30},{unitPrice=135000,quantity=50}},true,true)
+    local p=checked(r,20)
+    eq(p.entries[1].cost,2520000)
+    withLimitTip(1,function(_,text)
+        check(text():match('Total for 20 | 252g 00s 00c\nAverage per item | 12g 60s 00c$'),text())
+    end)
+    noPurchase()
+end)
+
+test('Max/unit reflects a balanced partial batch and invalidates on manual edits',function()
+    local r=reset();local plan=checked(r)
+    eq(plan.crafts,20)
+    withLimitTip(2,function(box,text)
+        check(text():find('20 x '..A.PlainMoney(50)..' | '..A.PlainMoney(1000),1,true),text())
+        check(text():find('20 of 100 crafts',1,true))
+        box:SetText('1g');box.scripts.OnTextChanged(box,true)
+        check(text():find('Manual max/unit',1,true));check(text():find('Check prices',1,true))
+        check(not text():find('Average per item',1,true))
+        check(not text():find('Total for',1,true))
+    end)
+    noPurchase()
+end)
+
+test('Max/unit shows reviewed stock only for unbought units and removes purchased rows',function()
+    local r=reset();finishLimitedBatch(r);local p=review()
+    withLimitTip(1,function(_,text)
+        check(text():find('Reviewed max/unit | 3s 00c',1,true))
+        check(text():find('80 x 3s 00c | 2g 40s 00c',1,true))
+        check(text():match('Average per item | 3s 00c$'))
+        check(not text():find('Total for 100',1,true))
+    end)
+    buy();T.event('COMMODITY_PRICE_UPDATED',300,24000);T.event('COMMODITY_PURCHASE_SUCCEEDED');settle()
+    eq(p.entries[1].need,0)
+    withLimitTip(1,function(_,text)
+        check(text():find('No more needed',1,true));check(not text():find('Total for',1,true))
+        check(not text():find('Average per item',1,true))
+    end)
+end)
+
+test('Max/unit scrolls all planned levels without scrolling the panel or triggering a new search',function()
+    local r=reset();local rows={}
+    for i=1,17 do rows[i]={unitPrice=100+i,quantity=1} end
+    F.listings(201,rows,true,true)
+    local p=checked(r,17);local searches=calls('search')
+    local ui=A.suite.craftMaterials;local offset=ui.offset
+    withLimitTip(1,function(box,text)
+        check(box.wheelEnabled);check(text():find('1 / 3',1,true))
+        check(text():match('Average per item | 1s 09c$'))
+        box.scripts.OnMouseWheel(box,-1);check(text():find('2 / 3',1,true))
+        box.scripts.OnMouseWheel(box,-1);check(text():find('1 x 1s 17c',1,true))
+        check(text():find('Total for 17 | '..A.PlainMoney(p.entries[1].cost),1,true))
+        check(text():match('Average per item | 1s 09c$'))
+        box.scripts.OnMouseWheel(box,1);check(text():find('2 / 3',1,true))
+    end)
+    eq(ui.offset,offset);eq(calls('search'),searches);eq(calls('startPurchase'),0);noPurchase()
+end)
+
+test('Max/unit includes indivisible stack extras with exact subtotals and grouped individual auctions',function()
+    local r=reset();r.reagents={{id=201,quantity=1}};T.setupItem(201,1,4,1)
+    F.listings(201,{{auctionID=21,buyoutAmount=401,quantity=2,itemLink='item:201'},
+        {auctionID=22,buyoutAmount=630,quantity=3,itemLink='item:201'}},false,true)
+    local p=checked(r,4)
+    withLimitTip(1,function(_,text)
+        check(text():find('2 x ~2s 01c | 4s 01c',1,true),text())
+        check(text():find('Total for 5 | 10s 31c',1,true));check(text():find('1 extra',1,true))
+        check(text():match('Average per item | ~2s 06c$'))
+    end)
+    local q=A.CraftMaterialQuote({commodity=false,rows={
+        {auctionID=30,price=100,total=100,quantity=1,available=1,listedQuantity=6},
+        {auctionID=31,price=110,total=110,quantity=1,available=1,listedQuantity=5}}},9,120)
+    eq(#q.tiers,2);eq(q.tiers[1].quantity,6);eq(q.tiers[2].quantity,3)
+    eq(q.tiers[1].cost+q.tiers[2].cost,q.cost);eq(q.cost,930);noPurchase()
 end)
 
 AH.StartCommoditiesPurchase,AH.PlaceBid=start,bid

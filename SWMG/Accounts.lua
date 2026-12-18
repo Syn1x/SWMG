@@ -143,10 +143,11 @@ function A.AccumulateSaleProfitWeek(week,e)
     b.sales,b.units,b.proceeds=b.sales+1,b.units+(e.quantity or 0),b.proceeds+(e.proceeds or 0)
     week.sales=week.sales+1
     local profit,complete=A.RealizedResult(e)
-    if complete and profit~=nil then
+    if profit~=nil then
         b.profit,b.valued=b.profit+profit,b.valued+1
         week.profit,week.valued=week.profit+profit,week.valued+1
-    else b.unknown=b.unknown+1;week.unknown=week.unknown+1 end
+    end
+    if not complete then b.unknown=b.unknown+1;week.unknown=week.unknown+1 end
 end
 local function chartPeriod(days, stamp)
     if days == 1 then return math.floor(stamp / 3600) end

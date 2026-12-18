@@ -104,7 +104,7 @@ local function itemName(item)
     return name:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):match("^%s*(.-)%s*$")
 end
 local function captureSaleQuantities(force)
-    if not A.db or not A.Option("saleAlerts") then A.saleQuantityState=nil;return end
+    if not A.db then A.saleQuantityState=nil;return end
     local api,now=C_AuctionHouse,GetTime()
     if not api or type(api.GetNumOwnedAuctions)~="function" or type(api.GetOwnedAuctionInfo)~="function"
         or type(api.HasFullOwnedAuctionResults)~="function" or not api.HasFullOwnedAuctionResults() then return end
@@ -173,9 +173,12 @@ local function saleQuantity(receipt)
     if match then match.remaining=match.remaining-1;return quantity,match.itemID end
 end
 local function deliverSale(receipt)
-    if receipt.printed or receipt.db~=A.db or receipt.scope~=A.Market.scope or not A.Option("saleAlerts") then return end
+    if receipt.printed or receipt.db~=A.db or receipt.scope~=A.Market.scope then return end
     receipt.printed=true
     local quantity,itemID=saleQuantity(receipt)
+    receipt.quantity,receipt.itemID=quantity,receipt.itemID or itemID
+    A.RememberSaleTime(receipt)
+    if not receipt.chat or not A.Option("saleAlerts") then return end
     local ok,item=pcall(saleItemText,receipt.item,receipt.itemID or itemID)
     printSaleMessage("|cff5fe3a1Sold:|r "..(ok and item or receipt.item)..quantityText(quantity),A.SaleChatWindow(),receipt.stamp)
     playSaleSound()
@@ -219,9 +222,9 @@ function A.AuctionSaleAlert(event, arg, item, auctionID)
         since=math.min(since,dirty.saleSince)
     end
     market.ownedDirty={db=A.db,scope=market.scope,saleSince=since}
-    if not A.Option("saleAlerts") then A.saleAlertReceipts,A.saleQuantityState=nil,nil;return end
-    local now, receipts = GetTime(), A.saleAlertReceipts or {}
-    A.saleAlertReceipts = receipts
+    local chat=A.Option("saleAlerts")
+    local now,receipts=GetTime(),A.saleNotices or {}
+    A.saleNotices,A.saleAlertReceipts=receipts,chat and receipts or nil
     for i = #receipts, 1, -1 do
         if now - receipts[i].at > 2 or now < receipts[i].at then table.remove(receipts, i) end
     end
@@ -233,12 +236,15 @@ function A.AuctionSaleAlert(event, arg, item, auctionID)
             and (not receipt.auctionID or not auctionID or receipt.auctionID==auctionID) then
             receipt.sources[event]=true;receipt.auctionID=receipt.auctionID or auctionID
             if A.ItemID(item) then receipt.item,receipt.itemID=item,A.ItemID(item) end
+            A.RememberSaleTime(receipt)
             return
         end
     end
     if #receipts >= 64 then table.remove(receipts, 1) end
     local receipt={name=name,item=item,itemID=A.ItemID(item),auctionID=auctionID,db=A.db,scope=A.Market.scope,
         sources={[event]=true},at=now,stamp=time()}
+    receipt.chat=chat
+    A.RememberSaleTime(receipt)
     receipts[#receipts + 1]=receipt
     -- Let companion notices supply the ID and native sold rows arrive first.
     -- One short timer per sale; no polling, AH requests or idle-frame work.
@@ -247,13 +253,17 @@ function A.AuctionSaleAlert(event, arg, item, auctionID)
     else deliverSale(receipt) end
 end
 
-function A.CostLots(key, quantity, consume)
+function A.CostLots(key, quantity, consume, through, held)
     local state, remaining, cost, known, complete = A.FeatureState(), quantity, 0, 0, true
     local changed=false
+    local now,token=time(),A.Key(key)
+    local cutoff=now-A.HISTORY_SECONDS
+    through=math.min(through or now,now)
     for _, entry in ipairs(state.ledger) do
-        if (entry.kind == "Purchase" or entry.kind == "DE output" or entry.kind == "Craft output" or entry.kind == "Transfer in") and entry.key and A.Key(entry.key) == A.Key(key)
-            and (entry.remaining or 0) > 0 and entry.at >= time() - A.HISTORY_SECONDS and entry.at <= time() then
+        if (entry.kind == "Purchase" or entry.kind == "DE output" or entry.kind == "Craft output" or entry.kind == "Transfer in")
+            and (entry.remaining or 0)>0 and entry.at>=cutoff and entry.at<=through and entry.key and A.Key(entry.key)==token then
             local take = math.min(remaining, entry.remaining)
+            if held then held[#held+1]={id=entry.id,unitCost=entry.unitCost,quantity=take} end
             if entry.unitCost ~= nil then cost, known = cost + take * entry.unitCost, known + take else complete = false end
             remaining = remaining - take
             if consume then entry.remaining = entry.remaining - take;changed=changed or take>0 end
@@ -261,7 +271,7 @@ function A.CostLots(key, quantity, consume)
         end
     end
     if changed then A.ledgerRevision=(A.ledgerRevision or 0)+1 end
-    return remaining == 0 and complete and cost or nil, cost, known
+    return remaining == 0 and complete and cost or nil, cost, known, quantity-remaining
 end
 function A.TakeRecordedCost(key, quantity) return A.CostLots(key, quantity, true) end
 function A.RecordDEConversion(item, outputs)
@@ -319,13 +329,22 @@ function A.RecordTrade(p, auctionID)
         state.posts[#state.posts + 1] = {auctionID = auctionID, ledgerID = entry.id, key = entry.key, name = row.name,
             link = row.link, remaining = p.quantity, price = p.price, deposit = p.deposit, at = time(), status = "Active",
             neutral=A.Market.neutralScope~=nil}
+        local post=state.posts[#state.posts]
+        local hours=({2,8,24})[p.duration]
+        if hours then post.endsAt=post.at+hours*3600 end
+        A.HoldPostedCosts(post)
         A.RecordPostedAuction(p,auctionID)
     elseif p.kind == "cancel" then
         local lost
         for _, post in ipairs(state.posts) do
             if post.auctionID == row.auctionID and post.status == "Active" then
                 lost = post.remaining == row.quantity and post.deposit or nil
-                post.status = "Cancelled"; break
+                local returned=math.min(post.remaining,row.quantity)
+                post.returned=returned
+                post.remaining=post.remaining-returned
+                A.ReturnPostedCosts(post,returned)
+                if post.remaining==0 then post.status="Cancelled" else post.deposit=0 end
+                break
             end
         end
         A.AddLedger({kind = "Cancellation", key = row.key, name = row.name, quantity = row.quantity,
@@ -334,14 +353,17 @@ function A.RecordTrade(p, auctionID)
     end
 end
 function A.RecordSale(invoice)
-    local state, candidates = A.FeatureState(), {}
+    local state,candidates,now=A.FeatureState(),{},time()
     for _, post in ipairs(state.posts) do
         if post.status == "Active" and post.name == invoice.name and post.remaining >= invoice.quantity
+            and (not invoice.key or A.Key(post.key)==A.Key(invoice.key))
+            and (not post.at or post.at>=now-32*86400)
             and math.abs(post.price * invoice.quantity - invoice.gross) <= 1 then candidates[#candidates + 1] = post end
     end
-    local matched = candidates[1]
+    local soldAt,chosen,clock=A.ResolveSaleTime(state,invoice,candidates)
+    local matched = chosen or candidates[1]
     for _, candidate in ipairs(candidates) do
-        if matched and A.Key(candidate.key) ~= A.Key(matched.key) then matched = nil; break end
+        if not chosen and matched and A.Key(candidate.key) ~= A.Key(matched.key) then matched = nil; break end
     end
     local cost, knownCost, knownQuantity
     if matched then
@@ -355,7 +377,7 @@ function A.RecordSale(invoice)
         -- variants. Exhausted lots still participate in ambiguity detection.
         local identity,link,ambiguous
         for _,entry in ipairs(state.ledger)do
-            if entry.name==invoice.name and entry.key and entry.at<=time() and entry.at>=time()-A.HISTORY_SECONDS
+            if entry.name==invoice.name and entry.key and entry.at<=soldAt and entry.at>=now-A.HISTORY_SECONDS
                 and (entry.kind=="Purchase" or entry.kind=="Craft output" or entry.kind=="DE output" or entry.kind=="Transfer in") then
                 if identity and A.Key(identity)~=A.Key(entry.key) then ambiguous=true;break end
                 identity,link=entry.key,entry.link
@@ -363,14 +385,22 @@ function A.RecordSale(invoice)
         end
         if not ambiguous then invoice.key,invoice.link=identity,link end
     end
-    if invoice.key then cost,knownCost,knownQuantity=A.TakeRecordedCost(invoice.key,invoice.quantity) end
+    if matched and matched.lots then
+        knownCost,knownQuantity=A.SettlePostedCosts(matched,invoice.quantity)
+        if knownQuantity==invoice.quantity then cost=knownCost end
+    elseif invoice.key then
+        cost,knownCost,knownQuantity=A.CostLots(invoice.key,invoice.quantity,true,soldAt)
+    end
     return A.AddLedger({kind = "Sale", key = invoice.key, name = invoice.name, link = invoice.link,
+        at=soldAt,recordedAt=now,saleClock=clock,
         buyer = invoice.buyer,
         quantity = invoice.quantity, cash = invoice.gross + invoice.deposit - invoice.fee,
         proceeds = invoice.gross - invoice.fee, fee = invoice.fee, refund = invoice.deposit,
         cost = cost, knownCost = knownCost, knownQuantity = knownQuantity,
         profit = cost and invoice.gross - invoice.fee - cost,
-        source = cost and "Settled invoice; recorded FIFO cost" or "Settled invoice; cost basis unknown"})
+        source=cost and "Settled invoice; recorded FIFO cost"
+            or (knownQuantity or 0)>0 and ("Settled invoice. Costs recorded for "..knownQuantity.." of "..invoice.quantity.." units.")
+            or "Settled invoice; cost basis unknown"})
 end
 function A.CanSetLedgerCost(entry)
     return entry and entry.kind=="Sale" and type(entry.proceeds)=="number"
@@ -404,23 +434,24 @@ local function readMailboxReceipt(index,activeSubjects)
     local sale=A.SaleMailSignature(kind,sender,subject,name,bid,deposit,fee,quantity)
     local expired=not kind and subjectMatches(subject,AUCTION_EXPIRED_MAIL_SUBJECT)
     local signature,link=sale
-    if expired and GetInboxItemLink then
+    local cancelled=not kind and subjectMatches(subject,AUCTION_REMOVED_MAIL_SUBJECT)
+    if (expired or cancelled) and GetInboxItemLink then
         link=GetInboxItemLink(index,1)
         if link then
             local info=C_Item and C_Item.GetItemInfo or GetItemInfo
             name=info and info(link)
             quantity=GetInboxItem and select(4,GetInboxItem(index,1))
             if name and A.TooltipQuantity(quantity) then
-                signature=table.concat({"Expired",sender,subject,name,tostring(bid or 0),tostring(deposit or 0),tostring(fee or 0),tostring(quantity)},"\031")
+                signature=table.concat({cancelled and "Cancelled" or "Expired",sender,subject,name,tostring(bid or 0),tostring(deposit or 0),tostring(fee or 0),tostring(quantity)},"\031")
             end
         end
     end
     if signature then
-        return {index=index,signature=signature,sale=sale,name=name,gross=bid,deposit=deposit,fee=fee,quantity=quantity,
+        return {index=index,signature=signature,sale=sale,cancelled=cancelled,name=name,gross=bid,deposit=deposit,fee=fee,quantity=quantity,
             buyer=sale and A.AuctionBuyerName(player,commerce) or nil,link=link,
             money=money,expires=time()+days*86400,sender=sender,subject=subject},true
     end
-    if kind=="seller" or expired or not kind and subjectMatches(subject,AUCTION_SOLD_MAIL_SUBJECT) then return nil,false end
+    if kind=="seller" or expired or cancelled or not kind and subjectMatches(subject,AUCTION_SOLD_MAIL_SUBJECT) then return nil,false end
     if activeSubjects[sender] and activeSubjects[sender][subject] then return nil,false end
     return nil,true
 end
@@ -447,17 +478,11 @@ local function recordMailboxReceipt(state,letter)
         entry=A.RecordSale(letter)
     else
         local key=A.KeyForLink(letter.link)
-        local matched
-        for _,post in ipairs(state.posts) do
-            if post.status=="Active" and A.Key(post.key)==A.Key(key) and post.remaining==letter.quantity then
-                if matched then matched=nil;break end
-                matched=post
-            end
+        local lost=A.ReleaseReturnedItem(state,key,letter.quantity,letter.cancelled)
+        if not letter.cancelled then
+            A.AddLedger({kind="Expiration",key=key,name=letter.name,quantity=letter.quantity,cash=0,
+                lostDeposit=lost,profit=lost and -lost,source=lost and "Returned auction; deposit lost" or "Returned auction; deposit unknown"})
         end
-        local lost=matched and matched.deposit
-        if matched then matched.status,matched.deposit="Expired",0 end
-        A.AddLedger({kind="Expiration",key=key,name=letter.name,quantity=letter.quantity,cash=0,
-            lostDeposit=lost,profit=lost and -lost,source=lost and "Returned auction; deposit lost" or "Returned auction; deposit unknown"})
     end
     local seen={signature=letter.signature,sender=letter.sender,subject=letter.subject,expires=letter.expires,
         active=true,at=time(),buyer=letter.buyer,ledgerID=entry and entry.id or nil}
@@ -552,6 +577,15 @@ end
 function A.RealizedResult(entry)
     if entry.kind ~= "Sale" and entry.kind ~= "Expiration" and entry.kind ~= "Cancellation" and entry.kind ~= "Service" then return end
     if entry.profit ~= nil then return entry.profit, true end
+    -- A settled stack has a uniform unit price. Allocate its actual net
+    -- proceeds (including the fee) only to units with a recorded cost.
+    -- Keep false so the remaining cost is still flagged as incomplete.
+    if entry.kind=="Sale" and type(entry.knownQuantity)=="number" and entry.knownQuantity>0
+        and type(entry.quantity)=="number" and entry.knownQuantity<=entry.quantity
+        and type(entry.proceeds)=="number" and type(entry.knownCost)=="number"
+        and (entry.proceeds+(entry.fee or 0))%entry.quantity==0 then
+        return entry.proceeds*(entry.knownQuantity/entry.quantity)-entry.knownCost,entry.knownQuantity==entry.quantity
+    end
     if entry.mageService then
         local profit=A.MageTrades.Profit(entry)
         if profit~=nil then return profit,true end
@@ -661,7 +695,7 @@ function A.AccumulateProfit(result, entry)
             if kind == "Sale" then
                 result.sales, result.units = result.sales + 1, result.units + (entry.quantity or 0)
                 result.saleNet, result.saleFees = result.saleNet + (entry.proceeds or 0), result.saleFees + (entry.fee or 0)
-                result.refunds, result.soldCost = result.refunds + (entry.refund or 0), result.soldCost + (entry.cost or 0)
+                result.refunds, result.soldCost = result.refunds + (entry.refund or 0), result.soldCost + (entry.cost or (profit~=nil and entry.knownCost) or 0)
             elseif kind == "Purchase" then
                 local spent = math.max(0, -(entry.cash or 0))
                 result.purchases = result.purchases + spent
@@ -701,7 +735,7 @@ function A.PruneFeatureHistory(cutoff)
         for _,field in ipairs({"depth","neutralDepth"}) do
             for key, depth in pairs(state[field] or {}) do if depth.at < cutoff then state[field][key] = nil end end
         end
-        for _, field in ipairs({"ledger", "mailSeen", "posts", "serviceLog", "gatherSessions", "walletHistory"}) do
+        for _, field in ipairs({"ledger", "mailSeen", "posts", "saleMoments", "serviceLog", "gatherSessions", "walletHistory"}) do
             local kept = {}
             for _, entry in ipairs(state[field] or {}) do if (entry.at or 0) >= cutoff then kept[#kept + 1] = entry end end
             state[field] = kept

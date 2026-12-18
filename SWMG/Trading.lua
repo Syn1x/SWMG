@@ -698,7 +698,8 @@ function M:CompleteTrade(p,event,cancelled,arg)
         if type(PlaySound)=="function" then pcall(PlaySound,891) end
     end
     A.TradeProgressConfirmed(p)
-    if A.RecordTrade and not p.removalVerified then A.RecordTrade(p, arg) end
+    if p.removalVerified and p.kind=="cancel" then A.MarkPostedRemoval(p.row)
+    elseif A.RecordTrade then A.RecordTrade(p,arg) end
     self.serial = self.serial + 1
     if A.HideReview then A.HideReview() end
     if p.cancelBatch then A.UndercutCancellationCompleted(p);return end

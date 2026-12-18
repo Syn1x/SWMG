@@ -276,6 +276,7 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
     if A.db then A.Mailbox:Event(event, arg2) end
     if A.db and event=="OWNED_AUCTIONS_UPDATED" then A.Market:CancelOwnedUpdate() end
     if A.db and A.Market.scope then A.Profession:Event(event, arg, arg2, arg3) end
+    if A.db and event=="UNIT_SPELLCAST_SUCCEEDED" and arg=="player" then A.ObserveUseSpell(arg2,arg3) end
     if A.db and A.LearningEvent then A.LearningEvent(event, arg, arg2, arg3) end
     if event=="QUEST_TURNED_IN" or event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="PLAYER_LEVEL_UP"then A.WritQuestChanged(event,arg)end
     if event == "ADDON_LOADED" and arg == addonName then
@@ -315,7 +316,7 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2, arg3)
         A.PersistSavedData()
     elseif event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then A.RelayoutWindows()
     elseif event == "BAG_UPDATE_DELAYED" then
-        A.CaptureInventory(false, true); if A.bankOpen then A.CaptureInventory(true, true) end
+        A.CaptureInventory(false, true, true); if A.bankOpen then A.CaptureInventory(true, true) end
         if A.ahOpen then A.Market.bagsDirty,A.Market.bagRefreshAt = true,nil end
     elseif event == "BANKFRAME_OPENED" then A.bankOpen = true; A.CaptureInventory(true, true)
     elseif event == "BANKFRAME_CLOSED" then A.bankOpen = false

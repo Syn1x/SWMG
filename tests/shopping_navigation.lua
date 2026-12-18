@@ -404,6 +404,7 @@ test('cached tiers are replaced by the finished live response and cannot be boug
     local f,id=view(true)
     A.RememberDepth({key=T.key(id),commodity=true,seen=time()-300,rows={{price=50,quantity=7,available=7}}})
     click(f);check(M.result.savedOnly);eq(f.data[1].quantity,7);check(not f.buy.enabled)
+    check(not f.rows[1].sellerToggle or not f.rows[1].sellerToggle:IsShown())
     settle(id,true);check(not M.result.savedOnly);eq(#f.data,2);eq(f.data[1].price,100);eq(f.data[2].quantity,10)
     eq(f.selected,nil);eq(calls('search'),1);eq(calls('startPurchase'),0)
 end)
@@ -427,4 +428,88 @@ test('expired price levels and other variants never stand in for the selected it
     check(M:BackToShopping());A.RememberDepth({key=key,seen=time(),rows={}})
     click(f);eq(#f.data,0);eq(M.result.seen,time());check(f.empty:GetText():find('No buyouts in the last listing check',1,true))
     check(M:BackToShopping());eq(#T.calls(),0);A.ahOpen=true
+end)
+
+local function expand(f,index)
+    local toggle=f.rows[index].sellerToggle
+    check(toggle and toggle:IsShown(),'seller toggle missing')
+    toggle.scripts.OnClick(toggle)
+end
+
+test('seller drilldown groups one price, isolates own units and leaves a commodity buy unchanged',function()
+    local f,id=view(true)
+    T.scan.listings(id,{
+        {unitPrice=135,quantity=20,owners={'Aly'}},
+        {unitPrice=100,quantity=3,owners={'Aly'},auctionID=202},
+        {unitPrice=100,quantity=3,owners={'Aly'},auctionID=202},
+        {unitPrice=100,quantity=7,owners={'Aly'}},
+        {unitPrice=100,quantity=6,owners={'player','Ben'},numOwnerItems=2,totalNumberOfOwners=2,containsOwnerItem=true}
+    },true,true)
+    click(f);settle(id,true)
+    local tier=f.data[1]
+    eq(#M.rows,4);eq(tier.quantity,16);eq(tier.available,14)
+    click(f);f.buyQty:SetText('5')
+    expand(f,1)
+    eq(#f.data,2);eq(f.displayCount,5);check(f.rows[1].sellerToggle.up:IsShown())
+    eq(f.rows[2].data,nil);eq(T.plain(f.rows[2].cells[1]:GetText()),'Aly')
+    eq(f.rows[2].cells[2]:GetText(),'10');eq(f.rows[2].cells[5]:GetText(),'2 listings')
+    eq(T.plain(f.rows[2].cells[4]:GetText()),A.PlainMoney(1000))
+    local saved,tip,lines=GameTooltip,T.widget(),{}
+    tip.AddLine=function(_,text)lines[#lines+1]=text end
+    GameTooltip=tip
+    f.rows[2].scripts.OnEnter(f.rows[2]);f.rows[2].scripts.OnLeave(f.rows[2]);GameTooltip=saved
+    eq(lines[1],'Aly');check(lines[3]:find('3 + 7',1,true) or lines[3]:find('7 + 3',1,true))
+    eq(f.rows[3].sellerDetail.name,'Ben');eq(f.rows[3].sellerDetail.quantity,4)
+    eq(f.rows[4].sellerDetail.name,'You');eq(f.rows[4].sellerDetail.quantity,2)
+    eq(f.rows[5].data.price,135)
+    click(f,2);eq(f.selected,tier);eq(f.maximum:GetCopper(),100);eq(f.buyQty:GetText(),'5')
+    expand(f,5);eq(f.displayCount,3);eq(f.rows[3].sellerDetail.quantity,20)
+    expand(f,2);eq(f.displayCount,2);eq(f.rows[3].sellerDetail,nil)
+    eq(f.selected,tier);eq(calls('search'),1);eq(calls('startPurchase'),0)
+    expand(f,1);f.buy.scripts.OnClick()
+    eq(calls('startPurchase'),1);eq(M.pending.quantity,5);eq(M.pending.limit,100)
+end)
+
+test('shared seller totals never invent a split, and refreshing discards the old names',function()
+    local f,id=view(true)
+    T.scan.listings(id,{{unitPrice=100,quantity=40,owners={'Cal','Ben'},totalNumberOfOwners=3},
+        {unitPrice=100,quantity=6},{unitPrice=100,quantity=2,owners={'Deb','Eve'},totalNumberOfOwners=2}},true,true)
+    click(f);settle(id,true);expand(f,1)
+    eq(f.selected,nil);check(not f.buy.enabled)
+    eq(f.rows[2].sellerDetail.name,'Ben, Cal +1 more');eq(f.rows[2].sellerDetail.quantity,40)
+    eq(f.rows[2].cells[5]:GetText(),'Shared');eq(f.rows[3].sellerDetail.name,'Seller unavailable')
+    eq(f.rows[4].sellerDetail.name,'Deb');eq(f.rows[5].sellerDetail.name,'Eve')
+    local fresh=M:ReadListingBook(T.key(id),true,'Test item',1,nil,{{unitPrice=100,quantity=7,owners={'New'}}})
+    check(A.ReplaceShoppingListings(M.result,fresh,true));A.RefreshSuite()
+    eq(f.displayCount,1);eq(f.rows[2].sellerDetail,nil)
+    expand(f,1);eq(f.rows[2].sellerDetail.name,'New')
+    check(M:BackToShopping());check(not f.rows[1].sellerToggle:IsShown());eq(f.rows[2].sellerDetail,nil)
+end)
+
+test('long seller groups scroll and sort with the price, not with unrelated lots',function()
+    local f,id=view(true)
+    local records={{unitPrice=500,quantity=1,owners={'Other'}}}
+    for i=1,40 do records[#records+1]={unitPrice=100,quantity=i,owners={'Seller'..i}} end
+    T.scan.listings(id,records,true,true);click(f);settle(id,true);expand(f,1)
+    eq(f.displayCount,42);eq(f.rows[2].sellerDetail.quantity,40)
+    f.tablePanel.scripts.OnMouseWheel(f.tablePanel,-100)
+    eq(f.offset,42-A.SuitePageSize(f));eq(f.rows[A.SuitePageSize(f)].data.price,500)
+    f.tablePanel.scripts.OnMouseWheel(f.tablePanel,100)
+    f.headerButtons[3].scripts.OnClick()
+    eq(f.rows[1].data.price,500);eq(f.rows[2].data.price,100);eq(f.rows[3].sellerDetail.quantity,40)
+    expand(f,2);eq(f.displayCount,2);check(not f.nextPage:IsShown())
+end)
+
+test('seller rows use listed units for pooled items and preserve exact-stack selection',function()
+    local f,id=view(false,0)
+    T.scan.listings(id,{scrollOffer(45,100,6),scrollOffer(46,100,7)},false,true)
+    click(f);settle(id,false);expand(f,1)
+    eq(f.rows[2].sellerDetail.quantity,13);eq(f.rows[2].sellerDetail.name,'seller')
+    f,id=view(false)
+    local lot=T.itemOffer(781,600,3);lot.owners={'Ben'}
+    T.scan.listings(id,{lot,T.itemOffer(782,200,1)},false,true)
+    click(f);settle(id,false);expand(f,1);eq(f.rows[2].sellerDetail.quantity,3)
+    click(f);eq(M.result.stackPrice,200);eq(f.displayCount,2);check(not f.rows[1].sellerToggle:IsShown())
+    click(f,2);check(f.selected.auctionID==781 or f.selected.auctionID==782)
+    check(M:BackToShopping());eq(f.rows[2].sellerDetail.name,'Ben')
 end)

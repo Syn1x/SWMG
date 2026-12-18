@@ -55,9 +55,69 @@ function A.SaveInventoryCounts(place, counts, at)
         A.inventoryRevision=(A.inventoryRevision or 0)+1
     else previous.at=at end
 end
-function A.CaptureInventory(bank, countsOnly)
+-- A bag decrease alone could be a post, bank deposit, trade or destruction.
+-- Pair exactly one lost consumable with its own successful use spell. The
+-- spell and bag event can arrive in either order. Keep neither across login.
+local useState
+local function useEvents()
+    local now=GetTime()
+    if not useState or useState.db~=A.db or useState.scope~=A.Market.scope then
+        useState={db=A.db,scope=A.Market.scope,casts={},drops={}}
+    end
+    for _,events in ipairs({useState.casts,useState.drops}) do
+        for spell,e in pairs(events) do
+            if now<e.at or now-e.at>2 then events[spell]=nil end
+        end
+    end
+    return useState,now
+end
+local function personalUse(events,spell)
+    local cast,drop=events.casts[spell],events.drops[spell]
+    if not cast or cast.used or not drop or drop.ambiguous then return end
+    cast.used,events.drops[spell]=true,nil
+    local _,_,_,taken=A.CostLots(drop.key,1,true)
+    if taken==1 then
+        A.AddLedger({kind="Personal use",key=drop.key,name=drop.name,quantity=1,cash=0,
+            source="Used a consumable. Excluded from realized profit."})
+    end
+end
+function A.ObserveUseSpell(guid,spell)
+    if not spell or not (C_Item and C_Item.GetItemSpell or GetItemSpell) then return end
+    local events,now=useEvents()
+    local old=events.casts[spell]
+    if old and old.guid==guid then return end
+    events.casts[spell]={guid=guid,at=now}
+    personalUse(events,spell)
+end
+local function consumedItems(before,after)
+    local api=C_Item or {}
+    local getSpell=api.GetItemSpell or GetItemSpell
+    if not before or not getSpell then return end
+    local events,now=useEvents()
+    for token,n in pairs(before) do
+        if n-(after[token] or 0)==1 then
+            local id,level,suffix,pet=token:match("^(%d+):(%d+):(%-?%d+):(%d+)$")
+            id=tonumber(id)
+            local class=id and api.GetItemInfoInstant and select(6,api.GetItemInfoInstant(id))
+            if id and (not class or class==0) then
+                local ok,_,spell=pcall(getSpell,id)
+                if ok and type(spell)=="number" and spell>0 then
+                    local key={itemID=id,itemLevel=tonumber(level),itemSuffix=tonumber(suffix),battlePetSpeciesID=tonumber(pet)}
+                    local name=api.GetItemInfo and api.GetItemInfo(id)
+                    events.drops[spell]={key=key,name=name,at=now,ambiguous=events.drops[spell]~=nil}
+                end
+            end
+        end
+    end
+    for spell in pairs(events.drops) do personalUse(events,spell) end
+end
+function A.CaptureInventory(bank, countsOnly, bagEvent)
     if not A.db or not A.Market.scope then return end
     local snapshot = A.BagSnapshot(bank, countsOnly)
+    if bagEvent and not bank then
+        local saved=A.db.inventory and A.db.inventory[A.Market.scope]
+        consumedItems(saved and saved.bags and saved.bags.counts,snapshot.counts)
+    end
     A.SaveInventoryCounts(bank and "bank" or "bags",snapshot.counts,snapshot.at)
     if not bank and A.SyncCraftMaterialInventory then A.SyncCraftMaterialInventory(snapshot.counts) end
     return snapshot

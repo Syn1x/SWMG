@@ -20,19 +20,23 @@ local function materialLimits(recipe)
     end
     if not cache.rows[key] then
         if #cache.order>=100 then cache.rows[table.remove(cache.order,1)]=nil end
-        cache.rows[key]={values={},revision=0};cache.order[#cache.order+1]=key
+        -- Only manual edits carry over to another check. Automatic amounts
+        -- are display values from the last live check for this recipe.
+        cache.rows[key]={manual={},automatic={},revision=0};cache.order[#cache.order+1]=key
     end
     return cache.rows[key]
 end
 function A.CraftMaterialLimitText(recipe,id)
-    local limits=materialLimits(recipe);return limits and limits.values[id] or "Auto"
+    local limits=materialLimits(recipe)
+    return limits and (limits.manual[id] or limits.automatic[id]) or "Auto"
 end
 function A.SetCraftMaterialLimit(recipe,id,text)
     local limits=materialLimits(recipe);if not limits then return end
     text=(text or ""):match("^%s*(.-)%s*$")
     if text=="" or text:lower()=="auto" then text=nil end
-    if limits.values[id]==text then return end
-    limits.values[id]=text;limits.revision=limits.revision+1
+    if limits.manual[id]==text and not limits.automatic[id] then return end
+    limits.manual[id],limits.automatic[id]=text,nil
+    limits.revision=limits.revision+1
     A.craftMaterialLimitRevision=(A.craftMaterialLimitRevision or 0)+1
     local plan=A.craftMaterialOrder
     if plan and not plan.firstAid and plan.limits==limits then
@@ -381,14 +385,31 @@ function A.ResumeMaterialPricing()
     resumePricing(job)
 end
 
+-- Record only the units in the quote. Equal prices arrive together in the
+-- sorted book, including when the whole-stack solver skips some listings.
+local function addQuotedUnits(quote,price,quantity,cost)
+    local tiers=quote.tiers
+    local tier=tiers[#tiers]
+    if not tier or tier.price~=price then
+        tier={price=price,quantity=0,cost=0}
+        tiers[#tiers+1]=tier
+    end
+    tier.quantity=tier.quantity+quantity
+    tier.cost=tier.cost+cost
+    quote.quantity=quote.quantity+quantity
+    quote.cost=quote.cost+cost
+    quote.highest=math.max(quote.highest,price)
+end
+
 -- The server sells an item auction as a whole lot. Compare the copper actually
 -- spent for the requested quantity, including any unavoidable surplus.
 local function lotQuote(lots,needed)
-    local cost,quantity,highest=0,0,0
+    local quote={commodity=false,lots=lots,cost=0,quantity=0,highest=0,tiers={}}
     for _,row in ipairs(lots) do
-        cost=cost+row.total;quantity=quantity+row.quantity;highest=math.max(highest,row.price)
+        addQuotedUnits(quote,row.price,row.quantity,row.total)
     end
-    return {commodity=false,lots=lots,cost=cost,quantity=quantity,highest=highest,extra=math.max(0,quantity-needed)}
+    quote.extra=math.max(0,quote.quantity-needed)
+    return quote
 end
 
 local function chooseLots(rows,needed,group,extras,partial)
@@ -453,6 +474,20 @@ local function chooseLots(rows,needed,group,extras,partial)
     return lotQuote(lots,needed)
 end
 
+local function buyableListing(r,commodity)
+    return (r.available or 0)>0 and type(r.price)=="number" and r.price>0
+        and (commodity or not r.own and r.auctionID and not A.PurchasedAuctionHidden(r)
+            and whole(r.quantity,1,100000) and whole(r.total,1,1e14))
+end
+
+local function automaticLimit(result)
+    local lowest
+    for _,r in ipairs(result.rows or {}) do
+        if buyableListing(r,result.commodity) and (not lowest or r.price<lowest) then lowest=r.price end
+    end
+    return lowest and math.min(1e12,math.floor(lowest+20))
+end
+
 function A.CraftMaterialQuote(result,needed,maximum,group,allowExtras)
     if needed==0 then return {cost=0,quantity=0,extra=0} end
     if not result then return nil,"Price check unavailable" end
@@ -464,9 +499,8 @@ function A.CraftMaterialQuote(result,needed,maximum,group,allowExtras)
     local allSingles,groupedExtra=true,0
     for _,r in ipairs(result.rows or {}) do
         local item=not result.commodity
-        if (r.available or 0)>0 and type(r.price)=="number" and r.price>0
-            and (not item or not r.own and r.auctionID and not seen[r.auctionID] and not A.PurchasedAuctionHidden(r)
-                and whole(r.quantity,1,100000) and whole(r.total,1,1e14) and (extras or r.quantity<=needed)) then
+        if buyableListing(r,result.commodity)
+            and (not item or not seen[r.auctionID] and (extras or r.quantity<=needed)) then
             if item then seen[r.auctionID]=true end
             if maximum and (r.price>maximum or item and r.total>r.quantity*maximum) then
                 safe.nextAboveLimit=math.min(safe.nextAboveLimit or math.huge,math.max(r.price,item and r.total/r.quantity or 0))
@@ -487,14 +521,14 @@ function A.CraftMaterialQuote(result,needed,maximum,group,allowExtras)
     local quote
     if target>0 and (maximum or target==needed) then
         if result.commodity or groupedSingles then
-            quote={commodity=result.commodity,cost=0,quantity=0,highest=0,extra=0,lots={}}
+            quote={commodity=result.commodity,cost=0,quantity=0,highest=0,extra=0,lots={},tiers={}}
             -- A grouped price can quote several units but exposes only the next auction ID.
             -- The purchase button rechecks the remaining stock after its receipt.
             if groupedSingles then quote.lots[1]=safe.rows[1] end
             for _,r in ipairs(safe.rows) do
                 local count=math.min(target-quote.quantity,A.ListingSupply(r))
-                quote.cost=quote.cost+count*r.price;quote.quantity=quote.quantity+count
-                quote.highest=r.price;quote.choice=r
+                addQuotedUnits(quote,r.price,count,count*r.price)
+                quote.choice=r
                 if quote.quantity==target then break end
             end
         else
@@ -683,7 +717,6 @@ function A.CheckCraftMaterials(recipe,target,limits)
         for i,e in ipairs(plan.entries)do
             local old=previous.entries[i]
             e.previousMaximum=old.previousMaximum or old.unitMaximum
-            e.savedMaximum=old.savedMaximum
         end
     end
     if plan.writ then
@@ -702,17 +735,15 @@ function A.CheckCraftMaterials(recipe,target,limits)
     end
     if not (plan.firstAid or plan.writ or plan.priceReview) then
         for _,e in ipairs(plan.entries)do
-            local text=plan.limits.values[e.key.itemID]
+            local text=plan.limits.manual[e.key.itemID]
             if text then
                 e.unitMaximum=A.Profession:ParseMoney(text)
                 if not whole(e.unitMaximum,1,1e12)then
                     M:Status("Enter a positive Max/unit for "..A.ItemLabel(e)..", such as 2s 50c, or Auto. Zero is not unlimited.");return false
                 end
-            else
-                local saved=A.MarketEstimate(e.key)
-                e.savedMaximum=saved and not saved.ambiguous and saved.price and saved.price>0 and saved.price or nil
             end
         end
+        plan.limits.automatic={}
     end
     if plan.buyFullBatch and previous and previous.buyFullBatch and previous.state==plan.state
         and previous.scope==plan.scope and previous.recipeKey==plan.recipeKey and previous.target==plan.target
@@ -746,20 +777,9 @@ function A.CheckCraftMaterials(recipe,target,limits)
             if plan.writ then
                 local quote=e.writPrices and e.writPrices.quote
                 e.unitMaximum=quote and math.ceil(quote.highest)
-            elseif not plan.firstAid and not e.unitMaximum and not e.previousMaximum then
-                local lowest
-                for _,r in ipairs(result and result.rows or {})do
-                    if (r.available or 0)>0 and r.price and r.price>0 and (result.commodity or not r.own)
-                        and (not writEntry(plan,e) or result.commodity or r.quantity==1)then
-                        lowest=math.min(lowest or math.huge,r.price)
-                    end
-                end
-                local base=lowest and math.min(e.savedMaximum or lowest,lowest) or e.savedMaximum
-                e.unitMaximum=base and math.min(1e12,math.floor(base+20))
-                if e.unitMaximum then
-                    if plan.priceReview then e.previousMaximum=e.unitMaximum
-                    else plan.limits.values[e.key.itemID]=limitText(e.unitMaximum) end
-                end
+            elseif not plan.firstAid and not plan.priceReview and not e.unitMaximum and result and not reason then
+                e.unitMaximum=automaticLimit(result)
+                if e.unitMaximum then plan.limits.automatic[e.key.itemID]=limitText(e.unitMaximum) end
             end
             if plan.priceReview then
                 -- A remainder check is only a proposal. Neither the old draft
