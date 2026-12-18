@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.372
+
+- Added a highlighted Avg/unit column beside Max/unit in Crafting. After Check prices, each ingredient shows the weighted average for the planned purchase, including any extra units from whole stacks.
+
 ## 0.9.371
 
 - The crafting Max/unit tooltip now shows the average price per item across all planned purchases of that ingredient. A tilde marks averages rounded to the nearest copper.

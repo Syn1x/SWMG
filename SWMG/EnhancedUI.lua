@@ -476,6 +476,26 @@ function A.ShowCraftMaterialProgress(progress,status,plan,batchSummary)
     end
     if text then A.UpdateText(progress,text) end
 end
+-- A saved estimate has no confirmed quantities at each price. Both the
+-- list and the tooltip use the same checked quote, including whole-stack extras.
+local function checkedMaterialQuote(plan,e)
+    if plan==A.craftMaterialOrder and plan.checked and not plan.checking and e.need>0
+        and e.quote and e.quote.quantity>0 then return e.quote end
+end
+local function materialAverage(q)
+    if not q then return end
+    local average=q.cost/q.quantity
+    return average,average%1~=0 and "~" or ""
+end
+local function materialCoins(cell,value,prefix)
+    if not value then cell.lastCoins=nil;A.UpdateText(cell,"--");return end
+    local coins=value>0 and value<1 and "<1c" or A.CraftMaterialMoneyText(math.floor(value+.5))
+    local text=(prefix or "")..coins
+    if cell.lastCoins==text and cell.coinSize==A.Option("fontSize") then return end
+    cell.lastCoins,cell.coinSize=text,A.Option("fontSize")
+    cell:SetText(A.ColorMoney(text))
+    if cell:IsTruncated() then cell:SetText(A.ColorMoney((text:gsub(" ","")))) end
+end
 local TIERS_PER_PAGE=8
 local function showMaterialLimit(v,row,page)
     local box,e,plan=row.limit,row.data,v.plan
@@ -489,7 +509,7 @@ local function showMaterialLimit(v,row,page)
     local limit=e.unitMaximum or A.Profession:ParseMoney(A.CraftMaterialLimitText(plan.recipe,e.key.itemID))
     tip:AddDoubleLine(mode.." max/unit",money(limit),.8,.85,.9,1,1,1)
 
-    local q=plan==A.craftMaterialOrder and plan.checked and not plan.checking and e.need>0 and e.quote
+    local q=checkedMaterialQuote(plan,e)
     local tiers=q and q.tiers
     local pages=tiers and math.ceil(#tiers/TIERS_PER_PAGE) or 0
     row.limitQuote,row.limitPage=e.quote,math.max(1,math.min(pages,page or 1))
@@ -522,9 +542,8 @@ local function showMaterialLimit(v,row,page)
         tip:AddLine(manual and "Clear this limit or type Auto to reset it."
             or "Auto uses the lowest live price plus 20c. Type an amount to set a fixed limit.",.72,.79,.85,true)
     end
-    if pages>0 and q.quantity>0 then
-        local average=q.cost/q.quantity
-        local approx=average%1~=0 and "~" or ""
+    if pages>0 then
+        local average,approx=materialAverage(q)
         tip:AddDoubleLine("Total for "..q.quantity,A.Money(q.cost),.55,.86,.76,1,1,1)
         tip:AddDoubleLine("Average per item",approx..A.UnitAskText(average),.55,.86,.76,1,1,1)
     end
@@ -574,8 +593,10 @@ function A.RefreshCraftMaterialControls(f,busy)
         local e=plan and plan.entries[v.offset+i];row.data=e;row:SetShown(e~=nil)
         if e then
             row.name:SetText(A.ItemLabel(e));row.have:SetText(e.bags+e.incoming);row.buy:SetText(e.need)
-            A.FitItemName(row.name,row.have,123)
-            row.cost:SetText(A.CraftMaterialCostText(e));A.SetItemIcon(row.icon,e)
+            A.FitItemName(row.name,row.have,v.nameWidth)
+            materialCoins(row.average,materialAverage(checkedMaterialQuote(plan,e)))
+            materialCoins(row.cost,e.cost or e.estimate,e.cost==nil and "~" or "")
+            A.SetItemIcon(row.icon,e)
             local text=marketLimits and (e.unitMaximum and A.CraftMaterialMoneyText(e.unitMaximum) or "--") or A.CraftMaterialLimitText(recipe,e.key.itemID)
             v.updatingLimits=true
             if row.limit.recipe~=recipe or row.limit.itemID~=e.key.itemID then
@@ -644,17 +665,42 @@ local function buildCraftMaterials(f,p)
         local review=A.CraftMaterialMatches(plan,f.selected.recipe,target) and plan.priceReview and not plan.firstAid and not plan.writ
         A.CheckCraftMaterials(f.selected.recipe,target,review and {marketPrices=true} or nil)
     end)
-    label(v,"Material",0,-33,143)
-    for _,c in ipairs({{"Have",148,36},{"Buy",192,29},{"Max/unit",230,78},{"Cost",318,72}})do
-        label(v,c[1],c[2],-33,c[3]):SetJustifyH(c[1]=="Max/unit" and "CENTER" or "RIGHT")
+    -- Use the same boundaries for the headers and all six recycled rows.
+    local columns={
+        {"name","Material",0,106,"LEFT"},{"have","Have",109,36,"RIGHT"},
+        {"buy","Buy",148,27,"RIGHT"},{"limit","Max/unit",180,69,"CENTER"},
+        {"average","Avg/unit",254,63,"RIGHT"},{"cost","Cost",322,68,"RIGHT"},
+    }
+    v.nameWidth=columns[1][4]-20
+    v.headings={}
+    for _,c in ipairs(columns) do
+        local h=label(v,c[2],c[3],-33,c[4],18)
+        A.SingleLineItemCell(h);h:SetJustifyH(c[5])
+        v.headings[c[1]]=h
     end
+    v.headings.average:SetTextColor(.53,.84,.77)
+    local tint=v:CreateTexture(nil,"BACKGROUND")
+    tint:SetPoint("TOPLEFT",v.headings.average,"TOPLEFT",-2,0)
+    tint:SetPoint("BOTTOMRIGHT",v.headings.average,"BOTTOMRIGHT",2,0)
+    tint:SetColorTexture(.46,.84,.75,.06)
     for i=1,6 do
         local row=CreateFrame("Frame",nil,v);row:SetPoint("TOPLEFT",0,-54-(i-1)*18);row:SetSize(390,18);row:EnableMouse(true)
         row.icon=row:CreateTexture(nil,"ARTWORK");row.icon:SetSize(15,15);row.icon:SetPoint("TOPLEFT",0,-1)
-        row.name=label(row,"",20,0,123,18);row.name:SetWordWrap(false)
-        row.have=label(row,"",148,0,36,18);row.buy=label(row,"",192,0,29,18);row.cost=label(row,"",318,0,72,18)
-        row.have:SetJustifyH("RIGHT");row.buy:SetJustifyH("RIGHT");row.cost:SetJustifyH("RIGHT")
-        row.limit=input(row,"Auto",230,0,78);row.limit:SetHeight(18);row.limit:SetMaxLetters(24)
+        for _,c in ipairs(columns) do
+            local inset=c[1]=="name" and 20 or 0
+            if c[1]=="limit" then
+                row.limit=input(row,"Auto",c[3],0,c[4])
+                row.limit:SetHeight(18);row.limit:SetMaxLetters(24);row.limit:SetTextInsets(2,2,0,0)
+            else
+                local cell=label(row,"",c[3]+inset,0,c[4]-inset,18)
+                A.SingleLineItemCell(cell);cell:SetJustifyH(c[5])
+                row[c[1]]=cell
+            end
+        end
+        local stripe=row:CreateTexture(nil,"BACKGROUND")
+        stripe:SetPoint("TOPLEFT",row.average,"TOPLEFT",-2,0)
+        stripe:SetPoint("BOTTOMRIGHT",row.average,"BOTTOMRIGHT",2,0)
+        stripe:SetColorTexture(.46,.84,.75,.06)
         row.limit:SetScript("OnTextChanged",function(self,userInput)
             -- SetText notifications may arrive after the render guard ends.
             -- Displaying a proposed remainder ceiling must not commit it as
@@ -689,6 +735,8 @@ local function buildCraftMaterials(f,p)
             GameTooltip:AddLine("Have is informational. Only purchases in this batch reduce Buy.",.75,.8,.85,true)
             if (e.reserved or 0)>0 then GameTooltip:AddLine("Reserved for other recipes: "..e.reserved,1,.78,.4,true) end
             GameTooltip:AddLine("Live cost: "..A.MoneyText(e.cost,"cost"),1,1,1,true)
+            local average,approx=materialAverage(checkedMaterialQuote(v.plan,e))
+            if average then GameTooltip:AddDoubleLine("Average per item",approx..A.UnitAskText(average),.55,.86,.76,1,1,1) end
             GameTooltip:AddLine("Maximum per unit: "..A.CraftMaterialLimitText(f.selected and f.selected.recipe,e.key.itemID),.75,.8,.85,true)
             if v.plan and v.plan.priceReview and e.unitMaximum then
                 GameTooltip:AddLine("Reviewed maximum per unit: "..A.Money(e.unitMaximum),1,.78,.4,true)

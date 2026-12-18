@@ -451,6 +451,31 @@ test('expanded crafting paging and wheel scrolling reach the last recipe and hid
     f.tablePanel.scripts.OnMouseWheel(f.tablePanel,-100);eq(f.rows[13].data,f.data[40])
 end)
 
+test('craft material headings and single-line prices fit the panel across scales and font sizes',function()
+    local f,host=recipeViewport();f.rows[1].scripts.OnClick(f.rows[1])
+    local v=f.craftMaterials;local old=A.options.fontSize
+    local before=#T.calls()
+    for _,size in ipairs({9,13,18})do
+        A.options.fontSize=size;A.ApplyFontSize()
+        host:SetSize(size==18 and 1400 or 900,size==18 and 1000 or 620)
+        A.RefreshSuite()
+        eq(v.headings.average:GetText(),'Avg/unit')
+        for _,row in ipairs(v.rows)do
+            local x=0
+            for _,key in ipairs({'name','have','buy','limit','average','cost'})do
+                local cell,h=row[key],v.headings[key]
+                check(cell.point[2]>=x,key..' overlaps previous column')
+                x=cell.point[2]+cell:GetWidth()
+                check(x<=row:GetWidth())
+                if key~='name' then eq(cell.point[2],h.point[2]);eq(cell:GetWidth(),h:GetWidth()) end
+                if key~='limit' then eq(cell.wrap,false);eq(cell.maxLines,1) end
+            end
+        end
+    end
+    A.options.fontSize=old;A.ApplyFontSize()
+    eq(#T.calls(),before)
+end)
+
 test('resizing and docking preserve selected craft drafts and transaction state',function()
     local f,host=recipeViewport();f.rows[2].scripts.OnClick(f.rows[2]);f.craftCount:SetText('7')
     local selected=f.selected;local requests=#T.calls();local pending={state='waiting',kind='commodity'}
