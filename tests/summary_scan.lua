@@ -4,6 +4,19 @@ local function reset()T.reset();T.bag(nil);M.history={};A.db.history={[M.scope]=
 local function count(name)local n=0;for _,c in ipairs(T.calls())do if c.name==name then n=n+1 end end;return n end
 local function drain()for _=1,2000 do A.BackgroundTick() end end
 local function row(id,price,quantity)return {itemKey=T.key(id),minPrice=price,totalQuantity=quantity}end
+test('final browse page reuses stable rows and replaces changed variants, quantities and prices',function()
+    reset();local first=row(101,200,2);first.itemName='Unchanged'
+    local second=row(102,300,3);second.itemName='Original'
+    F.browse({first,second,row(103,40,4)},false);S:Start('summary');T.tick();T.event('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
+    local stable=S.run.catalogue[1];local changed=S.run.catalogue[2]
+    first.minPrice,first.totalQuantity=180,8
+    second.itemKey.itemSuffix=17;second.itemName='Replacement'
+    F.browse({first,second},true);T.tick();T.event('AUCTION_HOUSE_BROWSE_RESULTS_ADDED');T.tick()
+    eq(#A.marketSnapshot,2);eq(A.marketSnapshot[1],stable);eq(stable.browsePrice,180);eq(stable.quantity,8)
+    local replacement=A.marketSnapshot[2]
+    check(replacement~=changed);eq(replacement.key.itemSuffix,17);eq(replacement.name,'Replacement')
+    second.itemKey.itemSuffix=0;eq(replacement.key.itemSuffix,17)
+end)
 
 test('default market scan never requests replicate or detailed searches even when available',function()
     reset();F.enableBulk();F.browse({T.setupItem(10940,1,7,1),T.setupItem(101,2,4,10)},true)

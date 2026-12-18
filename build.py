@@ -56,6 +56,9 @@ def release_files(root=ROOT):
     actual = {p.relative_to(addon).as_posix() for p in addon.rglob("*.lua")}
     if actual != set(modules):
         raise ValueError(f"TOC/source mismatch: missing={set(modules)-actual}, unlisted={actual-set(modules)}")
+    if ("Persistence.lua" not in modules or "PriceStorage.lua" not in modules
+            or modules.index("PriceStorage.lua") < modules.index("Persistence.lua")):
+        raise ValueError("Load Persistence.lua before PriceStorage.lua to support existing saves")
     paths = {f"SWMG/{name}": addon / name for name in modules}
     paths["SWMG/SWMG.toc"] = toc
     font = addon / "Fonts/BarlowSemiCondensed-SemiBold.ttf"
@@ -63,13 +66,18 @@ def release_files(root=ROOT):
     chest = addon / "Art/FarmChest.tga"
     paths[chest.relative_to(root).as_posix()] = chest
     paths.update({target: root / source for source, target in DOCUMENTS.items()})
-    if "# " + version not in (root / "CHANGELOG.md").read_text(encoding="utf-8"):
-        raise ValueError("CHANGELOG.md needs an entry for the TOC version")
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    first = re.search(r"^#{1,2}[ \t]+(\d+\.\d+\.\d+\S*)[ \t]*$", changelog, re.MULTILINE)
+    if not first or first.group(1) != version:
+        raise ValueError("CHANGELOG.md must start with the current TOC version")
     files = {}
     for target, path in sorted(paths.items()):
         if path.is_symlink() or not path.resolve().is_relative_to(root) or not path.is_file():
             raise ValueError(f"Missing or unsafe release file: {path}")
         data = path.read_bytes()
+        if path.suffix == ".lua" and (b"Installation-specific, one-time repair" in data
+                                     or b"private-save-snapshots" in data):
+            raise ValueError(f"Private repair code in release file: {path.name}")
         if path.suffix == ".lua" and data.startswith(b"\xef\xbb\xbf"):
             raise ValueError(f"Lua file has a BOM: {path.name}")
         if path == font:

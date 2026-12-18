@@ -202,7 +202,7 @@ local function priceStats(key)
     result.depth = result.days >= 7 and "Broad history" or result.days >= 3 and "Developing history" or "Sparse history"
     result.thin = result.quantity and result.quantity < 5
     result.spike = result.price and result.median30 and result.days >= 3 and (result.price > result.median30 * 1.75 or result.price < result.median30 * .4)
-    A.priceStatsCache[cacheKey] = result
+    A.CachePriceResult(A.priceStatsCache,cacheKey,result,4096)
     return result
 end
 function A.PriceStats(key)
@@ -223,7 +223,7 @@ function A.LastAuctionPrice(key)
     if cached and cached.revision == revision then return cached end
     local h = A.HistorySummary(key)
     local result = {revision = revision, unit = h.unit, starting = h.starting, latestUnit = h.latestUnit, pending = h.pending}
-    A.lastAuctionCache[cacheKey] = result
+    A.CachePriceResult(A.lastAuctionCache,cacheKey,result,1024)
     return result
 end
 function A.TooltipQuantity(quantity)
@@ -338,12 +338,12 @@ function A.CompareItem(row)
         if not at then materialAt = nil; break end
         materialAt = math.min(materialAt or at, at)
     end
-    local cut, buffer = A.db.settings.cut / 100, A.db.settings.haircut / 100
+    local cut, buffer = A.db.settings.cut, A.db.settings.haircut
     local quote = not row.ambiguous and item.bindType ~= 1 and stats.price or nil
     if quote and A.Option("conservative") and stats.days >= 3 then quote = math.min(quote, stats.median30 * 1.25) end
     local result = {key = key, item = item, stats = stats, vendor = item.vendor,
-        ah = quote and math.floor(quote * (1 - cut)), grossDE = gross,
-        de = gross and math.floor(gross * (1 - cut) * (1 - buffer)), source = source, breakdown = breakdown, materialAt = materialAt}
+        ah = quote and A.NetProceeds(quote,cut), grossDE = gross,
+        de = gross and A.NetProceeds(gross,cut,buffer), source = source, breakdown = breakdown, materialAt = materialAt}
     result.best, result.bestValue = "Vendor", result.vendor or 0
     for _, choice in ipairs({{"AH estimate", result.ah}, {"DE estimate", result.de}}) do
         if choice[2] and choice[2] > result.bestValue then result.best, result.bestValue = choice[1], choice[2] end
@@ -375,7 +375,7 @@ function A.EstimateLines(row)
         lines[#lines + 1] = {"DE estimate / item", A.Money(value.de), "de"}
         local quantity = A.TooltipQuantity(row.quantity)
         if quantity and quantity > 1 then
-            local total = math.floor(value.grossDE * quantity * (1 - A.db.settings.cut / 100) * (1 - A.db.settings.haircut / 100))
+            local total = A.NetProceeds(value.grossDE*quantity,A.db.settings.cut,A.db.settings.haircut)
             lines[#lines + 1] = {"DE estimate / stack (" .. quantity .. ")", A.Money(total), "de", "stack"}
         end
     elseif value.source == "unpriced" then

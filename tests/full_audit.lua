@@ -107,4 +107,85 @@ test('History shows a catalogue-only ask with a From label and keeps unit and st
     check(T.plain(A.suite.rows[1].cells[3]:GetText()):find('From ',1,true))
     eq(#A.PriceHistory(T.key(101),nil,'unit'),0);eq(#A.PriceHistory(T.key(101),nil,'starting'),1);eq(#T.calls(),requests)
 end)
+test('shared fee math rounds the entire order once even at one-copper boundaries',function()
+    reset()
+    eq(A.NetProceeds(90,30),63);eq(A.NetProceeds(700,30,10),441)
+    eq(A.NetProceeds(300,33),201);eq(A.NetProceeds(10,5,5),9)
+    eq(A.NetProceeds(10000,100),0);eq(A.NetProceeds(10000,0,100),0)
+    for _,cut in ipairs({0,5,15,30,33,99}) do
+        for _,buffer in ipairs({0,5,10,30,50}) do
+            for gross=1,1000 do
+                local n=gross*(100-cut)*(100-buffer)
+                eq(A.NetProceeds(gross,cut,buffer),(n-n%10000)/10000)
+            end
+        end
+    end
+end)
+test('DE profit odds and batch totals agree when exactly one copper is made',function()
+    reset()
+    local r={source='Classic estimate',quantity=1,buyout=62,gross=90,cut=30,haircut=0,
+        breakdown={{id=10940,price=90,chance=1,average=1}}}
+    local m=A.RequestDEBatch(r);check(m.available);eq(m.singleChance,1)
+    eq(A.DEBatchQuote(m,1).profit,1);eq(A.DEBatchQuote(m,10).profit,10)
+end)
+test('receipt index follows appends, consumption, partial returns, pruning and item variants',function()
+    reset();local key=T.key(101);local other=T.key(101);other.itemSuffix=8
+    local function add(k,q,price)
+        return A.AddLedger({kind='Purchase',key=k,remaining=q,quantity=q,unitCost=price,cash=-price*q})
+    end
+    local state=A.FeatureState();local a=add(key,2,100)
+    eq(A.RecordedCost(key,2),200);add(other,1,10);local b=add(key,1,50)
+    eq(A.RecordedCost(key,3),250);eq(A.RecordedCost(other,1),10)
+    local p={key=key,remaining=3,auctionID=55};A.HoldPostedCosts(p)
+    eq(A.RecordedCost(key,1),nil);p.remaining=1;A.ReturnPostedCosts(p,2)
+    eq(a.remaining,1);eq(b.remaining,1);eq(A.RecordedCost(key,2),150)
+    state.ledger={b};eq(A.RecordedCost(key,1),50);eq(A.RecordedCost(other,1),nil)
+    state.ledger[1]=a;eq(A.RecordedCost(key,1),100);eq(A.TakeRecordedCost(key,1),100)
+    eq(A.RecordedCost(key,1),nil)
+end)
+test('hourly expiry keeps live caches and drops only out-of-window receipts, even out of order',function()
+    reset()
+    local key=T.key(101)
+    local cutoff=time()-A.HISTORY_SECONDS
+    local function add(stamp,cost)
+        return A.AddLedger({kind='Purchase',key=key,at=stamp,remaining=1,quantity=1,unitCost=cost,cash=-cost})
+    end
+    local a,b,c=add(time(),60),add(cutoff-1,10),add(cutoff,40)
+    local state=A.FeatureState()
+    local original,revision=state.ledger,A.ledgerRevision
+    local index=A.CostEntries(state,key)
+    eq(#index,3)
+    A.PruneFeatureHistory(cutoff-1)
+    eq(state.ledger,original);eq(A.ledgerRevision,revision);eq(A.CostEntries(state,key),index)
+    A.PruneFeatureHistory(cutoff)
+    check(state.ledger~=original);eq(#state.ledger,2);eq(state.ledger[1],a);eq(state.ledger[2],c)
+    eq(#A.CostEntries(state,key),2);eq(A.RecordedCost(key,2),100);eq(A.RecordedCost(key,3),nil)
+end)
+test('malformed or missing live rows cannot create a price or mix snapshots',function()
+    reset();local key=T.key(10940)
+    for _,row in ipairs({false,'invalid',{unitPrice=1},{quantity=-2,unitPrice=1},{quantity=1.5,unitPrice=3},
+        {quantity=1,unitPrice=1,owners=7},{quantity=1,unitPrice=1,numOwnerItems='bad'},
+        {quantity=1,unitPrice=1,totalNumberOfOwners='bad'},
+        {quantity=1,unitPrice=0/0},{quantity=2,unitPrice=math.huge},{quantity=1,unitPrice=20,auctionID='bad'}}) do
+        eq(M:ReadListingBook(key,true,'Dust',1,nil,{row}),nil)
+    end
+    eq(M:ReadListingBook(key,false,'Dust',1,nil,{{quantity=1,buyoutAmount='bad'}}),nil)
+    F.listings(10940,{{quantity=2,unitPrice=199}},true,true)
+    eq(M:ReadListingBook(key,true,'Dust',1,nil,{}),nil)
+    local book=M:ReadListingBook(key,true,'Dust',1,nil,{{quantity=2,unitPrice=100,numOwnerItems=-3}})
+    eq(book.listingUnits,2);eq(book.rows[1].available,0);eq(book.competitor,nil)
+end)
+test('craft limits skip empty tiers and cannot count the same live auction twice',function()
+    reset();local p={key=T.key(10940),quantity=4,total=400}
+    local a={quantity=2,unitPrice=100,auctionID=45}
+    F.listings(10940,{a,a,{quantity=3,unitPrice=130}},true,true)
+    check(not A.ValidateCappedCommodityDepth(p,100))
+    F.listings(10940,{{quantity=0},a,{quantity=2,unitPrice=100}},true,true)
+    check(A.ValidateCappedCommodityDepth(p,100))
+end)
+test('commodity total below one copper per requested item never confirms a purchase',function()
+    reset();commodity(false);T.event('COMMODITY_PRICE_UPDATED',1,4)
+    eq(M.pending,nil);eq(#A.FeatureState().ledger,0)
+    for _,c in ipairs(T.calls()) do check(c.name~='confirmPurchase') end
+end)
 T.reset()

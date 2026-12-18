@@ -208,6 +208,8 @@ local function loginCharacter()
     if not A.Market:Init() then A.retryCharacterAt=GetTime()+.25;return end
     A.retryCharacterAt=nil
     A.InitFeatures()
+    local ok,err=pcall(A.ReconcileSaleReceipts,A.FeatureState())
+    if not ok then A.RecordTaskError("Sale receipt repair",err) end
     A.walletLoggedIn=true
     A.GoldSession:Login()
     A.LootRolls:Login()
@@ -397,12 +399,12 @@ frame:SetScript("OnUpdate", function(_, delta)
     if A.Market.materialPricing then A.ResumeMaterialPricing() end
     A.BackgroundTick()
     elapsed, refresh = elapsed + delta, refresh + delta
+    if A.db and A.Scanner:Busy() and (elapsed>=.1 or A.Scanner:HasLocalWork()) then
+        local scanStart=A.Milliseconds();A.Scanner:Tick();A.RecordTiming("Scan slice",scanStart)
+    end
     if elapsed >= .1 then
         elapsed = 0
         if A.db then
-            if A.Scanner:Busy() then
-                local scanStart=A.Milliseconds();A.Scanner:Tick();A.RecordTiming("Scan slice",scanStart)
-            end
             if A.Market:Busy() or A.Market.pending then A.Market:Tick() end
             if A.Market.deferredHouse~=nil and not A.Market.pending then A.VisitAuctionHouse(A.Market.deferredHouse) end
             if A.Market.neutralScope then A.FactionLookupTick() end

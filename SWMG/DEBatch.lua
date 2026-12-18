@@ -58,10 +58,9 @@ function A.RequestDEBatch(row)
         or not finite(row.cut) or not finite(row.haircut) or row.cut<0 or row.cut>100 or row.haircut<0 or row.haircut>100 then
         return invalid(model,"Missing purchase or material values")
     end
-    model.factor=(1-row.cut/100)*(1-row.haircut/100)
     model.purchaseCost=row.buyout
     model.unitCost=row.buyout/row.quantity
-    model.expectedNet=row.gross/row.quantity*model.factor
+    model.expectedNet=A.AdjustedValue(row.gross,row.cut,row.haircut)/row.quantity
     model.margin=model.expectedNet-model.unitCost
     if math.abs(model.margin)<1e-8 then model.margin=0 end
     for _,output in ipairs(row.breakdown or {}) do
@@ -89,7 +88,7 @@ function A.RequestDEBatch(row)
         if not range then return invalid(model,"Drop quantity distribution is unknown") end
         total=total+chance
         for quantity=range[1],range[2] do
-            add(model,quantity*output.price*model.factor,chance/(range[2]-range[1]+1))
+            add(model,A.AdjustedValue(quantity*output.price,row.cut,row.haircut),chance/(range[2]-range[1]+1))
         end
     end
     if math.abs(total-1)>1e-8 then return invalid(model,"Drop chances do not form a complete outcome model") end
@@ -172,7 +171,7 @@ function A.DEBatchWork(budget)
             end
             -- Whole events preserve materials that dropped together; treating
             -- their individual hit rates as independent would invent variance.
-            add(job.model,gross*job.model.factor,1)
+            add(job.model,A.AdjustedValue(gross,job.row.cut,job.row.haircut),1)
         end
         job.index=job.index+1;count=count+1
     end
@@ -190,7 +189,8 @@ function A.DEBatchQuote(model,requested)
     local n=math.ceil(requested/model.block)*model.block
     if n>LIMIT then return end
     local cost=model.purchaseCost*(n/model.block)
-    local q={quantity=n,cost=cost,net=math.floor(model.expectedNet*n+1e-7)}
+    local row=model.row
+    local q={quantity=n,cost=cost,net=A.NetProceeds(row.gross*(n/model.block),row.cut,row.haircut)}
     q.profit=q.net-cost
     if not model.available then return q end
     if n==1 then q.chance=model.singleChance;q.upper=q.chance;q.exact=true

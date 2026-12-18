@@ -3,7 +3,7 @@
 ## Notes: Auction and profession suite: saved prices, trading, crafting, disenchant estimates, history and Merchant's Favor.
 ## Author: Syn1x
 ## X-License: GPL-3.0-or-later
-## Version: 0.9.372
+## Version: 0.9.376
 ## OptionalDeps: EllesmereUI, EllesmereUIBlizzardSkin, Auctionator, BootyBayBroker
 ## SavedVariables: ForeverDisenchantDB
 
@@ -13,6 +13,7 @@ Overrides.lua
 Engine.lua
 Metadata.lua
 Persistence.lua
+PriceStorage.lua
 # Auction transport, archives and saved prices
 Scanner.lua
 CharacterScope.lua

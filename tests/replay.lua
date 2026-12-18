@@ -6,6 +6,24 @@ local A, M = T.A, T.M
 T.reset(); time = os.time
 A.BuiltinRecipes = T.builtinRecipes
 A.db = A.DecodeSavedData(assert(sandbox.ForeverDisenchantDB, 'SavedVariables table not found'))
+-- Replay the upgraded snapshot, not just the original data. Compare every
+-- stored scalar, metadata key, packed block and shared table before loading.
+do
+    local old=A.db
+    local encoded=A.EncodeSavedData(old)
+    local restored=A.DecodeSavedData(encoded)
+    local seen,fields={},0
+    local function compare(a,b)
+        if type(a)~="table" then assert(a==b,"Saved field changed");fields=fields+1;return end
+        if seen[a] then assert(seen[a]==b,"Shared saved reference changed");return end
+        assert(type(b)=="table","Saved table missing");seen[a]=b
+        for k,v in pairs(a) do compare(v,b[k]) end
+        for k in pairs(b) do assert(a[k]~=nil,"Unexpected restored field") end
+    end
+    compare(old,restored)
+    print(string.format("UPGRADE REPLAY: format %d, %d fields verified, %.2f MiB",encoded._swmgStorage,fields,encoded.bytes/1048576))
+    A.db=restored
+end
 do
     local store=A.db.deItemCache
     if store and store.items and store.format~=2 and store.interface==select(4,GetBuildInfo()) then

@@ -19,6 +19,7 @@ function A.HomeData()
         local midnight=now-(d.hour*3600+d.min*60+d.sec)
         local model={state=state,signature=sig,today=0,todayValued=0,valued=0,netSales=0,unknown=0,sales=0,crafts=0,learned=0,restock=0,opportunities={},buckets={},from=midnight-6*86400}
         model.day=day
+        model.pricedSales,model.excludedNet=0,0
         if A.MageTrades.IsMage() then model.mageTrend=A.MageTrades.NewTrend(now) end
         -- Local calendar midnights handle 23/25-hour days. Older clients can
         -- fall back to timestamp arithmetic if time(table) is unavailable.
@@ -58,7 +59,14 @@ function A.HomeWork(budget)
                         if known==false then b.unknown=b.unknown+1 end
                         if profit~=nil then b.profit=b.profit+profit;b.valued=b.valued+1;m.valued=m.valued+1 end
                     end
-                    if b==m.buckets[7] and e.kind=="Sale" then m.sales=m.sales+1 end
+                    if index==7 and e.kind=="Sale" then
+                        m.sales=m.sales+1
+                        if known then m.pricedSales=m.pricedSales+1
+                        else
+                            local covered=profit and e.knownQuantity/e.quantity or 0
+                            m.excludedNet=m.excludedNet+(e.proceeds or 0)*(1-covered)
+                        end
+                    end
                     if e.kind=="Sale" then m.netSales=m.netSales+(e.proceeds or 0) end
                 end
             else

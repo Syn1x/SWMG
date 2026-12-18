@@ -669,7 +669,7 @@ local function buildCraftMaterials(f,p)
     local columns={
         {"name","Material",0,106,"LEFT"},{"have","Have",109,36,"RIGHT"},
         {"buy","Buy",148,27,"RIGHT"},{"limit","Max/unit",180,69,"CENTER"},
-        {"average","Avg/unit",254,63,"RIGHT"},{"cost","Cost",322,68,"RIGHT"},
+        {"average","Avg/unit",254,63,"CENTER"},{"cost","Cost",322,68,"RIGHT"},
     }
     v.nameWidth=columns[1][4]-20
     v.headings={}

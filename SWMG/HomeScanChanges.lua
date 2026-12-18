@@ -110,7 +110,7 @@ local function recipeMargin(recipe,exact,byBase,cut)
         if not p or not r.quantity or r.quantity<=0 then return end
         cost=cost+p*r.quantity
     end
-    return math.floor(sell*(recipe.minimumOutput or recipe.output)*(100-cut)/100)-math.ceil(cost)
+    return A.NetProceeds(sell*(recipe.minimumOutput or recipe.output),cut)-math.ceil(cost)
 end
 
 local function compare(job)

@@ -82,7 +82,8 @@ function M:Remember(key, name, price, quantity, batch, observation)
     h.name, h.price, h.quantity, h.seen = name, price, quantity or 0, stamp
     local point={at=stamp,price=price,quantity=quantity or 0,source="Live query"}
     if observation then point.source,point.basis,point.commodity=observation.source,observation.basis,observation.commodity end
-    local market=not batch and A.LatestMarketRecord and A.LatestMarketRecord()
+    local market=observation and observation.market
+    if market==nil and not batch and A.LatestMarketRecord then market=A.LatestMarketRecord() end
     if market then point.marketID,point.marketScope,point.marketAt=market.id,market.ownerScope or self.scope,market.meta.completedAt or market.meta.startedAt end
     h.points[#h.points + 1] = point
     self.history[k] = h
@@ -463,14 +464,18 @@ function M:BrowseEvent()
     -- The shared client result table can change after another query. Copy only
     -- cheap fields here, then resolve metadata in bounded batches.
     job.browseRows, job.rows, job.browseIndex = {}, {}, 1
+    local stamp=time()
     for _, r in ipairs(raw) do
         if r.itemKey and (not job.allowedIDs or job.allowedIDs[r.itemKey.itemID])
             and (not job.allowed or job.allowed[A.Key(r.itemKey)]) then
-        job.browseRows[#job.browseRows + 1] = {key = copyKey(r.itemKey), price = r.minPrice,
-            quantity = r.totalQuantity, link = r.appearanceLink, seen = time()}
+            job.browseRows[#job.browseRows + 1] = {key = copyKey(r.itemKey), price = r.minPrice,
+                quantity = r.totalQuantity, link = r.appearanceLink, seen = stamp, name = r.itemName or r.name}
         end
     end
     job.waiting = false
+    -- The bulk list consumer already resolves prices in bounded slices.
+    -- It needs no display sort, and recipe lookups need only the keys.
+    if job.kind=="listBrowse" then self:Complete(job.browseRows);return end
     self:ProcessBrowse()
 end
 function M:ProcessBrowse()
@@ -480,15 +485,13 @@ function M:ProcessBrowse()
         local row = job.browseRows[job.browseIndex]
         if not row then break end
         local info = AH.GetItemKeyInfo(row.key)
-        row.name = A.ResolveName(row.key, row.link)
-        if job.kind=="browse" then
-            row.starting,row.commodity=true,info and info.isCommodity==true
-            A.ShoppingCataloguePrices(row)
-        end
+        row.name = A.ResolveName(row.key, row.link, row.name,info or false)
+        row.starting,row.commodity=true,info and info.isCommodity==true
+        A.ShoppingCataloguePrices(row)
         job.rows[#job.rows + 1] = row
         -- Browse rows lack a per-auction stack size. Only commodity browse prices
         -- are unambiguously unit prices; record gear after its detailed search.
-        if job.kind~="listBrowse" and info and info.isCommodity then self:Remember(row.key, row.name, row.price, row.quantity, true) end
+        if row.commodity then self:Remember(row.key, row.name, row.price, row.quantity, true) end
         job.browseIndex = job.browseIndex + 1
     end
     if job.browseIndex <= #job.browseRows then
@@ -531,9 +534,14 @@ function M:ReadListingBook(key,commodity,name,count,trackPosition,nativeRows)
     local quantity, seen, hasExactLots = 0, {}, false
     local previousPrice,needsSort
     for i = 1, count do
-        local r = nativeRows and nativeRows[i] or A.ReadSearchListing(key,i,commodity)
-        if not r then return end
-        if commodity and (not valid(r.quantity,0,1e12) or r.quantity>0 and not valid(r.unitPrice,1,1e14)) then return end
+        local r
+        if nativeRows then
+            r=nativeRows[i]
+            if not A.ValidSearchListing(r,commodity) then return end
+        else
+            r=A.ReadSearchListing(key,i,commodity)
+            if not r then return end
+        end
         local price,lot,listed=A.SearchListingAmounts(r,commodity)
         local fresh=r.quantity>0 and A.FirstListingObservation(seen,r.auctionID,i)
         if fresh then

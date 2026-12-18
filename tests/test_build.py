@@ -41,6 +41,23 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("SWMG/Data.lua", files)
         self.assertNotIn("SWMG/UI.lua", files)
 
+    def test_upgrade_reader_is_in_the_right_order(self):
+        self.edit_toc("Persistence.lua\nPriceStorage.lua", "PriceStorage.lua\nPersistence.lua")
+        with self.assertRaisesRegex(ValueError, "Persistence.lua before PriceStorage.lua"):
+            builder.release_files(self.root)
+
+    def test_old_changelog_entry_cannot_mask_a_version_mismatch(self):
+        path = self.root / "CHANGELOG.md"
+        path.write_text("# Changelog\n\n## 4.0.0\n" + path.read_text(encoding="utf-8"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "CHANGELOG"):
+            builder.release_files(self.root)
+
+    def test_private_repair_cannot_ship_in_an_otherwise_valid_module(self):
+        with (self.root / "SWMG/Persistence.lua").open("a", encoding="utf-8") as stream:
+            stream.write("\n-- Installation-specific, one-time repair\n")
+        with self.assertRaisesRegex(ValueError, "Private repair"):
+            builder.release_files(self.root)
+
     def test_farm_chest_texture_is_packaged(self):
         path = "SWMG/Art/FarmChest.tga"
         _, files = builder.release_files(self.root)

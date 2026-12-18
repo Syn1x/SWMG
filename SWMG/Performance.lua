@@ -17,6 +17,34 @@ function A.RecordTiming(name, started)
     t.count, t.total, t.last, t.peak = t.count + 1, t.total + elapsed, elapsed, math.max(t.peak, elapsed)
     A.timings[name] = t
 end
+-- Bound derived results, never the saved prices or the searchable item
+-- catalogue. Keep the cursor in each cache so house switches isolate them.
+function A.CachePriceResult(cache,key,result,limit)
+    if not cache[key] then
+        local order=cache.order
+        if not order then order={};cache.order=order end
+        local cursor=cache.cursor or 1
+        if order[cursor] then cache[order[cursor]]=nil end
+        order[cursor]=key
+        cache.cursor=cursor%limit+1
+    end
+    cache[key]=result
+end
+local function releaseOldViews()
+    local snapshot=A.marketSnapshot
+    if A.linkKeySource and A.linkKeySource~=snapshot then A.linkKeySource,A.linkKeyIndex=nil,nil end
+    if A.itemNameQueue and A.itemNameQueue.source~=snapshot then A.itemNameQueue=nil end
+    if A.scanViewCache and A.scanViewCache.source~=snapshot then A.scanViewCache=nil end
+    if A.scanViewJob and A.scanViewJob.source~=snapshot then A.scanViewJob=nil end
+    -- Drop error tokens that would otherwise keep an entire failed job
+    -- alive indefinitely once the page was closed or the job superseded.
+    local failures=A.taskFailures
+    if failures then
+        for k,v in pairs(failures) do
+            if k~="db" and k~="scope" and v.retryAt and GetTime()>v.retryAt+60 then failures[k]=nil end
+        end
+    end
+end
 -- Failures are session-only and bounded. Backoff prevents a bad row from
 -- throwing every frame while unrelated background work continues normally.
 function A.RecordTaskError(name,err)
@@ -123,7 +151,9 @@ local function limited(parent,units,ms)
 end
 local function runWork(entry,budget)
     local previous=A.backgroundWorked;A.backgroundWorked=nil
+    local start=A.detailUntil and GetTime()<A.detailUntil and A.Milliseconds()
     A.RunBackgroundTask(entry.name,entry.token,A[entry.name],budget)
+    if start then A.RecordTiming("Task / "..entry.name,start) end
     local worked=A.backgroundWorked
     A.backgroundWorked=previous or worked
     if worked and entry.priority==1 and entry.name~="HistoryQuoteWork" then A.uiRevision=(A.uiRevision or 0)+1 end
@@ -150,6 +180,9 @@ local function background()
         or state.history~=A.historyRevision or state.market~=A.marketEstimateRevision or state.live~=M.history or now>=state.nextCheck
     local started=A.Milliseconds()
     if check then
+        if not A.nextViewCleanup or now>=A.nextViewCleanup then
+            releaseOldViews();A.nextViewCleanup=now+10
+        end
         A.RunBackgroundTask("Market lookup",A.archiveRevision,A.SavedMarketIndex)
         A.RunBackgroundTask("History lookup",A.historyRevision,A.HistoryPending)
         state=state or {};A.backgroundState=state
@@ -285,10 +318,26 @@ function A.BackgroundTick()
     A.EndUIBatch()
 end
 function A.StartPerformanceSample()
+    A.detailUntil=GetTime()+15
+    for k in pairs(A.timings or {}) do if k:find("^Task / ") then A.timings[k]=nil end end
     if C_AddOnProfiler and type(C_AddOnProfiler.MeasureCall) == "function" then
         A.profileUntil, A.allocationSample = GetTime() + 15, {calls = 0, bytes = 0, freed = 0}
         A.profileStatus = nil
-    else A.profileStatus = "Detailed profiler unavailable in this client." end
+    else A.profileStatus = "Local task timings only. Client allocation profiler unavailable." end
+end
+local function showTimings(lines,prefix,title)
+    local rows={}
+    for name,t in pairs(A.timings or {}) do
+        if name:sub(1,#prefix)==prefix then rows[#rows+1]={name=name:sub(#prefix+1),t=t} end
+    end
+    if #rows==0 then return end
+    table.sort(rows,function(a,b) return a.t.peak>b.t.peak end)
+    lines[#lines+1]=title
+    for i=1,math.min(#rows,5) do
+        local row=rows[i]
+        lines[#lines+1]=string.format("  %s   %.2f ms average   %.2f ms peak   %d calls",
+            row.name,row.t.total/row.t.count,row.t.peak,row.t.count)
+    end
 end
 local function metric(name)
     local p, e = C_AddOnProfiler, Enum and Enum.AddOnProfilerMetric
@@ -316,6 +365,22 @@ function A.PerformanceText()
         if t then text[#text + 1] = string.format("%s: last %.2f / avg %.2f / peak %.2f ms (%d calls)", name, t.last, t.total / t.count, t.peak, t.count) end
     end
     text[#text + 1] = "Local timings measure work slices, not FPS or server latency."
+    showTimings(text,"Tab / ","Slowest tab draws this session")
+    if A.detailUntil then
+        text[#text+1]=stamp<A.detailUntil and "Sampling background tasks..." or "Last 15-second sample"
+        showTimings(text,"Task / ","Slowest background tasks")
+    end
+    local d=A.costChecks
+    if d and d.state==A.FeatureState() then
+        text[#text+1]=string.format("Crafts this session   %d fully priced   %d incomplete   %d unmatched",
+            d.complete or 0,d.partial or 0,d.missed or 0)
+        text[#text+1]=string.format("Cost gaps   %d listings   %d sales   %d ambiguous returns",
+            d.posts or 0,d.sales or 0,d.returns or 0)
+        if d.last then text[#text+1]="Latest cost gap   "..d.last end
+    end
+    if type(ForeverDisenchantDB)=="table" and type(ForeverDisenchantDB.bytes)=="number" then
+        text[#text+1]=string.format("Saved data at login   %.1f MiB",ForeverDisenchantDB.bytes/1048576)
+    end
     if A.allocationSample then
         local s = A.allocationSample
         text[#text + 1] = string.format("%s background sample: allocated %.2f / freed %.2f MiB (%d slices)",

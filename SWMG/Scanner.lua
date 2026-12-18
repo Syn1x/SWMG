@@ -235,6 +235,12 @@ function S:PrepareCandidatesTick()
     end
 end
 
+-- Browse pages are cumulative. The last one can change quantities, remove
+-- auctions or reorder variants, but most positions keep the same identity.
+local function sameKey(k,raw)
+    return k.itemID==raw.itemID and k.itemLevel==(raw.itemLevel or 0)
+        and k.itemSuffix==(raw.itemSuffix or 0) and k.battlePetSpeciesID==(raw.battlePetSpeciesID or 0)
+end
 function S:BrowseEvent()
     local run = self.run
     if not run or run.phase ~= "browse" or run.waiting ~= "browse" then return end
@@ -250,17 +256,30 @@ function S:BrowseEvent()
     local complete = AH.HasFullBrowseResults()
     run.marketCount = #results
     local summary = run.method == "summary" or run.useBulk and #results == 0
+    -- Replicate rows have item IDs and links, not modern auction keys. Build
+    -- only the lookup this scan actually uses, once, from the final page.
+    local bulkByID=complete and run.useBulk and not summary and {}
     local first = complete and 1 or #run.catalogue + 1
     local observedAt = time()
     -- The final response is authoritative and can reorder or remove items.
     -- Copy it into the archive-owned array before the client reuses its keys.
     for i = first, #results do
         local row = results[i]
-        local key = A.Market.CopyKey(row.itemKey)
-        local saved = {key = key, link = row.appearanceLink, name = A.CachedItemName(key, row.appearanceLink, row.itemName or row.name),
-            quantity = row.totalQuantity, browsePrice = row.minPrice, seen = observedAt, checked = false}
-        run.catalogue[i] = saved
-        if complete and not summary then run.marketByKey[A.Key(key)] = saved end
+        local saved=run.catalogue[i]
+        if not saved or not sameKey(saved.key,row.itemKey) then
+            saved={key=A.Market.CopyKey(row.itemKey),checked=false}
+            run.catalogue[i]=saved
+        end
+        local name=row.itemName or row.name
+        if not saved.name or saved.link~=row.appearanceLink or (name and saved.name~=name) then
+            saved.name=A.CachedItemName(saved.key,row.appearanceLink,name)
+        end
+        saved.link,saved.quantity,saved.browsePrice,saved.seen=row.appearanceLink,row.totalQuantity,row.minPrice,observedAt
+        if bulkByID then
+            local id=saved.key.itemID
+            local variants=bulkByID[id]
+            if variants then variants[#variants+1]=saved else bulkByID[id]={saved} end
+        elseif complete and not summary then run.marketByKey[A.Key(saved.key)] = saved end
     end
     if complete then
         for i = #run.catalogue, #results + 1, -1 do run.catalogue[i] = nil end
@@ -270,12 +289,16 @@ function S:BrowseEvent()
             report(string.format("Market catalogue received: %d variants. Saving starting prices and quantities...", #results))
             return
         end
+        if bulkByID then
+            run.phase,run.bulkByID="prepare_bulk",bulkByID
+            report(string.format("Market index complete: %d item variants. Preparing bulk snapshot...",#results))
+            return
+        end
         run.browse = run.catalogue
         run.classifyIndex, run.materialQueue, run.gearQueue = 1, {}, {}
         run.classifyRetry, run.seenKeys = {}, {}
-        run.phase = run.useBulk and "prepare_bulk" or "classify"
-        report(string.format("Market index complete: %d item variants. %s", #results,
-            run.useBulk and "Preparing bulk snapshot..." or "Loading item details..."))
+        run.phase = "classify"
+        report(string.format("Market index complete: %d item variants. Loading item details...",#results))
         return
     end
     if #results <= run.lastCount then run.noProgress = run.noProgress + 1 else run.noProgress = 0 end
@@ -363,7 +386,7 @@ function S:Classify(entry)
     local saved = run.marketByKey[keyString]
     if saved then
         saved.gear, saved.commodity = gear, info.isCommodity
-        saved.name = A.ResolveName(key, entry.link, saved.name)
+        saved.name = A.ResolveName(key, entry.link, saved.name,info)
         if run.gearOnly and gear then run.catalogue[#run.catalogue+1]=saved;run.marketCount=#run.catalogue end
     end
     if query.material then run.materialQueue[#run.materialQueue + 1] = query
@@ -401,12 +424,6 @@ function S:ClassifyTick()
     run.materialQueue, run.gearQueue = nil, nil
     run.queueIndex, run.phase = 0, "search"
     if run.gearOnly then run.phase="gear_prices";return end
-    if run.useBulk and run.marketCount > 0 then
-        run.phase = "bulk_wait"
-        self:Queue("ReplicateItems")
-        report("Requesting one bulk market snapshot. Listings will be processed locally.")
-        return
-    end
     self:NextSearch()
 end
 
@@ -464,17 +481,14 @@ function S:BulkEvent()
     local r = self.run
     if not r or r.phase~="bulk_wait" or r.waiting~="bulk_wait" then return end
     local ok, count = pcall(AH.GetNumReplicateItems)
-    if not ok or type(count) ~= "number" or count <= 0 then self:BulkFallback("Bulk snapshot was unavailable or empty."); return end
+    if not ok or type(count)~="number" or count<=0 or count>=math.huge or count~=math.floor(count) then
+        self:BulkFallback("Bulk snapshot was unavailable or empty."); return
+    end
     r.waiting, r.phase, r.method = nil, "bulk_read", "bulk"
     r.action,r.throttleSince,r.browse,r.classifyRetry=nil,nil,nil,nil
     r.skipped,r.metadataMissing,r.classified=0,0,0
     r.bulkCount, r.bulkIndex, r.bulkDone = count, 0, 0
-    r.bulkRetry, r.bulkByID, r.bulkTotals = {}, {}, {}
-    for _, saved in ipairs(r.catalogue) do
-        local id = saved.key.itemID
-        r.bulkByID[id] = r.bulkByID[id] or {}
-        table.insert(r.bulkByID[id], saved)
-    end
+    r.bulkRetry, r.bulkTotals, r.bulkObservedAt = {}, {}, time()
     report(string.format("Bulk snapshot received: %d listings. Processing locally...", count))
 end
 
@@ -509,36 +523,38 @@ end
 function S:ReadBulkResult(index)
     local r = self.run
     -- Replicate APIs use zero-based indices and return whole-stack buyouts.
-    local info = {AH.GetReplicateItemInfo(index)}
-    local id, quantity, buyout = info[17], info[3], info[10]
-    if not id or not quantity or quantity <= 0 then return false end
+    local name,_,quantity,quality,_,_,_,minBid,_,buyout,bid,_,_,owner,fullOwner,_,id,complete=AH.GetReplicateItemInfo(index)
+    if not id or id<=0 or not quantity or quantity <= 0 then return false end
+    -- A valid item outside the frozen catalogue cannot be resolved by
+    -- repeatedly requesting its metadata. Preserve the partial-scan flag.
+    if complete~=false and not r.bulkByID[id] then return false,true end
     local link = AH.GetReplicateItemLink(index)
-    if not link or info[18] == false then
+    if not link or complete == false then
         A.RequestItemData(id)
         return false
     end
-    local quality=info[4]
-    local needsItem=quality==nil or quality>=2 and quality<=4 or A.ItemYields[id]~=nil
-    for _,candidate in ipairs(r.bulkByID[id] or {}) do if (candidate.key.itemLevel or 0)>0 then needsItem=true;break end end
+    local needsLevel=false
+    for _,candidate in ipairs(r.bulkByID[id] or {}) do if (candidate.key.itemLevel or 0)>0 then needsLevel=true;break end end
+    local needsItem=needsLevel or quality==nil or quality>=2 and quality<=4 or A.ItemYields[id]~=nil
     local item=needsItem and A.ReadItem(link,id) or nil
-    if needsItem and not item then return false end
+    if needsItem and (not item or needsLevel and not item.level) then return false end
     local saved = bulkKey(r, id, link, item)
-    if not saved then return false end
-    saved.name=A.CachedItemName(saved.key,link,info[1]) or item and item.name or saved.name
+    if not saved then return false,true end
+    saved.name=A.CachedItemName(saved.key,link,name) or item and item.name or saved.name
     saved.link=saved.link or link
     saved.gear=item and A.GetYields(item)~=nil or false
     local keyString = A.Key(saved.key)
     local total = r.bulkTotals[keyString] or {quantity = 0}
     r.bulkTotals[keyString] = total
     total.quantity = total.quantity + quantity
-    A.ObserveListingPrices(total,(info[11] or 0)>0 and info[11] or info[8],buyout)
+    A.ObserveListingPrices(total,(bid or 0)>0 and bid or minBid,buyout)
     if buyout and buyout > 0 then
         local unit = buyout / quantity
         total.price = math.min(total.price or unit, unit)
         if r.materialSet[id] then A.AddPrice(r.prices, id, unit, quantity)
-        elseif saved.gear and not bulkOwned(info[14], info[15]) then
+        elseif saved.gear and not bulkOwned(owner,fullOwner) then
             r.offers[#r.offers + 1] = {item = item, key = saved.key, quantity = quantity, buyout = buyout,
-                seenAt = time(), snapshotOnly = true, ownershipUnknown = not info[14] and not info[15]}
+                seenAt = r.bulkObservedAt, snapshotOnly = true, ownershipUnknown = not owner and not fullOwner}
         end
     end
     return true
@@ -549,9 +565,10 @@ function S:ReadBulkTick()
     local processed = 0
     local budget = A.WorkBudget(250, 2)
     while r.bulkIndex < r.bulkCount and processed < 250 and budget() do
-        local ok, loaded = pcall(self.ReadBulkResult, self, r.bulkIndex)
+        local ok, loaded, unmatched = pcall(self.ReadBulkResult, self, r.bulkIndex)
         if not ok then self:Stop("Bulk data error: " .. tostring(loaded)); return end
-        if not loaded then table.insert(r.bulkRetry, r.bulkIndex)
+        if unmatched then r.skipped,r.bulkDone=r.skipped+1,r.bulkDone+1
+        elseif not loaded then table.insert(r.bulkRetry, r.bulkIndex)
         else r.bulkDone = r.bulkDone + 1 end
         r.bulkIndex, processed = r.bulkIndex + 1, processed + 1
     end
@@ -564,10 +581,10 @@ function S:ReadBulkTick()
         local i = r.bulkRetryHead
         while i <= last and budget() do
             local index = r.bulkRetry[i]
-            local ok, loaded = pcall(self.ReadBulkResult, self, index)
+            local ok, loaded, unmatched = pcall(self.ReadBulkResult, self, index)
             if not ok then self:Stop("Bulk data error: " .. tostring(loaded)); return end
             if loaded then r.bulkDone = r.bulkDone + 1
-            elseif GetTime() >= r.bulkDeadline then
+            elseif unmatched or GetTime() >= r.bulkDeadline then
                 r.skipped, r.bulkDone = r.skipped + 1, r.bulkDone + 1
             else table.insert(r.bulkPending, index) end
             i = i + 1
@@ -673,6 +690,7 @@ function S:ReadResult(index)
     local c = run.current
     local row = A.ReadSearchListing(c.key,index,c.commodity)
     if not row then return false end
+    if row.quantity==0 then return true end
     local price,lot=A.SearchListingAmounts(row,c.commodity)
     if A.FirstListingObservation(run.priceSeen,row.auctionID,index) then
         run.currentQuantity = run.currentQuantity + row.quantity
@@ -751,6 +769,7 @@ function S:Finish()
     local run = self.run
     if run.method == "bulk" then
         run.phase, run.finalizeIndex = "finalize", run.finalizeIndex or 1
+        run.bulkObservedAt=run.bulkObservedAt or time()
         local budget = A.WorkBudget(250, 2)
         while run.finalizeIndex <= #run.catalogue and budget() do
             local saved = run.catalogue[run.finalizeIndex]
@@ -758,7 +777,7 @@ function S:Finish()
             if total then
                 saved.price, saved.quantity, saved.checked, saved.bulk = total.price, total.quantity, true, true
                 saved.listingBid,saved.listingBuyout=total.listingBid,total.listingBuyout or false
-                saved.seen = time(); run.checked = run.checked + 1
+                saved.seen = run.bulkObservedAt; run.checked = run.checked + 1
             end
             run.finalizeIndex = run.finalizeIndex + 1
         end
@@ -804,6 +823,18 @@ function S:Finish()
     if A.CheckDealAlerts then A.pendingDealAlerts = true end
 end
 
+-- Advance bounded, local work on spare frames. Loading retries and all
+-- requests still use the ordinary polling interval and server throttle.
+function S:HasLocalWork()
+    local r=self.run
+    if not r then return false end
+    local phase=r.phase
+    return phase=="summary" or phase=="prepare_candidates" or phase=="gear_catalogue" or phase=="finalize"
+        or phase=="read" and r.readIndex<=r.readCount
+        or phase=="bulk_read" and r.bulkIndex<r.bulkCount
+        or phase=="candidate_filter" and r.candidateIndex>1
+        or phase=="classify" and not r.metadataDeadline
+end
 function S:Tick()
     local run = self.run
     if not run then return end

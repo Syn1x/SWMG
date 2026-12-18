@@ -20,6 +20,12 @@ local function useful(name)
     return name ~= "" and not name:match("^%[%s*%]$") and not name:match("^[Ii]tem %d+$")
         and not name:match("^Loading item")
 end
+local function requestLabel(id)
+    if id and GetTime()-(A.nameRequests[id] or -100)>=5 then
+        A.nameRequests[id]=GetTime()
+        A.RequestItemData(id)
+    end
+end
 local function nameStore()
     if not A.db then return end
     local interface,locale=select(4,GetBuildInfo()),GetLocale and GetLocale() or "enUS"
@@ -107,12 +113,13 @@ function A.WarmItemNames()
     end
     if q.head > q.tail then q.rows, q.head, q.tail = {}, 1, 0 end
 end
-function A.ResolveName(key, link, fallback)
+function A.ResolveName(key, link, fallback, keyInfo)
     local id = key and key.itemID
     local cacheKey = key and A.Key(key)
     local name = A.CachedItemName(key, link, fallback)
     if name then return name end
-    local info = key and C_AuctionHouse.GetItemKeyInfo(key)
+    local info = keyInfo
+    if info==nil and key then info=C_AuctionHouse.GetItemKeyInfo(key) end
     local sample = link
     if not sample and key and C_AuctionHouse.GetItemKeySampleLink then sample = C_AuctionHouse.GetItemKeySampleLink(key) end
     name = sample and sample:match("|h%[(.-)%]|h")
@@ -123,10 +130,7 @@ function A.ResolveName(key, link, fallback)
     if useful(name) then
         return remember(cacheKey, name, true)
     end
-    if id and C_Item.RequestLoadItemDataByID and GetTime() - (A.nameRequests[id] or -100) >= 5 then
-        A.nameRequests[id] = GetTime()
-        A.RequestItemData(id)
-    end
+    requestLabel(id)
     return nil
 end
 local rarityHex = {[0]="ff9d9d9d", [1]="ffffffff", [2]="ff1eff00", [3]="ff0070dd",
@@ -206,10 +210,7 @@ function A.SetItemIcon(texture, row)
         if C_Item.GetItemIconByID then icon = C_Item.GetItemIconByID(ref) end
         if not icon then icon = select(10, C_Item.GetItemInfo(ref)) end
         -- Share the name-loader throttle; rendering never starts an AH query.
-        if not icon and C_Item.RequestLoadItemDataByID and GetTime() - (A.nameRequests[id] or -100) >= 5 then
-            A.nameRequests[id] = GetTime()
-            A.RequestItemData(id)
-        end
+        if not icon then requestLabel(id) end
     end
     -- Always replace the texture when a row is reused after paging/filtering.
     texture:SetTexture(icon or QUESTION_ICON); texture:Show()

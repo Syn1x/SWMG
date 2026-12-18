@@ -26,6 +26,31 @@ local function beginBulk()
     F.bulk({F.bulkRow(10940,10,10000),F.bulkRow(10938,10,40000),F.bulkRow(101,1,1000)})
     T.tick();eq(S.run.waiting,'bulk_wait')
 end
+test('a fully loaded variant outside the browse catalogue skips without a metadata timeout',function()
+    reset();beginBulk()
+    F.bulk({F.bulkRow(10940,3,300),F.bulkRow(101,1,500,'Other',77),F.bulkRow(987654,1,20)})
+    T.event('REPLICATE_ITEM_LIST_UPDATE');T.tick()
+    check(not S:Busy());check(not A.snapshot.complete);eq(A.snapshot.skipped,2)
+    eq(A.prices[10940].quantity,3);eq(#A.offers,0);eq(callCount('search'),0)
+end)
+test('local bulk slices advance between polls without sending extra auction calls',function()
+    reset();beginBulk();local rows={}
+    for i=1,601 do rows[i]=F.bulkRow(10940,1,200) end
+    F.bulk(rows);T.event('REPLICATE_ITEM_LIST_UPDATE')
+    local onUpdate=A.eventFrame.scripts.OnUpdate
+    for _=1,3 do
+        check(S:HasLocalWork());onUpdate(A.eventFrame,.016)
+    end
+    check(not S:Busy());eq(A.prices[10940].quantity,601)
+    eq(callCount('bulk'),1);eq(callCount('search'),0)
+end)
+test('empty commodity rows cannot lower the current minimum in a detailed scan',function()
+    reset();local key=T.key(10940)
+    F.listings(10940,{{unitPrice=1,quantity=0},{unitPrice=95,quantity=3}},true,true)
+    local run={current={commodity=true,material=true,key=key},priceSeen={},currentListingPrices={},currentQuantity=0,currentPrices={}}
+    S.run=run;check(S:ReadResult(1));check(S:ReadResult(2));S.run=nil
+    eq(run.currentMinimum,95);eq(run.currentQuantity,3);eq(run.currentListingPrices.listingBuyout,95)
+end)
 test('live searches and scan retries count anonymous rows independently of identical numeric auction IDs',function()
     reset()
     local rows={{unitPrice=150,quantity=8},{auctionID=1,unitPrice=95,quantity=3},{auctionID=1,unitPrice=95,quantity=3}}
@@ -55,6 +80,7 @@ test('cold market catalogue goes directly to bulk without loading unrelated meta
     C_Item.RequestLoadItemDataByID=function()loads=loads+1 end
     local ok,err=pcall(function()
         F.start(rows,'bulk');eq(S.run.phase,'bulk_wait');eq(S.run.skipped,0);eq(loads,0)
+        eq(next(S.run.marketByKey),nil);eq(S.run.bulkByID[26000][1],S.run.catalogue[6000])
         T.tick();eq(callCount('bulk'),1);eq(callCount('search'),0);eq(loads,0);eq(#S.run.catalogue,6000)
     end)
     C_Item.RequestLoadItemDataByID=old;assert(ok,err)
@@ -70,6 +96,11 @@ test('bulk non-equipment unit asks do not depend on full item cache records',fun
     local herb=F.bulkRow(2447,20,1000);herb[1],herb[4]='Peacebloom',1;F.bulk({herb})
     T.tick();T.event('REPLICATE_ITEM_LIST_UPDATE');T.tick()
     check(A.snapshot.complete);eq(A.marketSnapshot[1].price,50);eq(A.marketSnapshot[1].name,'Peacebloom');eq(#A.offers,0)
+end)
+test('bulk prices and offers are dated at receipt even when processing finishes later',function()
+    reset();beginBulk();local stamp=time();T.event('REPLICATE_ITEM_LIST_UPDATE')
+    T.advance(3);T.tick()
+    check(A.snapshot.complete);eq(A.marketSnapshot[3].seen,stamp);eq(A.offers[1].seenAt,stamp)
 end)
 test('slow bulk responses get a visible wait and still finish after the old timeout',function()
     reset();beginBulk();T.tick(60);eq(S.run.phase,'bulk_wait')

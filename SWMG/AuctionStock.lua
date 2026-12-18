@@ -245,7 +245,7 @@ function A.ListedAuctionsText()
     if partial and summary.priced==0 then return "Listed value pending",nil,true,summary.expires end
     local title=saved and "Last listed" or "Listed"
     if partial then title=title.." (known)" end
-    local afterFee=math.floor(summary.gross*(100-A.db.settings.cut)/100)
+    local afterFee=A.NetProceeds(summary.gross,A.db.settings.cut)
     return title.."  "..A.MoneyText(summary.gross)..separator.."Est. after fee  "..A.MoneyText(afterFee),afterFee,partial,summary.expires
 end
 -- Redraws reuse the subtotal until a delivery is due or the AH supplies
@@ -277,7 +277,7 @@ local function pendingSummary()
 end
 
 local function netMail(gross)
-    return math.floor(gross*(100-A.db.settings.cut)/100)
+    return A.NetProceeds(gross,A.db.settings.cut)
 end
 
 function A.PendingAuctionMailText()

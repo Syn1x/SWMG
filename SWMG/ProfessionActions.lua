@@ -6,6 +6,11 @@ function P:RequestCraftBatch(recipe, quantity, fn, id)
     local previous=self.requestedBatch
     local batch={recipe=recipe, spell=self.RecipeSpellID(recipe), total=quantity, done=0, spells=0, seenCasts={},
         db=A.db, scope=A.Market.scope, lastActivity=GetTime()}
+    -- Some profession clients report the first result without a start event.
+    -- Capture a baseline before dispatch. A request alone never consumes lots.
+    if recipe.ownerVerified and not recipe.incomplete and recipe.key and recipe.reagents then
+        batch.before=A.BagSnapshot(false,true)
+    end
     -- The client can dispatch craft events from inside the API call.
     self.requestedBatch=batch
     local ok,result=pcall(fn,id,quantity)
@@ -89,6 +94,7 @@ local function startCraft(r,snapshot)
     end
     snapshot=snapshot or A.BagSnapshot(false,true)
     return {recipe=r,before=snapshot,required=required,keys=keys,started=GetTime(),
+        costOrder=A.CraftReceiptOrder(r),
         reservationWatch=A.TrackCraftReservation(r,snapshot),spells=0,results=0,casts={}}
 end
 
@@ -96,6 +102,9 @@ function P:ObserveCraft(id,fromSpell)
     if not id then return end
     local r=A.FeatureState().recipes[tostring(id)]
     if r and not r.ownerVerified then r=nil end
+    local batch=self.requestedBatch
+    if batch and not batch.status and batch.db==A.db and batch.scope==A.Market.scope
+        and batch.spell==id and batch.recipe.ownerVerified then r=batch.recipe end
     -- Avoid a profession scan for each unrelated player spell.
     if not r and not fromSpell then
         for _,candidate in pairs(self:State().recipes) do
@@ -119,7 +128,12 @@ function P:ObserveCraft(id,fromSpell)
             elseif self.RecipeSpellID(run.recipe)==self.RecipeSpellID(r) then return end
         end
     end
-    self.craftRun=startCraft(r)
+    local before
+    if batch and batch.recipe==r then
+        if batch.db==A.db and batch.scope==A.Market.scope and GetTime()-batch.lastActivity<2 then before=batch.before end
+        batch.before=nil
+    end
+    self.craftRun=startCraft(r,before)
 end
 
 -- Each reagent is read from the FIFO ledger once per bag update. Keep its
@@ -138,7 +152,7 @@ local function recordCrafts(run,casts,yield)
         if not key then return end
         materials[#materials+1]={key=key,n=n,lots={},index=1}
     end
-    for _,m in ipairs(materials) do A.CostLots(m.key,m.n*casts,true,nil,m.lots) end
+    for _,m in ipairs(materials) do A.CostLots(m.key,m.n*casts,true,run.before.at,m.lots,run.costOrder) end
     local entry
     for i=1,casts do
         local inputs,cost,complete={},0,true
@@ -151,12 +165,17 @@ local function recordCrafts(run,casts,yield)
                 lot.quantity,left=lot.quantity-n,left-n
                 if lot.quantity==0 then m.index=m.index+1 end
             end
-            inputs[#inputs+1]={key=m.key,quantity=m.n,cost=known==m.n and paid or nil,knownCost=paid}
+            inputs[#inputs+1]={key=m.key,quantity=m.n,cost=known==m.n and paid or nil,knownCost=paid,
+                knownQuantity=known~=m.n and known or nil}
+            if known~=m.n then
+                A.CostCheck("inputs",r.name,"missing "..(m.n-known).." x reagent #"..m.key.itemID)
+            end
             cost,complete=cost+paid,complete and known==m.n
         end
         entry=A.AddLedger({kind="Craft output",key=A.Market.CopyKey(r.key),name=r.name,link=r.link,
             quantity=yield,remaining=yield,unitCost=complete and cost/yield or nil,cost=complete and cost or nil,
             recipeID=r.id,inputs=inputs,cash=0,source=complete and "Confirmed craft; recorded ingredient costs" or "Confirmed craft; some ingredient costs unknown"})
+        A.CostCheck(complete and "complete" or "partial")
     end
     return entry
 end
@@ -164,7 +183,10 @@ end
 function P:TransactionTick()
     local run=self.craftRun
     if not run then return end
-    if GetTime()-run.started>45 then self.craftRun=nil;self.status="Craft tracking timed out. No cost was recorded.";return end
+    if GetTime()-run.started>45 then
+        if run.confirmed then A.CostCheck("missed",run.recipe.name,"bag changes did not match the recipe") end
+        self.craftRun=nil;self.status="Craft tracking timed out. No cost was recorded.";return
+    end
     if not run.confirmed then return end
     local confirmed=math.max(1,run.spells or 0,run.results or 0)
     if run.bagChanged then
@@ -199,8 +221,13 @@ function P:TransactionTick()
     if not entry then return end
     -- Some clients emit only one craft start per batch. Retain the last
     -- verified snapshot briefly without keeping trading locked between casts.
-    self.lastCraft={recipe=r,after=run.after,at=GetTime(),db=A.db,scope=A.Market.scope,casts=run.casts}
-    if (run.spells or 0)>casts or run.nextRecipe then
+    local batch=self.requestedBatch
+    if batch and batch.recipe.id==r.id and batch.db==A.db and batch.scope==A.Market.scope then
+        batch.accounted=(batch.accounted or 0)+casts
+    else batch=nil end
+    self.lastCraft={recipe=r,after=run.after,at=GetTime(),db=A.db,scope=A.Market.scope,casts=run.casts,
+        result=run.lastResult,batch=batch}
+    if (run.spells or 0)>casts or run.nextRecipe or (batch and batch.accounted<batch.total and confirmed>casts) then
         local nextRun=startCraft(run.nextRecipe or r,run.after)
         self.craftRun=nextRun
         if nextRun and confirmed>casts then
@@ -284,12 +311,36 @@ function P:AppendTooltip(tooltip, row)
     end
 end
 function P:Event(event, arg, arg2, arg3)
+    local batch=self.requestedBatch
+    if batch and batch.before and not self.craftRun and not batch.status and batch.db==A.db
+        and batch.scope==A.Market.scope and GetTime()-batch.lastActivity<=45 then
+        local result=event=="TRADE_SKILL_ITEM_CRAFTED_RESULT" and type(arg)=="table" and arg.itemID==batch.recipe.itemID
+            and not arg.isEnchant and not arg.bonusCraft and not arg.firstCraftReward
+        local cast=event=="UNIT_SPELLCAST_SUCCEEDED" and arg=="player" and arg3 and arg3==batch.spell
+        if result or cast then
+            local run=startCraft(batch.recipe,batch.before)
+            batch.before=nil
+            if run then run.bagChanged=true;self.craftRun=run end
+        end
+    end
     if self.requestedBatch then batchEvent(self.requestedBatch,event,arg,arg2,arg3) end
     A.CraftReservationEvent(event,arg,arg2,arg3)
     if event=="UNIT_SPELLCAST_START" and arg=="player" then self:ObserveCraft(arg3,true)
     elseif event == "TRADE_SKILL_CRAFT_BEGIN" then self:ObserveCraft(arg)
-    elseif event == "TRADE_SKILL_ITEM_CRAFTED_RESULT" and self.craftRun and type(arg) == "table" then
-        local run=self.craftRun
+    elseif event == "TRADE_SKILL_ITEM_CRAFTED_RESULT" and type(arg) == "table" then
+        local run,previous=self.craftRun,self.lastCraft
+        -- Some clients emit a single start and one result per cast, without
+        -- spell successes. Resume only the same requested batch. The exact
+        -- reagent and output deltas are still required before posting costs.
+        if not run and previous and previous.batch and previous.batch==batch and batch.spells==0 and batch.accounted<batch.total
+            and (not batch.status or batch.status=="Complete") and previous.result and previous.result~=arg
+            and previous.db==A.db and previous.scope==A.Market.scope and GetTime()-previous.at<=45
+            and batch.recipe.itemID==arg.itemID and previous.recipe.itemID==arg.itemID
+            and not arg.isEnchant and not arg.firstCraftReward and not arg.bonusCraft then
+            run=startCraft(previous.recipe,previous.after)
+            if run then run.bagChanged=true;self.craftRun=run end
+        end
+        if not run then return end
         if not arg.isEnchant and not arg.firstCraftReward and not arg.bonusCraft and arg.itemID==run.recipe.itemID and arg~=run.lastResult then
             local old=math.max(run.spells or 0,run.results or 0)
             run.lastResult,run.results=arg,(run.results or 0)+1

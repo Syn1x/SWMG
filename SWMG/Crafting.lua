@@ -430,7 +430,7 @@ function A.CraftQuote(recipe, crafts, materialsOnly, preparedItem)
     if quote.price and not quote.incomplete and not quote.loading and not quote.bound then
         local gross = quote.price * quote.quantity
         quote.cutRate = A.db.settings.cut
-        quote.proceeds = math.floor(gross * (100 - quote.cutRate) / 100)
+        quote.proceeds = A.NetProceeds(gross,quote.cutRate)
         quote.saleFee = math.floor(gross) - quote.proceeds
         quote.profit = quote.proceeds - quote.cost
         quote.roi = quote.cost > 0 and quote.profit / quote.cost * 100 or nil
@@ -508,10 +508,10 @@ function A.CraftBatchMargin(recipe,target)
         return sum
     end
     local gross=quote.price*yield
-    local net=gross*(100-quote.cutRate)/100
+    local net=A.AdjustedValue(gross,quote.cutRate)
     if batch.available==crafts then
         batch.cost=math.ceil(cost(crafts))
-        batch.proceeds=math.floor(gross*crafts*(100-quote.cutRate)/100)
+        batch.proceeds=A.NetProceeds(gross*crafts,quote.cutRate)
         batch.profit=batch.proceeds-batch.cost
         batch.saleFee=math.floor(gross*crafts)-batch.proceeds
     end
@@ -670,7 +670,7 @@ local function screenRecipe(s,r,entry)
         local quote=candidateQuote(s,key)
         if unclear or not quote then uncertain=true else cost=cost+quote.value*reagent.quantity end
     end
-    local profit=not uncertain and math.floor(output.value*r.output*(1-s.cut/100))-cost or nil
+    local profit=not uncertain and A.NetProceeds(output.value*r.output,s.cut)-cost or nil
     -- An all-profession catalogue contains thousands of unpriced possibilities.
     -- Only saved positive estimates from outside this character are verified;
     -- the selected-price action remains available for deliberate exceptions.

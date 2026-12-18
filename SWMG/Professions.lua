@@ -213,7 +213,7 @@ function P:Returns(recipe, count)
     item.key = recipe.key
     local gross, source, breakdown = A.Value(item, A.MaterialQuotes(), A.db.priceCaps)
     if not recipe.ambiguous and gross then
-        q.deNet = math.floor(gross * q.quantity * (1 - A.db.settings.cut / 100) * (1 - A.db.settings.haircut / 100))
+        q.deNet = A.NetProceeds(gross*q.quantity,A.db.settings.cut,A.db.settings.haircut)
         q.deProfit, q.deSource, q.breakdown = q.deNet - q.cost, source, breakdown
     end
     q.vendorNet = (item.vendor or 0) * q.quantity
@@ -312,7 +312,7 @@ function P:ResaleTick()
                 local stats = A.PriceStats(row.key)
                 local item = A.ReadItem(row.link, row.key.itemID)
                 local vendor = item and item.bindType ~= 1 and item.vendor or nil
-                local resale = stats.days >= 3 and stats.median30 and math.floor(stats.median30 * (1 - A.db.settings.cut / 100)) - price - relistCost
+                local resale = stats.days >= 3 and stats.median30 and A.NetProceeds(stats.median30,A.db.settings.cut) - price - relistCost
                 local vp = vendor and vendor - price
                 if (resale and resale > 0) or (vp and vp > 0) then
                     rows[#rows + 1] = {key = row.key, link = row.link, name = name, price = price, quantity = row.quantity,savedEstimate=true,

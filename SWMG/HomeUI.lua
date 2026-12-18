@@ -141,7 +141,19 @@ function A.BuildHomeUI(f)
         local textWidth=cardWidth-28
         card.title=label(card,c[1],14,-10,textWidth,20,muted);card.value=label(card,"Preparing...",14,-33,textWidth,25,gold);card.note=label(card,"",14,-62,textWidth,20,muted)
         local target=c[2]
-        A.HelpTip(card,c[1],"Open "..(target=="ProfitLoss" and "the profit / loss report" or target=="Crafting" and "crafting profits" or "the saved market")..".")
+        if target=="ProfitLoss" then
+            A.HelpTip(card,c[1],function()
+                local m=v.model
+                local text="Counts recorded gains and losses on the sale day. Collecting mail later can change your gold balance."
+                if m and m.pricedSales<m.sales then
+                    text=text.."\n"..m.pricedSales.." of "..m.sales.." sales have complete costs. "
+                        ..A.PlainMoney(math.floor(m.excludedNet+.5)).." in net sales is excluded until costs are known."
+                end
+                return text.."\nClick to open Profit / loss."
+            end)
+        else
+            A.HelpTip(card,c[1],"Open "..(target=="Crafting" and "crafting profits" or "the saved market")..".")
+        end
         card:SetScript("OnClick",function()if target=="ProfitLoss"then A.EnsureSuitePage(target);A.RestoreViewChoices(f,target);f.profitLoss.accountSelection=nil end;A.OpenSuite(target)end);v.cards[i]=card
     end
     if mage then v.mageCard=buildMageCard(f,p) end
@@ -218,9 +230,12 @@ function A.RefreshHome()
     end
     local dePending=A.DEPreparing()
     local missing=model and model.unknown>0 and model.todayValued==0
+    A.UpdateText(v.cards[1].title,model and model.unknown>0 and "Realized today (partial)" or "Today's realized profit")
     A.UpdateText(v.cards[1].value,missing and "Costs missing" or model and signed(model.today) or "Preparing...")
     v.cards[1].value:SetTextColor(A.ValueRGB(missing and "warning" or model and A.ProfitRole(model.today) or "muted"))
-    A.UpdateText(v.cards[1].note,model and (model.sales.." sales"..(model.unknown>0 and (" | "..A.WarningText(model.unknown.." unpriced",model.unknown)) or "")) or "Reading recorded outcomes")
+    A.UpdateText(v.cards[1].note,model and (model.pricedSales<model.sales
+        and A.WarningText(model.pricedSales.."/"..model.sales.." sales costed",model.unknown)
+        or model.sales.." sales"..(model.unknown>0 and (" | "..A.WarningText(model.unknown.." unpriced",model.unknown)) or "")) or "Reading recorded outcomes")
     local market=A.LatestMarketRecord()
     A.UpdateText(v.cards[2].value,tostring(market and A.ArchiveCount(market,"market") or 0));A.UpdateText(v.cards[2].note,market and A.PriceAge(market.meta.completedAt or market.meta.startedAt) or "Update market to collect prices")
     A.UpdateText(v.cards[3].value,model and tostring(model.crafts) or "Preparing...");A.UpdateText(v.cards[3].note,model and (model.learned.." learned recipes") or "Reading learned recipes")

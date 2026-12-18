@@ -253,22 +253,69 @@ function A.AuctionSaleAlert(event, arg, item, auctionID)
     else deliverSale(receipt) end
 end
 
-function A.CostLots(key, quantity, consume, through, held)
+-- Append-only between pruning and character merges. Keep references in
+-- ledger order, including exhausted lots a cancellation may return. Balances
+-- still live on the receipts, and this index never goes into SavedVariables.
+local costIndex,emptyLots=nil,{}
+-- Session counters only. No extra history and no per-frame ledger walk.
+function A.CostCheck(kind,name,reason)
+    local state=A.FeatureState()
+    local d=A.costChecks
+    if not d or d.state~=state then d={state=state};A.costChecks=d end
+    d[kind]=(d[kind] or 0)+1
+    if reason then d.last=(name or "Item").." - "..reason end
+end
+function A.CostEntries(state,key)
+    local ledger=state.ledger
+    local idx=costIndex
+    if not idx or idx.ledger~=ledger or #ledger<idx.count or ledger[idx.count]~=idx.tail then
+        idx={ledger=ledger,count=0,items={}}
+        costIndex=idx
+    end
+    for i=idx.count+1,#ledger do
+        local e=ledger[i]
+        if e.key and e.key.itemID and (e.kind=="Purchase" or e.kind=="DE output" or e.kind=="Craft output" or e.kind=="Transfer in") then
+            local id=e.key.itemID
+            local lots=idx.items[id]
+            if not lots then lots={};idx.items[id]=lots end
+            lots[#lots+1]=e
+        end
+    end
+    idx.count,idx.tail=#ledger,ledger[#ledger]
+    return idx.items[key.itemID] or emptyLots
+end
+function A.CostLots(key, quantity, consume, through, held, order)
     local state, remaining, cost, known, complete = A.FeatureState(), quantity, 0, 0, true
     local changed=false
     local now,token=time(),A.Key(key)
     local cutoff=now-A.HISTORY_SECONDS
     through=math.min(through or now,now)
-    for _, entry in ipairs(state.ledger) do
-        if (entry.kind == "Purchase" or entry.kind == "DE output" or entry.kind == "Craft output" or entry.kind == "Transfer in")
-            and (entry.remaining or 0)>0 and entry.at>=cutoff and entry.at<=through and entry.key and A.Key(entry.key)==token then
-            local take = math.min(remaining, entry.remaining)
-            if held then held[#held+1]={id=entry.id,unitCost=entry.unitCost,quantity=take} end
-            if entry.unitCost ~= nil then cost, known = cost + take * entry.unitCost, known + take else complete = false end
-            remaining = remaining - take
-            if consume then entry.remaining = entry.remaining - take;changed=changed or take>0 end
-            if remaining == 0 then break end
+    local reserved=consume and order and order.amounts[token] or 0
+    local function take(entry,limit)
+        local n=math.min(remaining,entry.remaining,limit)
+        if held then held[#held+1]={id=entry.id,unitCost=entry.unitCost,quantity=n} end
+        if entry.unitCost~=nil then cost,known=cost+n*entry.unitCost,known+n else complete=false end
+        remaining=remaining-n
+        if consume then entry.remaining=entry.remaining-n;changed=true end
+        return n
+    end
+    -- Defer ordinary stock only for an active, delivered recipe order.
+    -- Keep FIFO within the order and for any other reagents in this craft.
+    local deferred=reserved>0 and {} or nil
+    for _,entry in ipairs(A.CostEntries(state,key)) do
+        if (entry.remaining or 0)>0 and entry.at>=cutoff and entry.at<=through
+            and A.Key(entry.key)==token then
+            if deferred then
+                if reserved>0 and entry.craftFor==order.key and entry.at>=(order.at or 0) then
+                    reserved=reserved-take(entry,reserved)
+                end
+                if entry.remaining>0 then deferred[#deferred+1]=entry end
+            else take(entry,remaining) end
+            if remaining==0 then break end
         end
+    end
+    if deferred and remaining>0 then
+        for _,entry in ipairs(deferred) do take(entry,remaining);if remaining==0 then break end end
     end
     if changed then A.ledgerRevision=(A.ledgerRevision or 0)+1 end
     return remaining == 0 and complete and cost or nil, cost, known, quantity-remaining
@@ -296,7 +343,7 @@ function A.RecordDEConversion(item, outputs)
         if not outputPrices[id] then actual = nil; break end
         actual = actual + outputPrices[id] * quantity
     end
-    local factor = (1 - A.db.settings.cut / 100) * (1 - A.db.settings.haircut / 100)
+    local settings=A.db.settings
     if cost and total > 0 then
         for id, quantity in pairs(outputs) do
             A.AddLedger({kind = "DE output", key = A.KeyForLink(id), name = A.Materials[id] or tostring(id), quantity = quantity,
@@ -305,8 +352,8 @@ function A.RecordDEConversion(item, outputs)
         end
     end
     A.AddLedger({kind = "Disenchant", key = key, name = item.name, link = item.link, quantity = 1, cash = 0, cost = inputCost,
-        outputs = recordedOutputs, outputPrices = outputPrices, expectedNet = expected and math.floor(expected * factor),
-        actualNet = actual and math.floor(actual * factor),
+        outputs = recordedOutputs, outputPrices = outputPrices, expectedNet = expected and A.NetProceeds(expected,settings.cut,settings.haircut),
+        actualNet = actual and A.NetProceeds(actual,settings.cut,settings.haircut),
         source = cost and total > 0 and "Recorded input cost transferred to DE outputs"
             or inputCost and "Consumed item; output cost allocation unavailable" or "Consumed item; acquisition cost unknown"})
 end
@@ -319,8 +366,10 @@ function A.RecordTrade(p, auctionID)
     local row = p.row or {key = p.key, name = p.name, link = p.link, quantity = p.quantity}
     if p.kind == "item" or p.kind == "commodity" then
         local quantity = p.kind == "item" and row.quantity or p.quantity
+        local plan=p.craftOrder and p.craftOrder.plan
         A.AddLedger({kind = "Purchase", key = A.Market.CopyKey(row.key), name = row.name, link = row.link,
             quantity = quantity, remaining = quantity, unitCost = p.total / quantity, cash = -p.total, source = "Server confirmed",
+            craftFor=plan and not plan.writ and plan.reservationKey or nil,
             origin = p.sniperOrder and "Sniper" or nil})
         A.budgetSpent = (A.budgetSpent or 0) + p.total
     elseif p.kind == "post" then
@@ -354,24 +403,53 @@ function A.RecordTrade(p, auctionID)
 end
 function A.RecordSale(invoice)
     local state,candidates,now=A.FeatureState(),{},time()
+    local posts,exact={},false
     for _, post in ipairs(state.posts) do
-        if post.status == "Active" and post.name == invoice.name and post.remaining >= invoice.quantity
+        if post.status == "Active" and post.name == invoice.name and post.remaining>0
             and (not invoice.key or A.Key(post.key)==A.Key(invoice.key))
-            and (not post.at or post.at>=now-32*86400)
-            and math.abs(post.price * invoice.quantity - invoice.gross) <= 1 then candidates[#candidates + 1] = post end
+            and (not post.at or post.at>=now-32*86400 and post.at<=now)
+            and math.abs(post.price * invoice.quantity - invoice.gross) <= 1 then
+            local same=post.price*invoice.quantity==invoice.gross
+            if same and not exact then posts,candidates,exact={},{},true end
+            if same or not exact then
+                posts[#posts+1]=post
+                if post.remaining>=invoice.quantity then candidates[#candidates+1]=post end
+            end
+        end
     end
-    local soldAt,chosen,clock=A.ResolveSaleTime(state,invoice,candidates)
-    local matched = chosen or candidates[1]
+    local eligible=A.SaleCandidates(state,invoice,candidates,now)
+    local group=A.GroupedSale(state,invoice,posts,eligible,now)
+    -- An auction disappearing can also mean it sold. Fall back to the
+    -- original receipt candidates when no alternative listing exists.
+    if #eligible>0 then candidates=eligible end
+    local soldAt,chosen,clock
+    if group then
+        soldAt,clock=group.at,group.clock
+    elseif #posts>0 and #candidates==0 then
+        -- Unresolved split invoice. Don't consume a different sale notice.
+        soldAt=now
+        local identity=posts[1]
+        for _,p in ipairs(posts) do
+            if A.Key(p.key)~=A.Key(identity.key) then identity=nil;break end
+        end
+        if identity then invoice.key,invoice.link=identity.key,identity.link end
+    else soldAt,chosen,clock=A.ResolveSaleTime(state,invoice,candidates) end
+    local matched = not group and (chosen or candidates[1])
     for _, candidate in ipairs(candidates) do
         if not chosen and matched and A.Key(candidate.key) ~= A.Key(matched.key) then matched = nil; break end
     end
     local cost, knownCost, knownQuantity
-    if matched then
+    if group then
+        invoice.key,invoice.link=group.key,group.link
+        knownCost,knownQuantity=group.cost,group.known
+        if knownQuantity==invoice.quantity then cost=knownCost end
+    elseif matched then
         invoice.key, invoice.link = matched.key, matched.link
         matched.remaining = matched.remaining - invoice.quantity
+        if matched.pendingReturn then matched.pendingReturn=math.min(matched.pendingReturn,matched.remaining) end
         matched.deposit = math.max(0, matched.deposit - invoice.deposit)
-        if matched.remaining == 0 then matched.status = "Sold" end
-    elseif #candidates==0 and not invoice.key then
+        if matched.remaining == 0 then matched.status = "Sold";matched.pendingReturn=nil end
+    elseif #posts==0 and not invoice.key then
         -- A settled sale can outlive its posting receipt. Resolve only a
         -- single recorded identity, never a market-price or name guess across
         -- variants. Exhausted lots still participate in ambiguity detection.
@@ -388,8 +466,12 @@ function A.RecordSale(invoice)
     if matched and matched.lots then
         knownCost,knownQuantity=A.SettlePostedCosts(matched,invoice.quantity)
         if knownQuantity==invoice.quantity then cost=knownCost end
-    elseif invoice.key then
+    elseif not group and invoice.key and (matched or #posts==0) then
         cost,knownCost,knownQuantity=A.CostLots(invoice.key,invoice.quantity,true,soldAt)
+    end
+    if not cost then
+        A.CostCheck("sales",invoice.name,(matched or group) and "listing has incomplete costs"
+            or #posts>0 and "ambiguous sale receipt" or "no matching purchase or craft")
     end
     return A.AddLedger({kind = "Sale", key = invoice.key, name = invoice.name, link = invoice.link,
         at=soldAt,recordedAt=now,saleClock=clock,
@@ -398,7 +480,8 @@ function A.RecordSale(invoice)
         proceeds = invoice.gross - invoice.fee, fee = invoice.fee, refund = invoice.deposit,
         cost = cost, knownCost = knownCost, knownQuantity = knownQuantity,
         profit = cost and invoice.gross - invoice.fee - cost,
-        source=cost and "Settled invoice; recorded FIFO cost"
+        source=group and cost and "Settled invoice from multiple listings"
+            or cost and "Settled invoice; recorded FIFO cost"
             or (knownQuantity or 0)>0 and ("Settled invoice. Costs recorded for "..knownQuantity.." of "..invoice.quantity.." units.")
             or "Settled invoice; cost basis unknown"})
 end
@@ -726,6 +809,21 @@ function A.ProfitLoss(days)
     A.profitLossCache = {state = state, ledger = state.ledger, days = days, revision = revision, minute = minute, result = result}
     return result
 end
+-- Preserve list identity and cached views when nothing has expired. Entries
+-- can arrive out of timestamp order (e.g. mail collected the next day).
+local function retainedEntries(list,cutoff)
+    if not list then return {} end
+    local kept
+    for i,entry in ipairs(list) do
+        if (entry.at or 0)<cutoff then
+            if not kept then
+                kept={}
+                for j=1,i-1 do kept[j]=list[j] end
+            end
+        elseif kept then kept[#kept+1]=entry end
+    end
+    return kept or list
+end
 function A.PruneFeatureHistory(cutoff)
     for scope, saved in pairs(A.db.inventory or {}) do
         for _, place in ipairs({"bags", "bank", "mail", "auctions", "neutralAuctions"}) do if saved[place] and saved[place].at < cutoff then saved[place] = nil end end
@@ -736,15 +834,19 @@ function A.PruneFeatureHistory(cutoff)
             for key, depth in pairs(state[field] or {}) do if depth.at < cutoff then state[field][key] = nil end end
         end
         for _, field in ipairs({"ledger", "mailSeen", "posts", "saleMoments", "serviceLog", "gatherSessions", "walletHistory"}) do
-            local kept = {}
-            for _, entry in ipairs(state[field] or {}) do if (entry.at or 0) >= cutoff then kept[#kept + 1] = entry end end
-            state[field] = kept
+            local old=state[field]
+            state[field]=retainedEntries(old,cutoff)
+            if field=="ledger" and old and old~=state[field] then
+                if costIndex and costIndex.ledger==old then costIndex=nil end
+                if A.profitLossCache and A.profitLossCache.ledger==old then A.profitLossCache=nil end
+                A.ledgerRevision=(A.ledgerRevision or 0)+1
+            end
         end
         for _, field in ipairs({"vendorQuotes", "vendorStock", "cooldowns"}) do
             for key, entry in pairs(state[field] or {}) do if (entry.at or 0) < cutoff then state[field][key] = nil end end
         end
         for key, samples in pairs(state.learning or {}) do
-            local kept = {}; for _, event in ipairs(samples.events) do if event.at >= cutoff then kept[#kept + 1] = event end end
+            local kept=retainedEntries(samples.events,cutoff)
             if #kept == 0 then state.learning[key] = nil else samples.events = kept end
         end
     end

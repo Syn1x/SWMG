@@ -196,8 +196,12 @@ local function recordBrowsePrice(s,row)
     local info=AH.GetItemKeyInfo(row.key)
     local unit=info and info.isCommodity==true
     if not unit and not s.recipeBulk and s.recipeItems[row.key.itemID] then return false end
-    M:Remember(row.key,row.name,row.price,row.quantity,false,
-        {basis=unit and 'unit' or 'starting',source='List refresh',commodity=unit==true})
+    local name=A.ResolveName(row.key,row.link,row.name,info or false)
+    -- Every item in this refresh refers to the same preceding full scan.
+    -- Cache absence as well, including the first refresh after installation.
+    if s.priceSource==nil then s.priceSource=A.LatestMarketRecord() or false end
+    M:Remember(row.key,name,row.price,row.quantity,false,
+        {basis=unit and 'unit' or 'starting',source='List refresh',commodity=unit==true,market=s.priceSource})
     publish(s,row.key,row.price,row.quantity,not unit)
     s.updated=s.updated+1
     return true

@@ -108,13 +108,15 @@ Replace the `SWMG` addon folder with the new release while WoW is closed. Keep y
 
 The internal saved-data variable remains `ForeverDisenchantDB` for compatibility. The game saves it in the account's `SavedVariables/SWMG.lua`; these personal files are never included in releases.
 
-Large saves use versioned typed chunks so scan history cannot exceed Lua's constant limit. Version 0.9.164 adds compact arrays and repeated-string references, plus verified compressed scan blocks prepared in bounded background work. Previously readable saves remain supported; interrupted migration retains its original scan. Daily history keeps price sums and sample counts so future merges remain weighted correctly. Completed compressed blocks are reused at logout. Keep a backup before downgrading: releases before 0.9.164 cannot read storage format 2 or compressed scan format 3. Unknown or unreadable saves pause the addon rather than overwriting the file.
+SWMG 0.9.376 reads earlier saves and automatically compacts repeated live price checks when WoW saves the UI. The five most recent full scans stay detailed. Older full scans use weighted daily averages within the same 90-day window. You can still look up prices offline. **Back up your save before upgrading if you may need to downgrade.** Older versions cannot read format 4. SWMG pauses on an unreadable save to protect the original.
 
 For an old installation still named `ForeverDisenchant`: close WoW, back up its addon and saved files, and copy each account's `ForeverDisenchant.lua` save to `SWMG.lua` only if an SWMG save does not already exist. Install the new SWMG folder and disable the old addon. Restart the client.
 
 ## License, feedback and credits
 
-**Settings > Runtime checks** shows background timings and recent task errors for the current session. Refresh list keeps the existing scan catalogue and updates shared quotes; the top bar distinguishes price checks from local result recalculation. Recipe pages retain completed results until prices, filters, recipe data or relevant price-age limits change.
+**Settings → Runtime checks** shows the slowest tabs, craft cost coverage, the latest missing cost, saved data size and recent errors. To investigate a slowdown, click **Sample 15 seconds**, repeat the slow action, then return and click **Refresh checks**. Local timings measure addon work. Server response time is separate.
+
+**Refresh list** keeps the existing scan catalogue and updates shared quotes. The top bar distinguishes price checks from local result recalculation. Recipe pages retain completed results until prices, filters, recipe data or relevant price-age limits change.
 
 When reporting a problem, include the SWMG version, the page/action involved, any Lua error, and whether the issue occurs at the auction house or offline. Please do not post your full saved data publicly.
 

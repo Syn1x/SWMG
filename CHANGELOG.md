@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.9.376
+
+- Improved cost tracking for repeated crafting, delayed inventory changes and missing craft start events.
+- Improved cost matching when a cancelled item is reposted at the same price or several sales share one payout.
+- Added session counts and the latest missing cost to Settings → Runtime checks.
+- Reduced the size of saved price checks while preserving the 90-day history, offline prices and existing daily averages.
+- Added timings for individual tabs and a 15-second background task sample.
+- Limited memory used by derived price estimates and released outdated scan views.
+- Improved material price checks for incomplete, empty and repeated auction listings.
+- Added upgrade, offline history and release validation checks.
+
+The new compact save format requires SWMG 0.9.376 or later. Back up your save before upgrading if you plan to switch back to an older version.
+
+## 0.9.375
+
+- Reduced repeated work when completing a market scan and refreshing a list of recipes and materials.
+- Spread local scan processing across frames while keeping auction house request limits in place.
+- Fixed a delay when a bulk scan returned item variants missing from the original catalogue.
+- Sped up matching purchases to crafting costs, sales and auction returns on characters with long histories.
+- Kept cached reports and receipt lookups available when the hourly history check finds nothing to remove.
+- Fixed one-copper rounding differences in fee and price buffer calculations, including disenchant batch estimates.
+- Added checks for incomplete listings, empty price levels and invalid purchase quotes.
+
+## 0.9.374
+
+- Fixed missing costs when a single auction payout covers several listings of the same item at the same price.
+- Matched repeated cancellation returns to their original costs so reposts can carry those costs forward.
+- Prioritized delivered material orders for the recipe they were purchased for.
+- Added a one-time check for previously unmatched invoices with exact sold-listing records. Existing sale amounts and manually entered costs stay intact.
+- Home now flags incomplete daily profit and shows how many sales have full cost records. Hover for the net sales still missing costs.
+
+## 0.9.373
+
+- Centered the Avg/unit heading and prices in the highlighted Crafting column.
+
 ## 0.9.372
 
 - Added a highlighted Avg/unit column beside Max/unit in Crafting. After Check prices, each ingredient shows the weighted average for the planned purchase, including any extra units from whole stacks.

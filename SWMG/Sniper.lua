@@ -621,7 +621,7 @@ local function refreshResale(v,s)
         result.resaleChecked=true
     end
     local price=result and result.resalePrice
-    local profit=quantity==0 and 0 or price and not missing and math.floor(price*quantity*(100-cut)/100)-spent
+    local profit=quantity==0 and 0 or price and not missing and A.NetProceeds(price*quantity,cut)-spent
     local value=profit and A.MoneyText(profit,"profit") or "--"
     local summary="Est. profit if all resold  "..value.."   |   "..(result and result.name or text).." × "..quantity.." bought   |   Spent  "..(missing and "unknown" or A.Money(spent))
     local detail

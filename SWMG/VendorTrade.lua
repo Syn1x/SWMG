@@ -121,7 +121,7 @@ function A.VendorFlipQuote(q,token)
     if not quote.price or quote.price<=0 or not quote.at or quote.at<time()-A.HISTORY_SECONDS
         or not A.QualityPrice(q.key,quote.at,quote.complete) then return nil,"unpriced" end
     local settings=A.db.settings
-    local net=math.floor(quote.price*q.bundle*(1-settings.cut/100)*(1-settings.haircut/100))
+    local net=A.NetProceeds(quote.price*q.bundle,settings.cut,settings.haircut)
     if net<=q.price then return nil,"unprofitable" end
     local status=q.restricted and "Restricted" or q.available==0 and "Sold out" or q.available==-1 and "Unlimited"
         or q.available and ("Limited: "..q.available) or "Stock unknown"

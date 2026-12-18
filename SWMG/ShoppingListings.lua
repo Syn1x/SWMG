@@ -9,13 +9,37 @@ function A.SearchResultState(key,commodity)
     else
         count,full=api.GetNumItemSearchResults(key),api.HasFullItemSearchResults(key)
     end
-    local missing=count==nil or api.HasSearchResults and not api.HasSearchResults(key) or not full and count==0
+    local missing=type(count)~="number" or count<0 or count>=math.huge or count~=math.floor(count)
+        or api.HasSearchResults and not api.HasSearchResults(key) or not full and count==0
     return count,full,missing
 end
 
+local function valid(n,minimum,maximum)
+    return type(n)=="number" and n>=minimum and n<=maximum
+end
+local function whole(n,minimum,maximum)
+    return valid(n,minimum,maximum) and n==math.floor(n)
+end
+-- Auction results can be incomplete while a page changes. Do not let a
+-- malformed count create stock or a missing unit price replace a good quote.
+function A.ValidSearchListing(row,commodity)
+    if type(row)~="table" or not whole(row.quantity,0,1e12) then return false end
+    if row.auctionID~=nil and not whole(row.auctionID,0,2^64) then return false end
+    if row.quantity==0 then return true end
+    if row.owners~=nil and type(row.owners)~="table" then return false end
+    if row.totalNumberOfOwners~=nil and not whole(row.totalNumberOfOwners,0,1e12) then return false end
+    if row.numOwnerItems~=nil and type(row.numOwnerItems)~="number" then return false end
+    if commodity then
+        return valid(row.unitPrice,1,1e14)
+    end
+    return (row.buyoutAmount==nil or valid(row.buyoutAmount,0,1e14))
+        and (row.bidAmount==nil or valid(row.bidAmount,0,1e14))
+end
 function A.ReadSearchListing(key,index,commodity)
-    if commodity then return C_AuctionHouse.GetCommoditySearchResultInfo(key.itemID,index) end
-    return C_AuctionHouse.GetItemSearchResultInfo(key,index)
+    local row
+    if commodity then row=C_AuctionHouse.GetCommoditySearchResultInfo(key.itemID,index)
+    else row=C_AuctionHouse.GetItemSearchResultInfo(key,index) end
+    if A.ValidSearchListing(row,commodity) then return row end
 end
 
 function A.FirstListingObservation(seen,auctionID,index)
@@ -37,7 +61,15 @@ function A.ListingSupply(row)
 end
 function A.CompetingSearchQuantity(row,commodity,lot)
     local own=row.containsOwnerItem or row.containsAccountItem or (row.owners and row.owners[1]=="player")
-    if commodity then return math.max(0,row.quantity-(row.numOwnerItems or (own and row.quantity or 0))),own end
+    if commodity then
+        local mine=row.numOwnerItems
+        -- Keep total stock for auction-position estimates, but an invalid
+        -- owner count cannot establish how much is available to purchase.
+        if mine~=nil and not whole(mine,0,row.quantity) then return 0,own end
+        -- An explicit zero is authoritative even if the owner flag lingers.
+        if own and mine==nil then return 0,true end
+        return math.max(0,row.quantity-(mine or 0)),own
+    end
     return own and 0 or lot,own
 end
 

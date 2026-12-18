@@ -12,6 +12,22 @@ end
 local function reservationKey(r)
     return r and r.key and (tostring(r.id).."/"..A.Key(r.key)) or nil
 end
+-- Capture before the bag event consumes the reservation. Only a delivered
+-- order provides a stronger match than ordinary inventory FIFO.
+function A.CraftReceiptOrder(recipe)
+    local key=reservationKey(recipe)
+    local shopping=A.FeatureState().craftShopping
+    local order=shopping and shopping.orders and shopping.orders[key]
+    if not order then return end
+    local amounts={}
+    for k,n in pairs(order.amounts) do
+        local credit=shopping.items and shopping.items[k]
+        if credit and credit.incoming==0 and credit.bags>0 then
+            amounts[k]=math.min(n,credit.bags)
+        end
+    end
+    if next(amounts) then return {key=key,amounts=amounts,at=order.at} end
+end
 local function materialLimits(recipe)
     local key=recipeKey(recipe);if not key then return end
     local cache=A.craftMaterialLimits
@@ -1082,25 +1098,29 @@ end
 function A.ValidateCappedCommodityDepth(p,maximum)
     -- The server's unit quote can be an average. Verify the actual price
     -- ladder too, so cheap units cannot mask an above-limit price tier.
-    local AH=C_AuctionHouse;local id=p.key and p.key.itemID
-    if not id or not AH.HasFullCommoditySearchResults(id) then return false,"Material listings are incomplete. Check prices again." end
-    local count=AH.GetNumCommoditySearchResults(id);local left,total,previous=p.quantity,0,0
-    for i=1,math.min(count or 0,2000)do
-        local r=AH.GetCommoditySearchResultInfo(id,i)
-        if not r or not whole(r.unitPrice,1,1e12) or not whole(r.quantity,0,100000000)
-            or r.unitPrice<previous then return false,"Material listings changed. Check prices again." end
-        previous=r.unitPrice
-        local own=r.containsOwnerItem or r.containsAccountItem or r.owners and r.owners[1]=="player"
-        local available=math.max(0,r.quantity-(r.numOwnerItems or (own and r.quantity or 0)))
-        if available>0 then
-            if r.unitPrice>maximum then
-                local order=p.craftOrder
-                if order and order.plan.buyFullBatch then order.entry.nextAboveLimit=r.unitPrice end
-                return false,"The live tier at "..A.Money(r.unitPrice).." each exceeds your material price limit of "..A.Money(maximum)..". Nothing bought."
-            end
-            local take=math.min(left,available);total=total+take*r.unitPrice;left=left-take
-            if left==0 then
-                return total==p.total,total~=p.total and "Server quote and listed prices differ. Nothing bought; Check prices again." or nil
+    if not p.key or not p.key.itemID then return false,"Missing material. Check prices again." end
+    local count,full,missing=A.SearchResultState(p.key,true)
+    if missing or not full then return false,"Material listings are incomplete. Check prices again." end
+    local left,total,previous,seen=p.quantity,0,0,{}
+    for i=1,math.min(count,2000)do
+        local r=A.ReadSearchListing(p.key,i,true)
+        if not r then return false,"Material listings changed. Check prices again." end
+        if r.quantity>0 and A.FirstListingObservation(seen,r.auctionID,i) then
+            if not whole(r.unitPrice,1,1e12) or not whole(r.quantity,0,100000000)
+                or r.numOwnerItems~=nil and not whole(r.numOwnerItems,0,r.quantity)
+                or r.unitPrice<previous then return false,"Material listings changed. Check prices again." end
+            previous=r.unitPrice
+            local available=A.CompetingSearchQuantity(r,true)
+            if available>0 then
+                if r.unitPrice>maximum then
+                    local order=p.craftOrder
+                    if order and order.plan.buyFullBatch then order.entry.nextAboveLimit=r.unitPrice end
+                    return false,"The live tier at "..A.Money(r.unitPrice).." each exceeds your material price limit of "..A.Money(maximum)..". Nothing bought."
+                end
+                local take=math.min(left,available);total=total+take*r.unitPrice;left=left-take
+                if left==0 then
+                    return total==p.total,total~=p.total and "Server quote and listed prices differ. Nothing bought; Check prices again." or nil
+                end
             end
         end
     end

@@ -68,6 +68,17 @@ function A.Value(item, prices, caps, strictHistory)
     return gross, source, breakdown, historyPending
 end
 
+-- Keep percentages in the numerator until the final divide. For example,
+-- floor(90 * (1 - 30/100)) can otherwise lose one copper. Only apply a
+-- buffer where requested. Settled invoices always use the actual fee.
+function A.AdjustedValue(gross,cut,buffer)
+    if not buffer or buffer==0 then return gross*(100-cut)/100 end
+    return gross*(100-cut)*(100-buffer)/10000
+end
+function A.NetProceeds(gross,cut,buffer)
+    return math.floor(A.AdjustedValue(gross,cut,buffer))
+end
+
 function A.Evaluate(listing, prices, settings, caps, values)
     if not listing.buyout or listing.buyout <= 0 or not listing.quantity
         or listing.quantity < 1 or listing.owned then return nil, "not-buyable" end
@@ -86,8 +97,8 @@ function A.Evaluate(listing, prices, settings, caps, values)
     end
     if not gross then return nil, source end
     local grossTotal = gross * listing.quantity
-    local afterFee = grossTotal * (1 - settings.cut / 100)
-    local unroundedNet = afterFee * (1 - settings.haircut / 100)
+    local afterFee = A.AdjustedValue(grossTotal,settings.cut)
+    local unroundedNet = A.AdjustedValue(grossTotal,settings.cut,settings.haircut)
     local net = math.floor(unroundedNet)
     local profit = net - listing.buyout
     return {item = listing.item, key = listing.key, auctionID = listing.auctionID,

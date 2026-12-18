@@ -36,6 +36,25 @@ local function reload()
     A.archiveRevision=A.archiveRevision+1;index()
 end
 
+test("90 days of offline prices survive daily rollup and two compact reloads without AH traffic",function()
+    local scans={}
+    for i=1,90 do scans[i]=record(i,time()-(90-i)*DAY,100+i,i) end
+    reset(scans);A.ahOpen=false
+    local calls=#T.calls()
+    local key=T.key(10940);local points={}
+    for i=1,12 do points[i]={at=time()-12+i,price=200+i,quantity=5,basis="unit",commodity=true,source="Live query"} end
+    M.history[A.Key(key)]={key=key,name="Dust",points=points,price=212,seen=time(),quantity=5}
+    migrate()
+    for _=1,2 do
+        reload()
+        local series=history()
+        eq(#series,90)
+        for i=1,90 do eq(series[i].price,100+i) end
+        eq(A.LastAuctionPrice(key).unit.price,212)
+        eq(A.LastAuctionPrice(T.key(101)).unit.price,190)
+        eq(#T.calls(),calls)
+    end
+end)
 test("daily retention keeps five full scans and the oldest in-window day",function()
     local scans={record(1,time()-90*DAY+100,90,1),record(2,day(10)+100,100,4),record(3,day(10)+200,200,10),
         record(4,day(7)+1,300,2),record(5,time(),400,3)}

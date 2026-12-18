@@ -3,6 +3,7 @@ local A, M, test, eq, check, near = T.A, T.M, T.test, T.eq, T.check, T.near
 local originalCreate, originalParent, originalAH, originalLib = CreateFrame, UIParent, AuctionHouseFrame, LibStub
 local function geometry(f, width, height)
     f.width, f.height, f.scale = width, height, 1
+    f.SetJustifyH=function(self,value)self.justifyH=value end
     f.SetWordWrap=function(self,value)self.wrap=value end
     f.SetMaxLines=function(self,value)self.maxLines=value end
     local createFontString=f.CreateFontString
@@ -460,7 +461,9 @@ test('craft material headings and single-line prices fit the panel across scales
         host:SetSize(size==18 and 1400 or 900,size==18 and 1000 or 620)
         A.RefreshSuite()
         eq(v.headings.average:GetText(),'Avg/unit')
+        eq(v.headings.average.justifyH,'CENTER');eq(v.headings.cost.justifyH,'RIGHT')
         for _,row in ipairs(v.rows)do
+            eq(row.average.justifyH,'CENTER');eq(row.cost.justifyH,'RIGHT')
             local x=0
             for _,key in ipairs({'name','have','buy','limit','average','cost'})do
                 local cell,h=row[key],v.headings[key]

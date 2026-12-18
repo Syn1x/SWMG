@@ -331,7 +331,7 @@ function A.RefreshSellingDraft()
         text = "Set a unit price or check this item's competing listings."
         if unit and unit > 0 and quantity and quantity >= 1 and quantity <= 100000 and quantity == math.floor(quantity) then
             text = "Total: " .. A.MoneyText(unit * quantity) .. "  |  After fee if sold: "
-                .. A.MoneyText(math.floor(unit * quantity * (1 - A.db.settings.cut / 100)))
+                .. A.MoneyText(A.NetProceeds(unit*quantity,A.db.settings.cut))
         end
         if price then
             local label=offer.unknownSplit and "Owners unclear: " or offer.matchOwn and "Only yours: "
@@ -1073,10 +1073,7 @@ function A.BuildSuite()
     end)
     f:Hide()
 end
-function A.RefreshSuite()
-    if A.DeferUIRefresh("Suite") then return end
-    local f = A.suite
-    if not f or not f.tab then return end
+local function renderSuite(f)
     local busy = M:Busy() or A.Scanner:Busy() or M.pending ~= nil or A.cancelUndercutBatch~=nil
     f.settingsButton:SetEnabled(not M.pending)
     f.settingsButton.icon:SetAlpha(M.pending and .35 or 1)
@@ -1137,7 +1134,11 @@ function A.RefreshSuite()
     end
     if f.tab == "Diagnostics" then
         f.status:Hide(); f.tablePanel:Hide()
-        f.diagnosticsText:SetText(A.DiagnosticsText()); return
+        local text=f.diagnosticsText
+        text:SetText(A.DiagnosticsText())
+        local height=math.max(470,(text:GetStringHeight() or 0)+24)
+        text:SetHeight(height);f.diagnosticsBody:SetHeight(height)
+        return
     end
     if f.tab == "Settings" then
         f.status:Hide(); f.tablePanel:Hide()
@@ -1495,6 +1496,15 @@ function A.RefreshSuite()
     if A.RefreshItemPane then A.RefreshItemPane(r) end
     if A.RefreshFeatureControls then A.RefreshFeatureControls(busy) end
     if A.RefreshRecipeSettings then A.RefreshRecipeSettings()end
+end
+
+function A.RefreshSuite()
+    if A.DeferUIRefresh("Suite") then return end
+    local f=A.suite
+    if not f or not f.tab then return end
+    local tab,start=f.tab,A.Milliseconds()
+    renderSuite(f)
+    A.RecordTiming("Tab / "..tab,start)
 end
 
 -- Item history occupies the AH body, keeping the existing top navigation.

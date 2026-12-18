@@ -223,8 +223,16 @@ function A.BuildWorkflowUI(f)
     local p = f.panels.Diagnostics
     button(p, "Refresh checks", 210, -80, 155, function() A.RefreshSuite() end)
     button(p, "Sample 15 seconds", 385, -80, 175, function() A.StartPerformanceSample(); A.RefreshSuite() end)
-    button(p, "Reset timings", 580, -80, 155, function() A.timings, A.allocationSample, A.profileUntil, A.profileStatus = nil, nil, nil, nil; A.RefreshSuite() end)
-    f.diagnosticsText = label(p, "", 25, -130, 1020, 470)
+    button(p, "Reset timings", 580, -80, 155, function() A.timings, A.allocationSample, A.profileUntil, A.profileStatus, A.detailUntil = nil, nil, nil, nil, nil; A.RefreshSuite() end)
+    local scroll=CreateFrame("ScrollFrame",nil,p,"UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT",25,-130);scroll:SetPoint("BOTTOMRIGHT",-50,40)
+    local body=CreateFrame("Frame",nil,scroll);body:SetSize(975,470);scroll:SetScrollChild(body)
+    local text=body:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+    text:SetPoint("TOPLEFT");text:SetWidth(975);text:SetJustifyH("LEFT");text:SetJustifyV("TOP")
+    f.diagnosticsBody,f.diagnosticsText=body,A.Style(text,"Font")
+    scroll:SetScript("OnSizeChanged",function(_,width)
+        if width and width>0 then body:SetWidth(width);text:SetWidth(width) end
+    end)
     end)
     A.RegisterSuiteBuilder(f,"ProfitLoss",function() A.BuildProfitLossUI(f) end)
 end

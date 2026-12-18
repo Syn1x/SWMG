@@ -242,7 +242,7 @@ end
 function M:CommodityQuote(unit, total)
     local p = self.pending
     if not p or p.kind ~= "commodity" or not (p.state=="quote" or p.sniperOrder and p.state=="review") then return end
-    if p.sniperOrder and type(total)=="number" and total<p.quantity then
+    if type(total)=="number" and total<p.quantity then
         self:FailTrade("Invalid quote total for this quantity.");return
     end
     callState(p,"Quote received","COMMODITY_PRICE_UPDATED")
@@ -319,7 +319,7 @@ function M:PreparePost(row, quantity, price, duration, deferReview, source)
     if source~="Sniper" and A.SaveSellProfile then A.SaveSellProfile(row, quantity, price, A.SellProfile(row.key).floor or 0, duration, true) end
     self.pending = {kind = "post", state = "review", row = row, quantity = quantity, price = price,
         duration = duration, deposit = deposit, at = GetTime(), source=source}
-    local net = math.floor(price * quantity * (1 - A.db.settings.cut / 100))
+    local net = A.NetProceeds(price*quantity,A.db.settings.cut)
     local warning = ""
     local _, _, _, _, _, _, _, _, _, _, vendor = C_Item.GetItemInfo(row.link)
     if vendor and price < vendor then warning = "\nCAUTION: unit price is below vendor value." end

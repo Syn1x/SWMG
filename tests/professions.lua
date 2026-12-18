@@ -193,6 +193,46 @@ local function craftFixture(cost)
     if cost then A.AddLedger({kind = 'Purchase', key = key(10940), quantity = 2, remaining = 2, unitCost = cost, cash = -cost * 2}) end
     return r, counts, function() return casts end
 end
+test('a requested craft without a start event still needs a matching receipt and exact bag deltas',function()
+    reset();local r,counts=craftFixture(30)
+    check(P:RequestCraftBatch(r,1,function() end,1))
+    counts[10940],counts[101]=0,1
+    T.event('BAG_UPDATE_DELAYED');P:TransactionTick()
+    T.event('TRADE_SKILL_ITEM_CRAFTED_RESULT',{itemID=101,quantity=1,bonusCraft=true})
+    eq(#A.features.ledger,1);check(not P.craftRun)
+    T.event('TRADE_SKILL_ITEM_CRAFTED_RESULT',{itemID=101,quantity=1});P:TransactionTick()
+    eq(#A.features.ledger,2);eq(A.RecordedCost(r.key,1),60);eq(A.RecordedCost(key(10940),1),nil)
+    P.requestedBatch=nil;P.lastCraft=nil
+end)
+test('result-only repeated casts retain costs across delayed bag events and ignore replays',function()
+    reset();local r,counts=craftFixture(30);counts[10940]=6
+    A.AddLedger({kind='Purchase',key=key(10940),quantity=4,remaining=4,unitCost=45})
+    check(P:RequestCraftBatch(r,3,function() T.event('TRADE_SKILL_CRAFT_BEGIN',1) end,1))
+    for i=1,3 do
+        local receipt={itemID=101,quantity=1}
+        if i==2 then counts[10940],counts[101]=2,2;T.event('BAG_UPDATE_DELAYED') end
+        T.event('TRADE_SKILL_ITEM_CRAFTED_RESULT',receipt)
+        counts[10940],counts[101]=6-2*i,i;T.event('BAG_UPDATE_DELAYED');P:TransactionTick()
+        T.event('TRADE_SKILL_ITEM_CRAFTED_RESULT',receipt);P:TransactionTick()
+        eq(#A.features.ledger,2+i);check(not P.craftRun)
+    end
+    T.event('TRADE_SKILL_ITEM_CRAFTED_RESULT',{itemID=101,quantity=1})
+    eq(A.RecordedCost(key(101),3),240);check(not P.craftRun);eq(A.costChecks.complete,3)
+    P.requestedBatch=nil;P.lastCraft=nil
+end)
+test('confirmed craft takes its delivered recipe order before older unrelated stock',function()
+    reset();local r,counts=craftFixture(900)
+    local mat=A.Key(key(10940));local token=r.id..'/'..A.Key(r.key)
+    local plan={reservationKey=token}
+    A.RecordTrade({kind='commodity',key=key(10940),name='Dust',quantity=2,total=160,craftOrder={plan=plan}})
+    A.features.craftShopping={items={[mat]={bags=0,incoming=2}},orders={[token]={amounts={[mat]=2},at=time()}}}
+    eq(A.CraftReceiptOrder(r),nil)
+    A.SyncCraftMaterialInventory({[mat]=2});eq(A.CraftReceiptOrder(r).amounts[mat],2)
+    T.event('TRADE_SKILL_CRAFT_BEGIN',1);T.event('UNIT_SPELLCAST_SUCCEEDED','player','cast1',1)
+    counts[10940],counts[101]=0,1;T.event('BAG_UPDATE_DELAYED');P:TransactionTick()
+    eq(A.features.ledger[3].unitCost,160);eq(A.features.ledger[2].remaining,0);eq(A.features.ledger[1].remaining,2)
+    eq(A.CraftReceiptOrder(r),nil)
+end)
 T.clockTest('delayed or coalesced bags keep verified costs for every repeated flask cast',function()
     reset();local r,counts=craftFixture(30)
     counts[10940]=6

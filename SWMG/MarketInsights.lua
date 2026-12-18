@@ -398,7 +398,7 @@ local function refreshShoppingCard(card,row,report,pending,days)
     A.UpdateText(card.stock.value,number(counted and (live.individualListings and live.listedBuyoutUnits or #live.rows) or own and own.quantity or report and report.latest and report.latest.quantity))
     A.UpdateText(card.salesPerDay.value,number(report and report.perDay))
     A.UpdateText(card.vendor.value,priceText(compare and compare.vendor))
-    A.UpdateText(card.afterFee.value,priceText(buyout and math.floor(buyout*(1-A.db.settings.cut/100))))
+    A.UpdateText(card.afterFee.value,priceText(buyout and A.NetProceeds(buyout,A.db.settings.cut)))
     if row.vendorBargain and row.vendor then
         local stack=not row.commodity
         local cost=stack and row.total or row.price

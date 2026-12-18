@@ -187,6 +187,29 @@ test('bulk finalization yields and never marks a partially finalized market comp
     A.Scanner:Finish(); check(not A.Scanner:Busy()); eq(A.snapshot.checked, 600); check(A.snapshot.complete)
     drain(); eq(A.ArchiveCount(A.ScanLog()[1], 'market'), 600)
 end)
+test('derived price caches rotate and stale scan objects release without touching saved prices',function()
+    reset()
+    local c={}
+    for i=1,5 do A.CachePriceResult(c,'k'..i,i,3) end
+    eq(c.k1,nil);eq(c.k2,nil);eq(c.k3,3);eq(c.k5,5)
+    A.CachePriceResult(c,'k4',40,3);eq(c.k4,40);eq(c.k3,3)
+    local old={}
+    A.itemNameQueue={source=old};A.linkKeySource=old;A.linkKeyIndex={}
+    A.scanViewCache={source=old};A.nextViewCleanup=nil;A.backgroundState=nil
+    local before=A.db.history
+    A.BackgroundTick()
+    eq(A.itemNameQueue,nil);eq(A.linkKeySource,nil);eq(A.scanViewCache,nil);eq(A.db.history,before)
+end)
+test('runtime checks show page timings, local task samples and the latest missing receipt',function()
+    reset();A.timings=nil
+    A.StartPerformanceSample();A.RecordTiming('Task / HistoryWork',A.Milliseconds()-2)
+    A.RecordTiming('Tab / Crafting',A.Milliseconds()-3)
+    A.CostCheck('partial','Flask','missing 2 x reagent #10940')
+    local body=A.PerformanceText()
+    check(body:find('HistoryWork',1,true) and body:find('Crafting',1,true))
+    check(body:find('1 incomplete',1,true) and body:find('reagent #10940',1,true))
+    A.detailUntil=nil;A.timings=nil
+end)
 test('live diagnostics feature-detect profiler and memory APIs and throttle memory collection', function()
     reset(); local oldProfiler, oldEnum, oldUpdate, oldRead = C_AddOnProfiler, Enum, UpdateAddOnMemoryUsage, GetAddOnMemoryUsage
     C_AddOnProfiler, Enum, UpdateAddOnMemoryUsage, GetAddOnMemoryUsage = nil, nil, nil, nil

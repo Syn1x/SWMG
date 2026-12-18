@@ -20,7 +20,7 @@ The TOC is the authoritative load order. All runtime modules receive the same ad
 | --- | --- |
 | DE data and valuation | DisenchantData, Overrides, Engine, Inventory, DEBatch |
 | Auction transport and scans | Scanner, Market, SharedMarket, ListRefresh |
-| Saved observations and prices | Persistence, LibDeflate, ArchiveStorage, HistoryRetention, Snapshot, DECache, DEPreview, SavedMarket, HistoryIndex |
+| Saved observations and prices | Persistence, PriceStorage, LibDeflate, ArchiveStorage, HistoryRetention, Snapshot, DECache, DEPreview, SavedMarket, HistoryIndex |
 | Quotes, orders and trade confirmation | Trading, TradeProgress, CraftShopping, SellingSelection, OwnedAuctions |
 | Crafting models and catalogue | Crafting, Professions, RecipeCatalogue, CraftCatalogue, CraftDE |
 | Recipe/Favor/writ/crate comparisons | RecipeDiscovery, FavorRecipes, Writs, Crates, FirstAid |

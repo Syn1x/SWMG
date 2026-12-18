@@ -209,7 +209,7 @@ function P:CraftDEQuote(recipe, count, preparedItem, listJob)
     q.minimumOutput = recipe.minimumOutput
     q.cut, q.haircut = A.db.settings.cut, A.db.settings.haircut
     q.grossDE = gross * q.quantity
-    q.deNet = math.floor(q.grossDE * (1 - q.cut / 100) * (1 - q.haircut / 100))
+    q.deNet = A.NetProceeds(q.grossDE,q.cut,q.haircut)
     -- Ingredient stacks may have fractional-copper unit asks. Round the cost
     -- up, so a sub-copper difference never creates a false positive.
     q.cost = math.ceil(q.cost)
