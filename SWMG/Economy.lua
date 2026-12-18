@@ -1,5 +1,5 @@
 local _, A = ...
-local defaults = {tooltips = true, learnDE = true, useLearned = true, minDESamples = 30,
+local defaults = {tooltips = true, lootRolls = true, learnDE = true, useLearned = true, minDESamples = 30,
     alerts = true, saleAlerts = true, saleSound = true, alertSound = false, autoCompetitors = false, conservative = true, craftSafePrices = false,
     uiScale = 1, fontSize = 13, farmTransparency = 20, glow = true, glowSpeed = 1, glowBrightness = 1, budget = 0, includeAlts = false}
 A.OptionDefaults = defaults

@@ -24,8 +24,11 @@ In **Selling**, gold coins show faction quantities and silver coins show neutral
 - Unlearned recipe discovery, Merchant's Favor recipe vendors and First Aid vendor-profit comparisons.
 - Writ and crate comparisons by total cost, reputation or Favor, with per-character writ completion and best-case costs after Coin Pouch rewards.
 - Vendor bargains, mailbox collection, transaction records and profit/loss tracking.
-- Item tooltips with saved auction values and applicable disenchant values.
+- Optional item tooltips with saved auction values and applicable disenchant values.
+- Optional SW Loot tracker for dungeon roll choices, numbers and winners.
 - A shared auction-house interface with a home dashboard, detachable window, resizing and consistent colors.
+
+Open **Settings → Items, pricing and loot** to switch **Item tooltip values** and **Dungeon loot** on or off independently. Both default to on. Turning off SW Loot leaves WoW's own roll prompts available.
 
 ## SW Farm
 

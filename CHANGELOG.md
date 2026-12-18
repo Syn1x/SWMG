@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.378
+
+- Fixed overlapping market pages counting the same item variant more than once. The scanner keeps the latest usable price and quantity for each exact variant.
+- Preserved valid rows and flagged incomplete scans when a result has no usable item ID.
+- Fixed repeated prices in older detailed scans giving extra weight to daily averages and stock counts.
+- Automatic 24-hour charts now show the freshest price series. Longer ranges use the newest series when coverage is tied. Catalogue prices and verified unit buyouts stay separate.
+
+## 0.9.377
+
+- Added a Dungeon loot switch in Settings. Turning it off closes SW Loot and stops tracking dungeon rolls.
+- Renamed the tooltip switch to Item tooltip values and placed it beside Dungeon loot. Existing tooltip preferences are preserved.
+
 ## 0.9.376
 
 - Improved cost tracking for repeated crafting, delayed inventory changes and missing craft start events.

@@ -259,7 +259,7 @@ function R:Clear()
     end
 end
 function R:Start(id,ms)
-    if type(id)~="number" or not dungeon() then return end
+    if not self.enabled or type(id)~="number" or not dungeon() then return end
     for _,r in ipairs(self.rolls) do if r.id==id then return end end
     if #self.rolls==0 then
         for _,event in ipairs(watch) do pcall(self.events.RegisterEvent,self.events,event) end
@@ -314,10 +314,19 @@ local function event(_,name,a,b)
         if R:Chat(read(a)) then R:Render() end
     elseif R:Encounter(read(a),read(b)) then R:Render() end
 end
-function R:Login()
-    if self.events then return end
-    self.events=CreateFrame("Frame")
-    self.events:SetScript("OnEvent",event)
+function R:Configure()
+    local enabled=A.Option("lootRolls")
+    if self.enabled==enabled then return end
+    self.enabled=enabled
+    if not enabled then
+        self:Clear()
+        if self.events then self.events:UnregisterAllEvents() end
+        return
+    end
+    if not self.events then
+        self.events=CreateFrame("Frame")
+        self.events:SetScript("OnEvent",event)
+    end
     self.events:RegisterEvent("START_LOOT_ROLL")
     self.events:RegisterEvent("PLAYER_ENTERING_WORLD")
 end

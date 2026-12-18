@@ -34,7 +34,7 @@ function A.CaptureProfile()
 end
 -- Preferences added after the first profile format. Preserve the player's
 -- current choice when importing a profile that predates one of these fields.
-local optionalPreferences={"farmTransparency","fontSize","craftSafePrices"}
+local optionalPreferences={"farmTransparency","fontSize","craftSafePrices","lootRolls"}
 function A.ValidateProfile(p)
     if not fields(p, allowed) or p.schema ~= 1 then return false, "Unsupported profile format." end
     for k in pairs(allowed) do if k ~= "schema" and type(p[k]) ~= "table" then return false, "Missing section: " .. k end end
@@ -182,6 +182,7 @@ local function install(p)
         for _,field in ipairs(A.suite.optionFields or {}) do field:SetText(tostring(A.Option(field.key)*field.factor)) end
     end
     A.GoldSession:ApplyTransparency()
+    A.LootRolls:Configure()
     A.ApplyFontSize()
     if A.SyncSettingsFields then A.SyncSettingsFields() end
     if A.SyncQualityUI then A.SyncQualityUI() end

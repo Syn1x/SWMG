@@ -39,6 +39,7 @@ local function card(frame)
     item.icon=A.CreateItemIcon(item,22)
     item.name=text(item,"title")
     item:EnableMouse(true);item:SetScript("OnEnter",itemTip);item:SetScript("OnLeave",hideTip)
+    item:SetScript("OnHide",hideTip)
     c.status=text(c,"muted")
     c.time=text(c,"muted",true)
     return c

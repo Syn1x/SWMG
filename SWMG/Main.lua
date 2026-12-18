@@ -212,7 +212,7 @@ local function loginCharacter()
     if not ok then A.RecordTaskError("Sale receipt repair",err) end
     A.walletLoggedIn=true
     A.GoldSession:Login()
-    A.LootRolls:Login()
+    A.LootRolls:Configure()
     A.MageTrades:Login()
     A.MageRequests:Configure()
     A.RecordWallet()

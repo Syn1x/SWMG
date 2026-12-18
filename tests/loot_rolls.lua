@@ -29,7 +29,7 @@ local function mock(run)
     set("LOOT_ROLL_ALL_PASSED","Everyone passed on %s")
     local saved=A.db.windows
     A.db.windows={}
-    R:Clear();R.frame=nil;R.rules=nil;R:Login()
+    R:Clear();R.frame=nil;R.rules=nil;R:Configure()
     function state:start(id,item,name)
         if item then self.links[id]="|cff0070dd|Hitem:"..item.."|h["..(name or "Band").."]|h|r" end
         event("START_LOOT_ROLL",id,60000)
@@ -57,6 +57,45 @@ T.test("dungeon rolls appear independently of SW Farm and ignore normal loot and
         check(c.item.name:GetText():find("Cobalt Ring"));eq(c.time:GetText(),"60s")
         T.advance(11);R.frame.scripts.OnUpdate(nil,.3);eq(c.time:GetText(),"49s")
         event("PLAYER_ENTERING_WORLD");eq(#R.rolls,0);check(not R.frame:IsShown())
+    end)
+end)
+
+T.test("Settings toggle dungeon rolls and tooltip values independently and remember both switches",function()
+    mock(function(s)
+        A.OpenSuite("Settings")
+        local buttons=A.suite.optionButtons
+        local loot,values=buttons.lootRolls,buttons.tooltips
+        eq(values.point[3],loot.point[3]);check(values.point[2]+241<=loot.point[2])
+        check(A.Option("lootRolls") and A.Option("tooltips"))
+        s:start(1,101);check(R.frame:IsShown())
+        local events=R.events
+        loot.scripts.OnClick()
+        check(loot:GetText():find("OFF") and A.Option("tooltips"))
+        check(not R.frame:IsShown());eq(#R.rolls,0)
+        s:start(2,102);eq(#R.rolls,0)
+        values.scripts.OnClick()
+        A.InitFeatures();R:Configure()
+        eq(A.Option("lootRolls"),false);eq(A.Option("tooltips"),false)
+        loot.scripts.OnClick()
+        check(loot:GetText():find("ON") and not A.Option("tooltips"))
+        eq(R.events,events);check(not R.frame:IsShown())
+        s:start(3,103);check(R.frame:IsShown());eq(#R.rolls,1)
+        values.scripts.OnClick();check(R.frame:IsShown() and A.Option("tooltips"))
+    end)
+end)
+
+T.test("profiles apply and undo SW Loot immediately and older profiles preserve its setting",function()
+    mock(function(s)
+        s:start(1,101)
+        local p=A.CaptureProfile()
+        p.options.lootRolls=false
+        check(A.StageProfile(p,"Quiet"));check(A.ApplyProfile())
+        check(not R.enabled and not R.frame:IsShown())
+        check(A.UndoProfile());s:start(2,102);check(R.frame:IsShown())
+        A.options.lootRolls=false;R:Configure()
+        p.options.lootRolls=nil
+        check(A.StageProfile(p,"Legacy"));check(A.ApplyProfile())
+        eq(A.Option("lootRolls"),false);check(not R.enabled)
     end)
 end)
 

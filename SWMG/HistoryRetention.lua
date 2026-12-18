@@ -79,7 +79,7 @@ local function migrate(job)
             local key=A.Key(row.key)..(row.checked and ":unit" or ":starting")
             return g,key
         end
-        local function add(row,at,interface,complete,fullMarket,fresh,recordAt,recordID,live)
+        local function add(row,at,interface,complete,fullMarket,fresh,recordAt,recordID,live,summary)
             recordAt=row.dailyLastRecordAt or recordAt or at
             recordID=row.dailyLastRecordID or recordID or 0
             live=row.dailyLastLive or live or false
@@ -91,6 +91,17 @@ local function migrate(job)
             end
             local g,k=group(row,at,interface)
             local a=g.rows[k]
+            -- Older pages could repeat a variant with a revised quantity.
+            -- Replace its stock contribution without counting the price twice.
+            if summary and a and not row.checked and a.dailyLastRecordID==recordID
+                and a.seen==at and a.browsePrice==row.browsePrice
+                and type(a.quantity)=="number" and type(row.quantity)=="number" then
+                if fullMarket and complete and fresh then
+                    a.dailyStockSum=a.dailyStockSum+row.quantity-a.quantity
+                end
+                a.quantity=row.quantity
+                return
+            end
             if not a then
                 a={key=row.key,name=row.name,link=row.link,checked=row.checked==true,
                     dailySum=0,dailyCount=0,dailyObservations=0,dailyCompleteSum=0,dailyCompleteCount=0,
@@ -152,7 +163,7 @@ local function migrate(job)
                         for i=1,A.ArchiveCount(r,"market")do
                             local row=A.ArchiveRow(r,"market",i);local at=row.seen or stamp(r)
                             if at>=job.cutoff then add(row,at,r.interface,r.meta.complete,r.meta.fullMarket,
-                                not row.seen or row.seen>=(r.meta.startedAt or stamp(r)),stamp(r),r.id,false) end
+                                not row.seen or row.seen>=(r.meta.startedAt or stamp(r)),stamp(r),r.id,false,r.meta.method=="summary") end
                             coroutine.yield()
                         end
                         folded[r]=true;removed[r]=overLimit or not protected[r];changed=true

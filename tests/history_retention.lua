@@ -36,6 +36,24 @@ local function reload()
     A.archiveRevision=A.archiveRevision+1;index()
 end
 
+test("old page overlaps count once per scan before and after daily consolidation",function()
+    local at=day(12)+30
+    local a,b,c=record(1,at,100,4),record(2,at,100,4),record(3,at+60,400,10)
+    for _,r in ipairs({a,b,c})do
+        local v=r.market[1];v.checked=false;v.browsePrice=v.price;v.price=nil
+        r.meta.method="summary"
+    end
+    a.market[2]={key=T.key(101),browsePrice=100,quantity=7,checked=false,seen=at}
+    reset(withNewerScans({a,b,c}));A.ahOpen=false
+    local raw=history(nil,"starting")
+    eq(#raw,3);eq(raw[1].quantity,7);eq(#a.market,2)
+    migrate();reload()
+    local points=history(nil,"starting")
+    eq(#points,1);eq(points[1].price,200);eq(points[1].quantity,7)
+    eq(points[1].samples,3);eq(points[1].stockSamples,3)
+    eq(A.LastAuctionPrice(T.key(101)).starting.price,400)
+end)
+
 test("90 days of offline prices survive daily rollup and two compact reloads without AH traffic",function()
     local scans={}
     for i=1,90 do scans[i]=record(i,time()-(90-i)*DAY,100+i,i) end

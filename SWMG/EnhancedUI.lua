@@ -1191,7 +1191,7 @@ function A.BuildSettingsUI(f)
     local p = f.panels.Settings
     A.TextRole(label(p, "Preferences", 25, -70, 1000, 28),"title")
     A.TextRole(label(p, "Market scans",25,-105,163,22),"heading")
-    A.TextRole(label(p, "Pricing and inventory",25,-142,490,20),"heading")
+    A.TextRole(label(p, "Items, pricing and loot",25,-142,490,20),"heading")
     A.TextRole(label(p, "Alerts and appearance",555,-142,490,20),"heading")
     f.optionButtons, f.optionFields = {}, {}
     local mage=A.MageTrades.IsMage()
@@ -1199,16 +1199,13 @@ function A.BuildSettingsUI(f)
         alerts={555,-166,241}, alertSound={804,-166,241},
         saleAlerts={555,-201,241}, glow={555,-236,490},
     }
-    local toggles = {{"tooltips", "AH / DE item tooltips"}, {"learnDE", "Record disenchant results"}, {"useLearned", "Use observed DE yields"},
-        {"conservative", "Cap spikes in DE and item estimates"}, {"includeAlts", "Count remembered alt inventory"},
-        {"alerts", "Saved-search deal alerts"}, {"saleAlerts", "Auction sale chat alerts"},
-        {"alertSound", "Deal alert sound"}, {"glow", "Rainbow accents"}}
-    for i, option in ipairs(toggles) do
-        local key, title = option[1], option[2]
-        local x, y, width = i <= 5 and 25 or 555, -166 - ((i - 1) % 5) * 43, 490
+    local function toggle(key, title, x, y, width)
         if mageAlertPositions and mageAlertPositions[key] then x,y,width=unpack(mageAlertPositions[key]) end
-        f.optionButtons[key] = button(p, title, x, y, width, function()
-            A.options[key] = not A.options[key]; A.priceStatsCache = {}; A.RefreshSettings()
+        f.optionButtons[key] = button(p, title, x, y, width or 490, function()
+            A.options[key] = not A.Option(key)
+            if key == "lootRolls" then A.LootRolls:Configure() end
+            if key ~= "tooltips" and key ~= "lootRolls" then A.priceStatsCache = {} end
+            A.RefreshSettings()
             if key == "useLearned" or key == "conservative" then A.deValuationDirty = true end
             if key == "glow" then
                 if A.MageRequests.current then A.MageRequests:RefreshGlow() end
@@ -1217,6 +1214,20 @@ function A.BuildSettingsUI(f)
         end)
         f.optionButtons[key].optionTitle = title
     end
+    toggle("tooltips", "Item tooltip values", 25, -166, 241)
+    toggle("lootRolls", "Dungeon loot", 274, -166, 241)
+    toggle("learnDE", "Record disenchant results", 25, -209)
+    toggle("useLearned", "Use observed DE yields", 25, -252)
+    toggle("conservative", "Cap spikes in DE and item estimates", 25, -295)
+    toggle("includeAlts", "Count remembered alt inventory", 25, -338)
+    toggle("alerts", "Saved-search deal alerts", 555, -166)
+    toggle("saleAlerts", "Auction sale chat alerts", 555, -209)
+    toggle("alertSound", "Deal alert sound", 555, -252)
+    toggle("glow", "Rainbow accents", 555, -295)
+    A.HelpTip(f.optionButtons.tooltips, "Item tooltip values",
+        "Show saved auction prices, stack values and disenchant estimates when you hover over items.")
+    A.HelpTip(f.optionButtons.lootRolls, "Dungeon loot",
+        "Show group choices, rolls and winners in SW Loot. Turning this off closes the tracker. WoW's loot prompts still work.")
     A.HelpTip(f.optionButtons.saleAlerts, "Auction sale chat alerts",
         "Prints a chat message with your local receipt time (HH:MM:SS) when the server confirms a sale while you are online, even away from the auction house. Shows xN when a new sold-auction record confirms the quantity; otherwise shows quantity unavailable. Mail collection does not repeat alerts. Sale amounts and profit come from settled mail.")
     f.saleChatWindow = button(p, "", mage and 804 or 555, mage and -201 or -338, mage and 241 or 490, function()

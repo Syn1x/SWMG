@@ -43,6 +43,16 @@ local function accumulate(h, p, record)
     if type(p.price) == "number" and p.price > 0 and asRecent(p, h[basis]) then h[basis] = p end
 end
 local function recordObservation(h,row,record,rowIndex,at,cutoff)
+    -- Older scans can repeat a price across a page boundary. Keep the
+    -- last stock count for that price in that scan, even if it changed.
+    local last=h.last
+    if h.lastRecord==record and record.meta.method=="summary" and not row.checked
+        and last.basis=="starting" and last.at==at and last.price==row.browsePrice
+        and type(last.quantity)=="number" and type(row.quantity)=="number" then
+        local previous=h.points[#h.points]
+        previous[2],last.quantity=rowIndex,row.quantity
+        return previous
+    end
     local entry={record,rowIndex}
     if row.checked then
         -- Reuse this reference's array slots for valuation inputs.
@@ -574,28 +584,34 @@ function A.PriceHistory(key, seconds, basis, includePartial, rowCache)
     end)
     return points, pending
 end
--- Keep catalogue asks and verified unit prices separate. Prefer the series
--- with more days of data so one listing check cannot hide weeks of scans.
+-- Keep catalogue asks and verified unit prices separate. Show the freshest
+-- series over 24 hours. Longer trends favor more days, then the newest price.
 local function pricedPeriods(points,interval)
-    local n,last=0
+    local n,last,latest=0
     for _,p in ipairs(points) do
         if type(p.price)=="number" and p.price>0 and (not p.daily or interval==86400) then
             local bucket=math.floor(p.at/interval)
             if bucket~=last then n,last=n+1,bucket end
+            latest=p.at
         end
     end
-    return n
+    return n,latest
 end
 function A.ChartHistory(key,seconds,preferred,includePartial,rows)
     local basis=preferred or "unit"
     local points,pending=A.PriceHistory(key,seconds,basis,includePartial,rows)
     local interval=seconds==86400 and 3600 or 86400
-    local n=pricedPeriods(points,interval)
+    local n,latest=pricedPeriods(points,interval)
     if not preferred or n==0 and not pending then
         local other=basis=="unit" and "starting" or "unit"
         local alternatives,loading=A.PriceHistory(key,seconds,other,includePartial,rows)
         pending=pending or loading
-        if pricedPeriods(alternatives,interval)>n or n==0 and #points==0 and #alternatives>0 then
+        local count,newest=pricedPeriods(alternatives,interval)
+        local switch=count>n
+        if interval==3600 or count==n then
+            switch=newest and (not latest or newest>latest)
+        end
+        if switch or n==0 and #points==0 and #alternatives>0 then
             points,basis=alternatives,other
         end
     end

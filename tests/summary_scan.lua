@@ -4,6 +4,37 @@ local function reset()T.reset();T.bag(nil);M.history={};A.db.history={[M.scope]=
 local function count(name)local n=0;for _,c in ipairs(T.calls())do if c.name==name then n=n+1 end end;return n end
 local function drain()for _=1,2000 do A.BackgroundTick() end end
 local function row(id,price,quantity)return {itemKey=T.key(id),minPrice=price,totalQuantity=quantity}end
+test('overlapping market pages save one fresh price per exact variant through an offline reload',function()
+    reset()
+    local a,b,c=row(101,200,7),row(101,250,9),row(101,280,8)
+    b.itemKey.itemSuffix=17;c.itemKey.itemLevel=42
+    local nextPrice,empty=row(101,170,4),row(101,nil,0)
+    for _,item in ipairs({a,b,nextPrice,empty})do item.itemKey.itemLevel=41 end
+    F.browse({a,b},false);S:Start('summary');T.tick();T.event('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')
+    F.browse({a,b,b,c},false);T.tick();T.event('AUCTION_HOUSE_BROWSE_RESULTS_ADDED')
+    eq(#S.run.catalogue,3);eq(S.run.lastCount,4)
+    F.browse({a,b,b,c,nextPrice,empty,row(104,123,2)},true)
+    T.tick();T.event('AUCTION_HOUSE_BROWSE_RESULTS_ADDED');T.tick()
+    check(A.snapshot.complete);eq(A.snapshot.marketCount,4);eq(#A.marketSnapshot,4)
+    eq(count('browse'),1);eq(count('moreBrowse'),2);eq(count('search'),0)
+    A.db=A.DecodeSavedData(A.EncodeSavedData(A.db));M.history=A.db.history[M.scope]
+    A.ahOpen=false;A.archiveIndex=nil;A.savedMarketIndex=nil
+    for _,r in ipairs({nextPrice,b,c,row(104,123,2)})do
+        local points,pending=A.PriceHistory(r.itemKey,nil,'starting')
+        check(not pending);eq(#points,1);eq(points[1].price,r.minPrice);eq(points[1].quantity,r.totalQuantity)
+        eq(A.MarketEstimate(r.itemKey).price,r.minPrice)
+    end
+    eq(#T.calls(),3);check(A.MarketEstimate(T.key(101)).ambiguous)
+end)
+test('an invalid browse key cannot discard later items or replace a complete scan',function()
+    reset();T.archivePrice(1000);local previous=A.db.scans[M.scope]
+    F.browse({row(101,225,4),{},row(102,315,3)},true)
+    S:Start('summary');T.tick();T.event('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED');T.tick()
+    check(not S:Busy() and not A.snapshot.complete);eq(A.snapshot.skipped,1)
+    eq(A.db.scans[M.scope],previous);eq(A.snapshot.marketCount,2)
+    local points=A.PriceHistory(T.key(102),nil,'starting',true)
+    eq(#points,1);eq(points[1].price,315);eq(points[1].complete,false)
+end)
 test('final browse page reuses stable rows and replaces changed variants, quantities and prices',function()
     reset();local first=row(101,200,2);first.itemName='Unchanged'
     local second=row(102,300,3);second.itemName='Original'

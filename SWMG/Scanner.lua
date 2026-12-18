@@ -235,77 +235,93 @@ function S:PrepareCandidatesTick()
     end
 end
 
--- Browse pages are cumulative. The last one can change quantities, remove
--- auctions or reorder variants, but most positions keep the same identity.
-local function sameKey(k,raw)
-    return k.itemID==raw.itemID and k.itemLevel==(raw.itemLevel or 0)
-        and k.itemSuffix==(raw.itemSuffix or 0) and k.battlePetSpeciesID==(raw.battlePetSpeciesID or 0)
+-- The server pages a moving market. Boundary rows can repeat, and each
+-- occurrence already describes the whole variant, not extra stock.
+local function copyBrowseRow(run,row,at,previous,bulkByID)
+    local key=row and row.itemKey
+    if not key or type(key.itemID)~="number" or key.itemID<=0 then return false end
+    local token=A.Key(key)
+    local saved=run.marketByKey[token]
+    if not saved then
+        saved=previous and previous[token] or {key=A.Market.CopyKey(key),checked=false}
+        run.marketCount=run.marketCount+1
+        run.catalogue[run.marketCount]=saved
+        run.marketByKey[token]=saved
+        if bulkByID then
+            local variants=bulkByID[key.itemID]
+            if variants then variants[#variants+1]=saved else bulkByID[key.itemID]={saved} end
+        end
+    elseif A.CatalogueAsk(saved) and (not row.minPrice or row.minPrice<=0 or row.totalQuantity==0) then
+        return true
+    end
+    local name=row.itemName or row.name
+    if not saved.name or saved.link~=row.appearanceLink or (name and saved.name~=name) then
+        saved.name=A.CachedItemName(saved.key,row.appearanceLink,name)
+    end
+    saved.link,saved.quantity,saved.browsePrice,saved.seen=row.appearanceLink,row.totalQuantity,row.minPrice,at
+    return true
 end
 function S:BrowseEvent()
     local run = self.run
     if not run or run.phase ~= "browse" or run.waiting ~= "browse" then return end
+    local results = AH.GetBrowseResults()
+    if type(results)~="table" then self:Stop("Missing auction catalogue response");return end
     if run.gearSummary then
-        run.gearResults=AH.GetBrowseResults()
+        run.gearResults=results
         run.gearReadIndex,run.gearReadCount=1,#run.gearResults
         run.gearPageComplete=AH.HasFullBrowseResults()
         run.gearClearIndex=run.gearPageComplete and #run.catalogue or nil
         run.phase,run.waiting="gear_catalogue",nil
         return
     end
-    local results = AH.GetBrowseResults()
     local complete = AH.HasFullBrowseResults()
-    run.marketCount = #results
     local summary = run.method == "summary" or run.useBulk and #results == 0
     -- Replicate rows have item IDs and links, not modern auction keys. Build
     -- only the lookup this scan actually uses, once, from the final page.
     local bulkByID=complete and run.useBulk and not summary and {}
-    local first = complete and 1 or #run.catalogue + 1
+    -- Page offsets are raw result counts. The saved array is shorter when
+    -- pages overlap. Reconcile the final cumulative response by exact key.
+    local first = complete and 1 or run.lastCount + 1
+    local previous
+    if complete then
+        previous,run.marketByKey,run.marketCount=run.marketByKey,{},0
+    end
     local observedAt = time()
-    -- The final response is authoritative and can reorder or remove items.
-    -- Copy it into the archive-owned array before the client reuses its keys.
+    local invalid=0
     for i = first, #results do
-        local row = results[i]
-        local saved=run.catalogue[i]
-        if not saved or not sameKey(saved.key,row.itemKey) then
-            saved={key=A.Market.CopyKey(row.itemKey),checked=false}
-            run.catalogue[i]=saved
-        end
-        local name=row.itemName or row.name
-        if not saved.name or saved.link~=row.appearanceLink or (name and saved.name~=name) then
-            saved.name=A.CachedItemName(saved.key,row.appearanceLink,name)
-        end
-        saved.link,saved.quantity,saved.browsePrice,saved.seen=row.appearanceLink,row.totalQuantity,row.minPrice,observedAt
-        if bulkByID then
-            local id=saved.key.itemID
-            local variants=bulkByID[id]
-            if variants then variants[#variants+1]=saved else bulkByID[id]={saved} end
-        elseif complete and not summary then run.marketByKey[A.Key(saved.key)] = saved end
+        if not copyBrowseRow(run,results[i],observedAt,previous,bulkByID) then invalid=invalid+1 end
     end
     if complete then
-        for i = #run.catalogue, #results + 1, -1 do run.catalogue[i] = nil end
+        for i = #run.catalogue, run.marketCount + 1, -1 do run.catalogue[i] = nil end
+        if invalid>0 then
+            run.skipped=invalid
+            self:Stop(string.format("%d auction rows missing item IDs",invalid));return
+        end
         run.waiting = nil
+        -- Only per-variant searches need this lookup after reconciliation.
+        if summary or bulkByID then run.marketByKey={} end
         if summary then
             run.method, run.phase = "summary", "summary"
-            report(string.format("Market catalogue received: %d variants. Saving starting prices and quantities...", #results))
+            report(string.format("Market catalogue received: %d variants. Saving starting prices and quantities...", run.marketCount))
             return
         end
         if bulkByID then
             run.phase,run.bulkByID="prepare_bulk",bulkByID
-            report(string.format("Market index complete: %d item variants. Preparing bulk snapshot...",#results))
+            report(string.format("Market index complete: %d item variants. Preparing bulk snapshot...",run.marketCount))
             return
         end
         run.browse = run.catalogue
         run.classifyIndex, run.materialQueue, run.gearQueue = 1, {}, {}
         run.classifyRetry, run.seenKeys = {}, {}
         run.phase = "classify"
-        report(string.format("Market index complete: %d item variants. Loading item details...",#results))
+        report(string.format("Market index complete: %d item variants. Loading item details...",run.marketCount))
         return
     end
     if #results <= run.lastCount then run.noProgress = run.noProgress + 1 else run.noProgress = 0 end
     if run.noProgress >= 3 then self:Stop("Browse pagination stopped making progress"); return end
     run.lastCount = #results
     self:Queue("RequestMoreBrowseResults")
-    report(string.format("Scanning market index: %d item variants...", #results))
+    report(string.format("Scanning market index: %d item variants...", run.marketCount))
 end
 
 function S:GearCatalogueTick()
@@ -318,26 +334,17 @@ function S:GearCatalogueTick()
             r.catalogue[r.gearClearIndex]=nil;r.gearClearIndex=r.gearClearIndex-1
         end
         if r.gearClearIndex>0 then return end
-        r.gearClearIndex=nil;r.marketByKey={}
+        r.gearClearIndex=nil;r.marketByKey={};r.marketCount=0
     end
     -- Results may reorder as more pages arrive. Merge by exact key rather
     -- than assuming the newest rows were appended. No next request is sent
     -- until this page has been copied out of the shared AH result tables.
+    local at=time()
     while r.gearReadIndex<=r.gearReadCount and budget() do
         local row=r.gearResults[r.gearReadIndex]
-        local token=A.Key(row.itemKey)
-        local saved=r.marketByKey[token]
-        if not saved then
-            saved={key=A.Market.CopyKey(row.itemKey)}
-            r.marketByKey[token]=saved;r.catalogue[#r.catalogue+1]=saved
-        end
-        saved.link=row.appearanceLink
-        saved.name=A.CachedItemName(saved.key,saved.link,saved.name)
-        saved.quantity,saved.browsePrice,saved.seen,saved.checked=row.totalQuantity,row.minPrice,time(),false
-        saved.listingBid,saved.listingBuyout=nil,nil
+        if not copyBrowseRow(r,row,at) and r.gearPageComplete then r.skipped=r.skipped+1 end
         r.gearReadIndex=r.gearReadIndex+1
     end
-    r.marketCount=#r.catalogue
     if r.gearReadIndex<=r.gearReadCount then return end
     r.gearResults=nil
     r.responseRetries=0
